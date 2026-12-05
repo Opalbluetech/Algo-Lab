@@ -1,0 +1,31 @@
+# `src/algolab/live/`
+
+The only code path that can place broker orders. Everything here is gated by `DRY_RUN`.
+
+## Files
+- `adapter.py`: MT5 wrapper. `candles()`, `server_utc_offset()`, `net_deposits()`, order calls.
+- `positions.py`: `manage()` (trail and HTF exits) and `flatten()`. Tracked positions are in `state/framework_positions.json`.
+- `framework_runner.py`: `run_framework()`. Entry gate (`combined_gate()`) and the prop FAILED and weekend flatten. Runs only after `ops` `guard()` passes.
+- `pipeline.py`: live cycle entry point. `python -m algolab.live.pipeline --framework`.
+- `sizing.py`: risk-budget sizing in account currency. Shared by the legacy pipeline and the framework.
+
+## Contracts
+- Agents never call these functions. Order placement stays here (see `agent.md` rule 1).
+- Bar times are server time. The offset from `server_utc_offset()` must be a whole number of 30-minute steps within ±14 h.
+- `manage()` handles each position on its own. One bad record must not stop the others.
+- Prop entry blocks and flatten decisions come from `framework/prop.py`.
+- `DRY_RUN=true` must mean no broker order for entries and exits.
+
+## Open audit items (not re-verified against the code)
+- **C1**: `candles()` and `server_utc_offset()` take the offset from the latest tick. A stale tick shifts every bar. Reject ticks older than a few seconds and fail closed.
+- **C3**: `flatten()` closes only tracked positions. Untracked positions with the project magic (`config/framework.json` `magic`) stay open through a prop breach.
+- **H1**: `manage()` and `flatten()` take no `dry_run` argument, so existing positions can be closed in dry-run mode.
+- **H2**: `manage()` catches only `AdapterError`. Any other exception stops management for all positions.
+- **M4**: When a prop guard exists, `combined_gate()` returns the prop check without calling `prev_gate`.
+- **L4**: `net_deposits()` requests deals from epoch 0 every cycle. Cache the total and fetch only newer deals.
+
+## Tests to add
+- Tick 2 h old → cycle refuses to trade.
+- Untracked position with the project magic → closed on prop FAILED.
+- `DRY_RUN=true` → zero broker order calls on entry and exit.
+- One malformed position record → other positions still managed.
