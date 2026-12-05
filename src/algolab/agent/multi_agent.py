@@ -2,6 +2,7 @@
 Agents only recommend. They never place orders. Order execution stays in the bridge."""
 import json
 import logging
+import math
 
 from algolab.llm.ollama_client import OllamaClient
 from algolab.profile import load_profile
@@ -30,6 +31,24 @@ class RiskAgent:
         return candidates[:room]
 
 
+def clean_verdict(v) -> dict | None:
+    """The analyst's reply as {decision, confidence, reason}, or None if it does not match the contract:
+    a JSON object, decision TAKE or SKIP, confidence a finite number in [0, 1] (not a bool or a string)."""
+    if not isinstance(v, dict):
+        return None
+    decision = v.get("decision")
+    confidence = v.get("confidence")
+    if decision not in ("TAKE", "SKIP"):
+        return None
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        return None
+    if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+        return None
+    reason = v.get("reason", "")
+    return {"decision": decision, "confidence": float(confidence),
+            "reason": str(reason)[:200] if reason is not None else ""}
+
+
 class AnalystAgent:
     def __init__(self, llm: OllamaClient):
         self.llm = llm
@@ -41,9 +60,13 @@ class AnalystAgent:
             json_mode=True,
         )
         try:
-            verdict = json.loads(raw)
-        except json.JSONDecodeError:
-            verdict = {"decision": "SKIP", "confidence": 0, "reason": "unparseable LLM output"}
+            verdict = clean_verdict(json.loads(raw))
+        except (TypeError, ValueError):
+            verdict = None
+        if verdict is None:
+            # Fail closed. "invalid" tells the cache not to store this reply.
+            return {**cand, "decision": "SKIP", "confidence": 0, "reason": "invalid LLM verdict",
+                    "invalid": True}
         return {**cand, **verdict}
 
 
