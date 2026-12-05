@@ -1,6 +1,6 @@
 """Personal-account risk config: range checks, live blockers, fingerprint coverage, dashboard write gating.
 
-Placeholder values in config/personal.json are the owner's to adjust in the dashboard. These tests check the
+Placeholder values in config/risk.json are the owner's to adjust in the dashboard. These tests check the
 rules around them, not the numbers themselves."""
 import json
 import shutil
@@ -24,7 +24,7 @@ def root(tmp_path, monkeypatch):
 
 
 def _base():
-    return json.loads((REPO / "config" / "personal.json").read_text())["rules"]
+    return json.loads((REPO / "config" / "risk.json").read_text())
 
 
 # ---- loader and range checks ----
@@ -116,18 +116,18 @@ def test_editor_view_lists_every_field_and_saved_config_status(root):
 def test_valid_save_applies_backs_up_and_audits(root):
     res = pe.save_settings(root, {"portfolio_cap_pct": "7.5", "aggressive_share_pct": 70})
     assert res["changes"]["portfolio_cap_pct"] == {"from": 8.0, "to": 7.5}
-    saved = json.loads((root / "config" / "personal.json").read_text())["rules"]
+    saved = json.loads((root / "config" / "risk.json").read_text())
     assert saved["portfolio_cap_pct"] == 7.5 and saved["aggressive_share_pct"] == 70
-    assert (root / "config" / "personal.json.bak").exists()
+    assert (root / "config" / "risk.json.bak").exists()
     line = json.loads((root / "state" / "personal_changes.jsonl").read_text().splitlines()[-1])
     assert line["changes"]["aggressive_share_pct"]["to"] == 70
 
 
 def test_refused_save_changes_nothing_and_writes_no_audit(root):
-    before = (root / "config" / "personal.json").read_text()
+    before = (root / "config" / "risk.json").read_text()
     with pytest.raises(pr.PersonalError):
         pe.save_settings(root, {"portfolio_cap_pct": 7.0, "aggressive_share_pct": 81})
-    assert (root / "config" / "personal.json").read_text() == before
+    assert (root / "config" / "risk.json").read_text() == before
     assert not (root / "state" / "personal_changes.jsonl").exists()
 
 
@@ -151,15 +151,15 @@ def _fingerprint_with(root, monkeypatch):
 
 
 @pytest.mark.parametrize("name,key,value", [
-    ("personal.json", "portfolio_cap_pct", 7.0),
+    ("risk.json", "portfolio_cap_pct", 7.0),
     ("prop.json", "max_daily_loss_pct", 3.0),
 ])
 def test_fingerprint_changes_when_an_account_config_changes(root, monkeypatch, name, key, value):
     before = _fingerprint_with(root, monkeypatch)
     path = root / "config" / name
     data = json.loads(path.read_text())
-    if name == "personal.json":
-        data["rules"][key] = value
+    if name == "risk.json":
+        data[key] = value
     else:
         data["profiles"][data["active_profile"]]["rules"][key] = value
     path.write_text(json.dumps(data))
@@ -191,10 +191,10 @@ def _client(monkeypatch, root, writes: str):
 
 def test_put_personal_is_refused_when_writes_are_off(root, monkeypatch):
     client, auth = _client(monkeypatch, root, "false")
-    before = (root / "config" / "personal.json").read_text()
+    before = (root / "config" / "risk.json").read_text()
     r = client.put("/api/personal", json={"rules": {"portfolio_cap_pct": 7}}, headers=auth)
     assert r.status_code == 403
-    assert (root / "config" / "personal.json").read_text() == before
+    assert (root / "config" / "risk.json").read_text() == before
 
 
 def test_put_personal_saves_when_writes_are_on_and_refuses_bad_values(root, monkeypatch):
@@ -203,4 +203,4 @@ def test_put_personal_saves_when_writes_are_on_and_refuses_bad_values(root, monk
     assert ok.status_code == 200 and ok.json()["changes"]["portfolio_cap_pct"]["to"] == 7
     bad = client.put("/api/personal", json={"rules": {"aggressive_share_pct": 81}}, headers=auth)
     assert bad.status_code == 409
-    assert json.loads((root / "config" / "personal.json").read_text())["rules"]["aggressive_share_pct"] == 60
+    assert json.loads((root / "config" / "risk.json").read_text())["aggressive_share_pct"] == 60

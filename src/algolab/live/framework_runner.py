@@ -45,7 +45,7 @@ POSITIONS_STATE = "framework_positions.json"
 SEEN_STATE = "framework_seen.json"
 SEEN_KEEP = 2000                      # traded-signal keys kept (about a month at this frequency)
 DEFAULT_MAX_MARGIN_USE = 0.5          # never commit more than this share of free margin to one order
-PERSONAL_CONFIG = ROOT / "config" / "personal.json"
+PERSONAL_CONFIG = ROOT / "config" / "risk.json"
 
 
 def load_config() -> dict:

@@ -44,7 +44,7 @@ def config_fingerprint() -> str:
                                  for e in fw["strategies"]],
         "costs": json.loads((ROOT / "config" / "backtest.json").read_text())["costs"],
         "validation": json.loads((ROOT / "config" / "validation.json").read_text()),
-        "personal": json.loads((ROOT / "config" / "personal.json").read_text()),
+        "personal": json.loads((ROOT / "config" / "risk.json").read_text()),
         "prop": json.loads((ROOT / "config" / "prop.json").read_text()),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()

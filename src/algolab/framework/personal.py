@@ -1,4 +1,4 @@
-"""Personal-account risk settings (config/personal.json).
+"""Personal-account risk settings (config/risk.json).
 
 Every value is checked here before anything uses it. An out-of-range or unknown value raises PersonalError,
 so nothing is clamped or guessed. Nullable fields (target_rr, max_open_lots_per_instrument) may be null;
@@ -124,7 +124,7 @@ def load_personal(path: Path) -> PersonalRules:
         raise PersonalError(f"missing {path}") from e
     except json.JSONDecodeError as e:
         raise PersonalError(f"invalid JSON in {Path(path).name}: {e}") from e
-    return PersonalRules.from_dict(cfg.get("rules"))
+    return PersonalRules.from_dict(cfg)
 
 
 assert set(TYPES) == {f.name for f in fields(PersonalRules)}, "every personal setting needs a type"

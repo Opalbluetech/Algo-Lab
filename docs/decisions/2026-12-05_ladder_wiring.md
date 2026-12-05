@@ -17,7 +17,7 @@
   - `open_planned_risk`: account-currency risk of open groups (lots x distance to HTF low x contract size x rate).
     Any unknown conversion makes it infinite, so the buffer room is zero (fail closed).
   - `_ladder_context`: LotSpec from the broker spec, personal settings, `symbol_allocation_pct(n_symbols)`.
-  - Personal settings load from `config/personal.json`. If invalid, SeqStrategy is not built (fail closed),
+  - Personal settings load from `config/risk.json`. If invalid, SeqStrategy is not built (fail closed),
     and other strategies still run.
   - A ladder fill is tracked with `new_group_record`, so reconcile sees it and flatten can close it, but
     `positions.manage` skips it because the group owns its exits.
