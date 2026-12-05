@@ -50,7 +50,7 @@ def register(module_name: str, attr: str = "STRATEGY") -> None:
 
 # Built-in plugins. Add one line here OR call register() from the strategy file itself;
 # both work. Keeping the list here makes the full menu visible at a glance.
-for _mod in ("breakout_example", "plain_template", "discovered"):
+for _mod in ("breakout_example", "plain_template", "discovered", "seq.strategies"):
     register(_mod)
 
 

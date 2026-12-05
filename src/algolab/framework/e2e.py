@@ -40,13 +40,13 @@ DEFAULT_TFS = ("M5", "M15")
 
 
 def required_timeframes(entries: list[dict], default_tf: str = "M5") -> list[str]:
-    """Every timeframe the given framework entries read, from their own config: params "timeframe", "htf" and
+    """Every timeframe the given framework entries read, from their own config: params "timeframe", "htf", "mtf" and
     "ltf" (any spelling normalize_tf accepts). An entry that names none uses default_tf (the framework timeframe).
     Returned finest first: the first name is the replay clock that every other timeframe is aligned to."""
     tfs: set[str] = set()
     for e in entries:
         params = e.get("params", {})
-        named = [params[k] for k in ("timeframe", "htf", "ltf") if k in params]
+        named = [params[k] for k in ("timeframe", "htf", "mtf", "ltf") if k in params]
         for name in (named or [default_tf]):
             tfs.add(normalize_tf(name))
     return sorted(tfs, key=lambda t: TimeFrame(t).seconds)

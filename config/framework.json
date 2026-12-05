@@ -8,7 +8,68 @@
   "magic": 20262002,
   "deviation_points": 20,
   "max_spread_atr": 0.25,
-  "strategies": [],
+  "strategies": [
+    {
+      "type": "seq_engulfing",
+      "enabled": false,
+      "params": {
+        "htf": "H1",
+        "mtf": "M15",
+        "ltf": "M5",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_engulfing_fail",
+      "enabled": false,
+      "params": {
+        "htf": "H1",
+        "mtf": "M15",
+        "ltf": "M5",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl",
+      "enabled": false,
+      "params": {
+        "htf": "H1",
+        "mtf": "M15",
+        "ltf": "M5",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl_sell_fail_top",
+      "enabled": false,
+      "params": {
+        "htf": "H1",
+        "mtf": "M15",
+        "ltf": "M5",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl_sell_fail_bottom",
+      "enabled": false,
+      "params": {
+        "htf": "H1",
+        "mtf": "M15",
+        "ltf": "M5",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    }
+  ],
   "entry_gate": {
     "enabled": true,
     "min_trades": 30,
