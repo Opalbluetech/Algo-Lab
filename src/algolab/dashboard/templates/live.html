@@ -269,6 +269,13 @@ setInterval(step,700);step();draw();
     svg.append(pl);b.append(svg);
     b.append(note('Low '+lo.toFixed(2)+' · High '+hi.toFixed(2)+' · Last '+ys[ys.length-1].toFixed(2)+' · '+rows.length+' points'))}],
   ['alerts','Alerts',async b=>{const r=await get('alerts');b.append(note('Last time each alert type was sent. Failed deliveries are retried, not recorded.'));b.append(table(r.rows,[['key','alert'],['last_sent','last sent']]))}],
+  ['autotune','Autotune',async b=>{const a=await get('autotune');
+    if(!a.ran)return b.append(note('No optimizer run yet. Run it from the CLI: algolab optimize'));
+    b.append(el('div',{class:'kv'},[kv('Trials',a.trials),kv('Applied',a.applied?'yes':'no'),kv('Rolled back',a.rolled_back?'yes':'no')]));
+    if(a.pending)b.append(note('Waiting for approval: '+JSON.stringify(a.pending.params)+' threshold '+a.pending.ml_threshold+'. Apply with: algolab optimize --apply'));
+    if(a.best){b.append(el('div',{class:'mon-h',text:'Best trial'}));b.append(table([a.best],Object.keys(a.best).map(k=>[k,k])))}
+    if(a.reasons.length)b.append(note(a.reasons.join('; ')));
+    b.append(note('Read-only. Applying a candidate stays a manual step (algolab optimize --apply).'))}],
   ['tokens','Tokens',async b=>{const t=await get('tokens');
     b.append(el('div',{class:'kv'},[kv('Used today',t.used.toLocaleString()+' / '+t.limit.toLocaleString()),kv('Calls',t.calls),kv('Cached',t.cached),kv('Day (UTC)',t.day)]));
     b.append(el('div',{class:'bar'},[el('i',{style:'width:'+Math.min(t.ratio*100,100)+'%;background:'+(t.ratio>=1?'var(--rd)':t.ratio>=0.7?'var(--am)':'var(--cy)')})]))}],

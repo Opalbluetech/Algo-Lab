@@ -34,6 +34,8 @@ Every strategy is a class with a `name`, exported in a module as `STRATEGY`. It 
 
 **None is enabled.** Phase 1 retired the legacy strategies (scalp, engulfing, OCL, their inverses and sell-fail variants) to `retired/`. The decision note is `docs/decisions/2026-12-05_remove_legacy_strategies.md`. The framework runs with `strategies: []` and fails closed.
 
+The autotuner (`optimize/autotune.py`) is restored for the ported strategies. It runs backtests and the optimizer only. It changes a strategy's params only through an approved, validated commit, and it never places orders.
+
 New strategies come from `docs/AGENT_IMPLEMENTATION_PLAN_FOREX.md` (the `seq_*` family). Each one must follow the rules in this file, and must stay `"enabled": false` until `algolab validate` passes and the owner enables it.
 
 ### Helpers still in use

@@ -236,6 +236,22 @@ def alerts() -> list[dict]:
 # ---------- tokens ----------
 
 
+def autotune(root: Path = ROOT) -> dict:
+    """Read-only summary of the last optimizer run and any candidate waiting for approval.
+    Applying a candidate stays a manual step (algolab optimize --apply)."""
+    rep = _read(Path(root) / "reports" / "autotune_latest.json", {}) or {}
+    trials = rep.get("trials") or []
+    best = None
+    scored = [t for t in trials if isinstance(t.get("score"), (int, float))]
+    if scored:
+        top = max(scored, key=lambda t: t["score"])
+        best = {k: v for k, v in top.items() if k != "number"}      # score, trades and the searched params
+    pending = st.read_json("pending_candidate.json", None)
+    return {"trials": len(trials), "applied": bool(rep.get("applied")),
+            "rolled_back": bool(rep.get("rolled_back")), "reasons": (rep.get("reasons") or [])[:5],
+            "best": best, "ran": bool(rep), "pending": pending}
+
+
 def tokens(root: Path = ROOT) -> dict:
     s = st.read_json("tokens.json", {}) or {}
     limit = int((_read(Path(root) / "config" / "llm.json", {}) or {}).get("daily_token_budget", 0))

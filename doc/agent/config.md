@@ -10,7 +10,8 @@ JSON settings. A change here can change live trading or invalidate validation.
 - `ops.json`: ops settings, including the symbol list.
 - `backtest.json`: spreads, commission, and cost model used by replay and validation.
 - `validation.json`: validation thresholds and report age.
-- `autotune.json`, `selection.json`, `strategy.json`, `llm.json`: autotune, strategy selection, strategy, and LLM settings.
+- `autotune.json`: optimizer settings. `strategy_type` (null until a ported strategy is chosen), `search_space` (params and `ml_threshold` ranges), split fractions, gate thresholds, `auto_apply` (false), `allow_synthetic` (false).
+- `selection.json`, `llm.json`: strategy selection and LLM settings.
 - `strategies/`: strategy templates.
 - `profiles/local.json`, `profiles/vps.json`: environment profiles. `dry_run` defaults to true.
 
@@ -20,4 +21,4 @@ JSON settings. A change here can change live trading or invalidate validation.
 - No secrets in config. Use environment variables (`.env`, never committed).
 - Changing `framework.json` `magic` changes which positions the bot considers its own. Treat it as a breaking change.
 - Any change that affects trading needs validation before it goes live.
-- Only autotune writes strategy parameters, and only through `optimize/autotune.py`.
+- Only the autotune writes a strategy's params, and only through `optimize/autotune.py` (`commit_candidate`, after the gate and the formal validation pass).

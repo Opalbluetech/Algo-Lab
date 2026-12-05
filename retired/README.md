@@ -10,8 +10,8 @@ Files are moved here with `git mv`, never deleted. To restore one, move it back 
 | `strategies/` | scalp, ocl, ocl_sell_fail, ocl_inverse, engulfing_ocl, engulfing_legacy | Legacy strategies. The plan replaces them with seq_* strategies. | `docs/decisions/2026-12-05_remove_legacy_strategies.md` |
 | `framework/` | ocl_backtest.py | Backtest for the retired OCL strategies | same |
 | `src/` | strategy.py | Legacy strategy.json parameter path | same |
-| `optimize/` | autotune.py, __main__.py | Optimizer that tuned strategy.json | same |
-| `ml/` | features.py, model.py, __init__.py | ML filter used only by the retired scalp path and autotune | same |
-| `scripts/` | run_optimize.py | Runs the retired autotune | same |
-| `config/` | strategy.json, autotune.json, framework_strategies_legacy.json | Legacy config and the legacy strategy entries | same |
-| `tests/` | tests for the above, plus test_operator_manual.py | Tests of retired code, or of a deleted manual | same |
+| `config/` | strategy.json, framework_strategies_legacy.json | Legacy config and the legacy strategy entries | same |
+| `tests/` | tests for the above, plus test_operator_manual.py | Tests of retired code, or of a deleted manual. The restored autotune is tested in `tests/test_autotune.py` | same |
+
+## Restored
+- Phase 7 (owner's Q6): the autotune, the ML package, `config/autotune.json`, `scripts/run_optimize.py` and `optimize/__main__.py` are back in the live tree, retargeted to the ported strategies (see `docs/decisions/2026-12-05_restore_autotune.md`). `optimize/__main__.py` was also the selection entry point, so it was retired by mistake in Phase 1.

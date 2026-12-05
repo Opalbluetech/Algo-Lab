@@ -1,12 +1,15 @@
 # `src/algolab/ml/`
 
-Trade-quality model. Estimates P(win) for a signal from features known at the signal bar.
+Trade-quality model. It estimates P(win) for a signal from features known at the signal bar, and filters trades: a trade is taken only when P(win) reaches the strategy's `ml_threshold`.
 
 ## Files
-- `features.py`: builds features from the signal bar only.
-- `model.py`: the model. Used as a filter: a trade is taken only when P(win) reaches the strategy's `ml_threshold`.
+- `features.py`: `build(df, rsi_n, atr_n)` returns features per closed bar (RSI, RSI slope, ATR%, EMA gap, body ratio, range, 5- and 20-bar returns, hour, weekday). `FEATURES` is the column list.
+- `model.py`: `dataset(trades, feats)`, `fit`, `proba`, `save`, `load`. `MODEL_FILE` is `models/trade_filter.joblib`. `MIN_TRADES` is 60.
 
 ## Contracts
-- Features must use closed bars only. A feature that reads the forming bar is look-ahead.
-- Threshold lives in config, not code.
-- `M.fit` runs inside autotune (see `optimize.md`). A failed fit must roll back.
+- Features use closed bars only. Each value at bar t must not change when later bars are added (`tests/test_autotune.py::test_features_have_no_lookahead`).
+- The signal bar of a trade is the clock bar before its entry bar (`optimize/autotune.py::to_trades`).
+- The threshold is a search-space value in `config/autotune.json` (or a strategy's `ml_threshold` in `config/framework.json`), not code.
+- `fit` raises if there are fewer than `MIN_TRADES` trades or only one outcome. Callers treat that as "no candidate", never as a pass.
+- The model file is written only by an approved, validated tuner commit (`commit_candidate`). It is removed when the ML filter is off.
+- The live pipeline does not read this model yet. Wiring it into the framework is a later phase.

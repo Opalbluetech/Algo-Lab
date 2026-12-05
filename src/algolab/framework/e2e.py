@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import tempfile
+from collections import namedtuple
 from pathlib import Path
 
 import numpy as np
@@ -80,15 +81,24 @@ def load_real(symbol: str, data_dir: Path, tfs: tuple[str, ...] = DEFAULT_TFS) -
     return {tf: load_csv(tf_file(data_dir, symbol, tf)) for tf in tfs}
 
 
-def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
-               keep_fraction: float = 1.0, tfs: tuple[str, ...] = DEFAULT_TFS
-               ) -> tuple[dict, pd.DatetimeIndex, str]:
-    """tfs is finest first (see required_timeframes). keep_fraction < 1 keeps only the first part of real history
-    (validation excludes the sealed tail). Every timeframe is cut at the same last bar, so no replay step can read
-    a bar that opened after the clock."""
+WindowData = namedtuple("WindowData", "per index source start tfs")
+
+
+def build_window(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
+                 keep_fraction: float = 1.0, tfs: tuple[str, ...] = DEFAULT_TFS,
+                 window: tuple[float, float] = (0.0, 1.0), warm: int = 0) -> WindowData:
+    """Data for one slice of history. window = (start, end) as fractions of the clock index; the replay
+    runs on [start, end) with `warm` extra clock bars before it so indicators are warm. start is the first
+    bar of the window proper: trades that open before it belong to the warm-up and must be dropped.
+    tfs is finest first (see required_timeframes). keep_fraction < 1 keeps only the first part of real
+    history. Every timeframe is cut at the same last bar, so no replay step can read a bar that opened after
+    the clock."""
     tfs = tuple(tfs)
     if not tfs:
-        raise ValueError("nothing to replay: no strategy types selected (seq_* strategies come in Phase 6)")
+        raise ValueError("nothing to replay: no strategy types selected")
+    a, b = window
+    if not (0.0 <= a < b <= 1.0):
+        raise ValueError(f"window must satisfy 0 <= start < end <= 1 (got {window})")
     clock = tfs[0]
     real = data_dir is not None and all(tf_file(data_dir, s, tf).exists() for s in symbols for tf in tfs)
     if real:
@@ -109,7 +119,26 @@ def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
         per = {s: synthetic(s, bars, seed, tfs) for s in symbols}
         index = per[symbols[0]][clock].index
         source = "SYNTHETIC random walk (not market data; proves wiring only)"
-    return per, index, source
+
+    n = len(index)
+    lo, hi = int(n * a), int(n * b)
+    if lo >= hi:
+        raise ValueError(f"window {window} is empty for {n} bars")
+    start_at = index[lo]
+    idx = index[max(lo - warm, 0):hi]
+    for s in symbols:
+        for tf in tfs:
+            df = per[s][tf]
+            per[s][tf] = df.loc[idx] if tf == clock else df[df.index <= idx[-1]]
+    return WindowData(per, idx, source, start_at, tfs)
+
+
+def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
+               keep_fraction: float = 1.0, tfs: tuple[str, ...] = DEFAULT_TFS
+               ) -> tuple[dict, pd.DatetimeIndex, str]:
+    """Whole-history data (no window). See build_window."""
+    w = build_window(symbols, bars, seed, data_dir, keep_fraction, tfs)
+    return w.per, w.index, w.source
 
 
 def check_invariants(sim: SimBroker, curve: list[dict], prop_rules, cfg_ocl: dict) -> list[dict]:
@@ -162,12 +191,22 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
             profile: str | None = None, prop_enabled: bool = True, balance: float = 10000.0,
             out_dir: Path | None = None, prop_override: dict | None = None,
             warmup: int = 130, strategy_types: tuple[str, ...] = (),
-            keep_fraction: float = 1.0) -> dict:
-    base = json.loads((ROOT / "config" / "framework.json").read_text())
+            keep_fraction: float = 1.0, framework_cfg: dict | None = None,
+            strategy_params: dict[str, dict] | None = None,
+            prebuilt: WindowData | None = None) -> dict:
+    base = framework_cfg if framework_cfg is not None else json.loads(
+        (ROOT / "config" / "framework.json").read_text())
     # strategy_types is the explicit list to replay (validation passes only the strategies it enabled).
-    # The config's "enabled" flag is not applied here, so a replay tests exactly what it was asked to.
-    cfg = {**base, "enabled": True,
-           "strategies": [s for s in base["strategies"] if s["type"] in strategy_types]}
+    # Selected entries are replayed as enabled; the others are left out. strategy_params overrides the
+    # named strategy's params for this replay only (the tuner uses it for each trial).
+    entries = []
+    for s in base["strategies"]:
+        if s["type"] not in strategy_types:
+            continue
+        params = dict(s.get("params", {}))
+        params.update((strategy_params or {}).get(s["type"], {}))
+        entries.append({**s, "enabled": True, "params": params})
+    cfg = {**base, "enabled": True, "strategies": entries}
     cfg["max_spread_atr"] = cfg.get("max_spread_atr", 0.25)
 
     pcfg = load_prop_config()
@@ -182,7 +221,10 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
         rules = rules_obj
 
     tfs = required_timeframes(cfg["strategies"], cfg.get("timeframe", "M5"))
-    per, index, source = build_data(symbols, bars, seed, data_dir, keep_fraction, tuple(tfs))
+    if prebuilt is not None:
+        per, index, source = prebuilt.per, prebuilt.index, prebuilt.source
+    else:
+        per, index, source = build_data(symbols, bars, seed, data_dir, keep_fraction, tuple(tfs))
     tmp = Path(tempfile.mkdtemp(prefix="algolab-e2e-"))
     old_state_dir, old_send = ops_state.STATE_DIR, alerts.send
     recorded: list[str] = []

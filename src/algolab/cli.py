@@ -128,9 +128,28 @@ def cmd_resume(_) -> int:
     return 0
 
 
+def cmd_optimize(args) -> int:
+    """Search and gate the target strategy. Nothing changes unless --apply is given (and the gate passes)."""
+    from algolab.optimize.autotune import run_autotune
+    r = run_autotune(approve=bool(args.apply))
+    print(json.dumps({"applied": r["applied"], "rolled_back": r["rolled_back"], "reasons": r["reasons"],
+                      "holdout_uses": r["holdout_uses"], "candidate": r["candidate"]["params"],
+                      "ml_threshold": r["candidate"]["ml_threshold"]}, indent=2, default=str))
+    return 0
+
+
+def cmd_sealed(args) -> int:
+    """One-time test of the current settings on the sealed tail. Refuses to repeat unless --force."""
+    from algolab.optimize.autotune import run_sealed_test
+    r = run_sealed_test(force=bool(args.force))
+    print(json.dumps({"passed": r["passed"], "reasons": r["reasons"], "already_run": r["already_run"],
+                      "metrics": r.get("metrics")}, indent=2, default=str))
+    return 0 if r["passed"] else 2
+
+
 COMMANDS = {"doctor": cmd_doctor, "validate": cmd_validate, "dashboard": cmd_dashboard, "status": cmd_status,
             "kill": cmd_kill, "resume": cmd_resume, "select": cmd_select,
-            "promote": cmd_promote}
+            "promote": cmd_promote, "optimize": cmd_optimize, "sealed": cmd_sealed}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +158,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rank", type=int, default=0,
                         help="promote: candidate rank to add (disabled). Omit to list candidates")
     parser.add_argument("--apply", action="store_true",
-                        help="select: write framework.json (default: report only)")
+                        help="select: write framework.json. optimize: apply an approved candidate (gate still applies)")
+    parser.add_argument("--force", action="store_true",
+                        help="sealed: run again for the same settings (weakens the seal)")
     args = parser.parse_args(argv)
     return COMMANDS[args.command](args)
 

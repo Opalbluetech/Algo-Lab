@@ -2,6 +2,10 @@
 
 The `algolab` command.
 
+## Optimizer commands
+- `algolab optimize`: search and gate the target strategy. Reports only. `--apply` applies an approved candidate, and the gate and formal validation still decide.
+- `algolab sealed`: one-time test of the current settings on the sealed tail. `--force` runs it again (weakens the seal).
+
 ## Commands noted in the audit
 - `algolab status`: prints the state of cycles, tokens, and positions. Currently reads the wrong files (see L1 below).
 - `algolab kill`: blocks new entries. It does not close positions. Its help text should say so.

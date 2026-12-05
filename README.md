@@ -42,6 +42,8 @@ Both live jobs run only after the same guards pass: kill switch, validation, fre
 | `algolab status` | Kill switch, last cycle, health, token use |
 | `algolab select` | Strategy ranking (report only). `algolab select --apply` enables or disables strategies after your review |
 | `algolab validate` | Gate on real history: replays every enabled framework strategy. Fails when none is enabled. Required before live trading. Re-run after any settings change |
+| `algolab optimize` | Autotune for the target strategy (`strategy_type` in `config/autotune.json`): search, holdout gate, report only. `algolab optimize --apply` commits an approved candidate; the gate and the formal validation still decide. Needs real history in `data/` |
+| `algolab sealed` | One-time test of the current settings on the sealed tail. `--force` runs it again (weakens the seal) |
 | `algolab promote` | List discovery candidates. `algolab promote --rank N` adds candidate N to `framework.json` as a DISABLED `discovered` entry (backup kept). Enable it by hand after `validate` |
 | `algolab kill` | Stop all trading now |
 | `algolab resume` | Allow trading again after you have reviewed the cause |
