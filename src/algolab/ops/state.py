@@ -1,6 +1,7 @@
 """Atomic state files, kill switch, cycle lock and ops config. Everything the unattended loop remembers lives in state/."""
 import json
 import os
+import shutil
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -37,18 +38,32 @@ def atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
-def read_json(name: str, default=None):
+class StateCorrupt(RuntimeError):
+    """A state file exists but cannot be read (audit H3). Trading stops (fail closed). The file is never
+    reset to the default: that would forget positions or the drawdown peak."""
+
+
+def read_json(name: str, default=None, *, strict: bool = False):
+    """A missing file gives the default. An unreadable file gives the default when lenient (display only);
+    with strict=True it raises StateCorrupt, so trading decisions never run on a reset state."""
     path = STATE_DIR / name
     if not path.exists():
         return default
     try:
         return json.loads(path.read_text())
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        if strict:
+            raise StateCorrupt(f"{name} is unreadable ({e}): trading stopped (fail closed). Check it, or restore "
+                               f"{name}.bak, before the next cycle.") from e
         return default
 
 
 def write_json(name: str, obj) -> None:
-    atomic_write_text(STATE_DIR / name, json.dumps(obj, indent=2, default=str))
+    """Keeps the previous version as <name>.bak before replacing it (audit H3)."""
+    path = STATE_DIR / name
+    if path.exists():
+        shutil.copy2(path, path.with_name(name + ".bak"))
+    atomic_write_text(path, json.dumps(obj, indent=2, default=str))
 
 
 class LockBusy(RuntimeError):

@@ -63,7 +63,7 @@ def run_cycle() -> dict:
 
     if may_trade:
         result = Orchestrator(p).run(int(acct.get("open_positions", 0)))
-        seen = read_json("seen_signals.json", {})
+        seen = read_json("seen_signals.json", {}, strict=True)
         mode = "DRY RUN" if p["dry_run"] else "LIVE"
         for d in result["take"]:
             key = f'{d["symbol"]}|{d["side"]}|{d["time"]}'

@@ -256,7 +256,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
         return prev_gate(rec) if prev_gate else (True, "ok")
 
     bot.gate = combined_gate
-    saved = read_json(STRATEGY_STATE, {})
+    saved = read_json(STRATEGY_STATE, {}, strict=True)
     objs: dict[tuple[str, str], object] = {}
 
     def on_fill(rec: dict) -> None:
@@ -284,13 +284,13 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                             sl=rec["sl"], tp=rec.get("tp") or None)
 
     def on_seen(key: str) -> None:
-        keys = read_json(SEEN_STATE, {}).get("keys", [])
+        keys = read_json(SEEN_STATE, {}, strict=True).get("keys", [])
         keys.append(key)
         write_json(SEEN_STATE, {"keys": keys[-SEEN_KEEP:]})
 
     bot.on_fill = on_fill
     bot.on_seen = on_seen
-    bot.seen = set(read_json(SEEN_STATE, {}).get("keys", []))
+    bot.seen = set(read_json(SEEN_STATE, {}, strict=True).get("keys", []))
 
     async def notify(rec: dict) -> None:
         if "error" in rec:
@@ -379,7 +379,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     now = utc_naive(now if now is not None else now_utc())
     prop_cfg = load_prop_config() if prop_cfg is None else prop_cfg
     account_ccy = ad.account_currency()
-    tracked = read_json(POSITIONS_STATE, {})
+    tracked = read_json(POSITIONS_STATE, {}, strict=True)
     if personal is None:
         try:
             personal = load_personal(PERSONAL_CONFIG)
@@ -390,7 +390,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
 
     guard, changes = None, []
     if prop_cfg.get("enabled"):
-        guard = guard_from_config(prop_cfg, read_json(PROP_STATE, None))  # PropError: fail closed
+        guard = guard_from_config(prop_cfg, read_json(PROP_STATE, None, strict=True))  # PropError: fail closed
         changes = guard.update(now, equity)
 
     dry = bool(p["dry_run"])

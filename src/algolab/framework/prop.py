@@ -294,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{mark} {name}: {ok}  {prof.get('description', '')}")
         print(f"enabled={cfg.get('enabled', False)} active={active}")
         return 0
-    saved = read_json(PROP_STATE, None)
+    saved = read_json(PROP_STATE, None, strict=True)
     if args.cmd == "status":
         print(json.dumps(saved or {"status": "no saved state"}, indent=2, default=str))
         return 0

@@ -262,6 +262,12 @@ async def manage(ad, tracked: dict, *, magic: int, deviation: int, lookback: int
         except AdapterError as e:
             log.error("position %s: %s (kept tracking; retried next cycle)", key, e)
             continue
+        except Exception as e:                    # audit H2: one bad record must not stop the others
+            log.exception("position %s could not be managed: %s", key, e)
+            alerts.send(f"CRITICAL: position {rec.get('ticket', key)} ({rec.get('strategy', '?')}) could not be "
+                        f"managed ({type(e).__name__}: {e}). It stays tracked; the other positions are still managed.",
+                        "CRITICAL", key=f"pos-manage-{key}", cooldown_min=15)
+            continue
         if ev is not None:
             events.append(ev)
             del tracked[key]

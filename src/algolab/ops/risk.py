@@ -17,7 +17,7 @@ def check_limits(equity: float, r: dict) -> tuple[bool, str, bool]:
     kill switch and alert. Updates risk.json (peak and the day's starting equity) in both cases.
     `equity` must already be adjusted with adjusted_equity()."""
     today = now_utc().date().isoformat()
-    risk = read_json("risk.json", {})
+    risk = read_json("risk.json", {}, strict=True)
     peak = max(float(risk.get("peak", equity)), equity)
     day_start = float(risk["day_start"]) if risk.get("day") == today else equity
 

@@ -48,46 +48,60 @@ def sync(groups: dict, tracked: dict) -> list[str]:
 
 async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int,
                  dry_run: bool = False) -> list[dict]:
-    """Exit checks for every open group. Mutates groups and tracked. Returns the closure events."""
+    """Exit checks for every open group. Mutates groups and tracked. Returns the closure events.
+    Audit H2: a group that fails is reported and kept; the other groups are still checked."""
     live = {int(p["ticket"]) for p in ad.positions_by_magic(magic)}
     events: list[dict] = []
     for gid, g in list(groups.items()):
         if g.closed:
             continue
-        strategy = gid.split("|", 1)[0]
-        for c in list(g.children):                       # closed at the broker outside this bot
-            if c.ticket not in live:
-                tracked.pop(str(c.ticket), None)
-                g.children = [x for x in g.children if x.ticket != c.ticket]
-                events.append({"strategy": strategy, "symbol": g.symbol, "reason": "BROKER_CLOSE",
-                               "price": c.price, "ticket": c.ticket, "pnl": positions._realized(ad, c.ticket)})
-        if not g.children:
-            g.closed = True
-            del groups[gid]
-            continue
-        df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)
-        closed = df.iloc[:-1]                            # the last row is still forming
-        last = closed.iloc[-1]
-        a = atr_series(closed, g.atr_period).iloc[-1]
-        atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
-        if dry_run:
-            # DRY_RUN (audit H1): evaluate the exit on a copy. Nothing is closed and the group is unchanged.
-            probe = copy.deepcopy(g)
-            why = probe.intrabar_exit(high=float(last["high"]), low=float(last["low"])) or \
-                probe.on_closed_bar(high=float(last["high"]), close=float(last["close"]), atr=atr)
-            if why:
-                log.warning("DRY RUN: group %s would exit (%s); nothing sent", gid, why)
-                alerts.send(f"DRY RUN: {g.symbol} group would exit ({why}); nothing sent", "WARNING",
-                            key=f"dry-group-{gid}", cooldown_min=60)
-            continue
-        before = {c.ticket: c.price for c in g.children}
-        bot = Bot(adapter=ad, magic=magic, deviation=deviation, groups={gid: g}, dry_run=dry_run)
-        reason = await bot.manage_group(gid, high=float(last["high"]), low=float(last["low"]),
-                                        close=float(last["close"]), atr=atr)
-        for ticket in set(before) - {c.ticket for c in g.children}:
-            tracked.pop(str(ticket), None)
-            events.append(positions._event({"ticket": ticket, "strategy": strategy, "symbol": g.symbol},
-                                           reason, float(last["close"]), positions._realized(ad, ticket)))
-        if g.closed:
-            del groups[gid]
+        try:
+            events += await _manage_one_group(ad, groups, gid, g, tracked, live, magic, deviation, dry_run)
+        except Exception as e:
+            log.exception("group %s could not be managed: %s", gid, e)
+            alerts.send(f"CRITICAL: {g.symbol} group {gid} could not be managed ({type(e).__name__}: {e}). "
+                        f"It stays open; the other groups are still managed.",
+                        "CRITICAL", key=f"group-manage-{gid}", cooldown_min=15)
+    return events
+
+
+async def _manage_one_group(ad, groups: dict, gid: str, g, tracked: dict, live: set, magic: int,
+                            deviation: int, dry_run: bool) -> list[dict]:
+    events: list[dict] = []
+    strategy = gid.split("|", 1)[0]
+    for c in list(g.children):                           # closed at the broker outside this bot
+        if c.ticket not in live:
+            tracked.pop(str(c.ticket), None)
+            g.children = [x for x in g.children if x.ticket != c.ticket]
+            events.append({"strategy": strategy, "symbol": g.symbol, "reason": "BROKER_CLOSE",
+                           "price": c.price, "ticket": c.ticket, "pnl": positions._realized(ad, c.ticket)})
+    if not g.children:
+        g.closed = True
+        del groups[gid]
+        return events
+    df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)
+    closed = df.iloc[:-1]                                # the last row is still forming
+    last = closed.iloc[-1]
+    a = atr_series(closed, g.atr_period).iloc[-1]
+    atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
+    if dry_run:
+        # DRY_RUN (audit H1): evaluate the exit on a copy. Nothing is closed and the group is unchanged.
+        probe = copy.deepcopy(g)
+        why = probe.intrabar_exit(high=float(last["high"]), low=float(last["low"])) or \
+            probe.on_closed_bar(high=float(last["high"]), close=float(last["close"]), atr=atr)
+        if why:
+            log.warning("DRY RUN: group %s would exit (%s); nothing sent", gid, why)
+            alerts.send(f"DRY RUN: {g.symbol} group would exit ({why}); nothing sent", "WARNING",
+                        key=f"dry-group-{gid}", cooldown_min=60)
+        return events
+    before = {c.ticket: c.price for c in g.children}
+    bot = Bot(adapter=ad, magic=magic, deviation=deviation, groups={gid: g}, dry_run=dry_run)
+    reason = await bot.manage_group(gid, high=float(last["high"]), low=float(last["low"]),
+                                    close=float(last["close"]), atr=atr)
+    for ticket in set(before) - {c.ticket for c in g.children}:
+        tracked.pop(str(ticket), None)
+        events.append(positions._event({"ticket": ticket, "strategy": strategy, "symbol": g.symbol},
+                                       reason, float(last["close"]), positions._realized(ad, ticket)))
+    if g.closed:
+        del groups[gid]
     return events
