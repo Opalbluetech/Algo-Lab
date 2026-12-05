@@ -50,6 +50,7 @@ def _candle_adapter(tick_time, bar_epoch):
     mt5 = types.SimpleNamespace(
         symbol_select=lambda *a, **k: True,
         symbol_info_tick=lambda *a, **k: tick,
+        time_current=lambda: tick_time,
         copy_rates_from_pos=lambda *a, **k: rates,
         last_error=lambda: (0, "ok"),
         **{f"TIMEFRAME_{t}": 1 for t in A.TIMEFRAMES},

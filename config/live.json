@@ -7,5 +7,7 @@
   "max_open_trades": 3,
   "min_confidence": 0.6,
   "magic": 20262002,
-  "deviation_points": 20
+  "deviation_points": 20,
+  "max_tick_age_s": 5,
+  "max_server_offset_h": 14
 }

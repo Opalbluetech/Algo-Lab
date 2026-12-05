@@ -28,6 +28,8 @@ from types import ModuleType
 
 import pandas as pd
 
+from algolab.profile import ROOT
+
 # Functions the project calls on the MetaTrader5 module.
 REQUIRED_FUNCTIONS = (
     "initialize", "shutdown", "last_error", "account_info", "symbols_get", "symbol_select",
@@ -86,6 +88,29 @@ def _field(obj, *names, default=None):
         elif hasattr(obj, n):
             return getattr(obj, n)
     return default
+
+
+def _limits() -> dict:
+    """Stale-tick and offset limits (config/live.json). A missing key raises: fail closed."""
+    cfg = json.loads((ROOT / "config" / "live.json").read_text())
+    return {"max_tick_age_s": float(cfg["max_tick_age_s"]),
+            "max_server_offset_s": float(cfg["max_server_offset_h"]) * 3600.0}
+
+
+def checked_offset(tick_time: float, server_now: float, utc_now: float) -> int:
+    """Server-time offset for bar stamps, or AdapterError (audit C1). The tick must be fresh against the
+    server clock (MT5 time_current), so a quiet or frozen feed cannot move every bar by hours. The offset
+    must lie within the limit (no real broker is further than about 14 hours from UTC)."""
+    lim = _limits()
+    if server_now is None or server_now <= 0:
+        raise AdapterError("no server clock (time_current): bar times cannot be converted to UTC")
+    age = server_now - tick_time
+    if age > lim["max_tick_age_s"]:
+        raise AdapterError(f"tick is {age:.0f} s old (limit {lim['max_tick_age_s']:.0f} s): stale, failing closed")
+    offset = server_utc_offset(server_now, utc_now)
+    if abs(offset) > lim["max_server_offset_s"]:
+        raise AdapterError(f"server offset {offset / 3600:.1f} h is outside the limit: failing closed")
+    return offset
 
 
 def server_utc_offset(server_epoch: float, utc_epoch: float) -> int:
@@ -189,7 +214,8 @@ class Mt5Adapter:
         server_time = float(_field(tick, "time", default=0) or 0) if tick is not None else 0.0
         if server_time <= 0:
             raise AdapterError(f"{symbol}: no server time from tick; bar times cannot be converted to UTC")
-        offset = server_utc_offset(server_time, time.time())
+        now_server = float(await self._run(self.mt5.time_current) or 0)
+        offset = checked_offset(server_time, now_server, time.time())
         rates = await self._run(self.mt5.copy_rates_from_pos, symbol,
                                 getattr(self.mt5, f"TIMEFRAME_{tf_name}"), 0, count)
         if rates is None or len(rates) == 0:
