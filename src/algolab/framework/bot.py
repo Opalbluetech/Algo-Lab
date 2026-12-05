@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from algolab.framework.strategies import MultiTimeframeStrategy, Strategy
+from algolab.framework.strategies.ladder.group import PositionGroup
 
 log = logging.getLogger("algolab.bot")
 REQUIRED_ORDER_KEYS = ("lots", "sl", "tp")
@@ -44,6 +45,8 @@ class Bot:
     on_fill: Callable[[dict], Any] | None = None    # called right after a real fill; may be async
     on_seen: Callable[[str], Any] | None = None     # persists a signal key before its order; may be async
     seen: set = field(default_factory=set, repr=False)
+    group_factory: Callable[[dict], PositionGroup | None] | None = None   # rec -> the MTF cycle's group, or None
+    groups: dict = field(default_factory=dict, repr=False)               # group_id -> PositionGroup
 
     def add(self, strategy: Strategy) -> "Bot":
         self.strategies.append(strategy)
@@ -83,7 +86,43 @@ class Bot:
                 log.critical("fill %s recorded with error: %s (reconciliation will check it)",
                              res.get("ticket"), e)
                 filled["record_error"] = f"{type(e).__name__}: {e}"
+        if self.group_factory:
+            try:
+                group = self.group_factory(rec)
+                if group is not None:
+                    group = self.groups.setdefault(group.group_id, group)
+                    group.add_fill(ticket=int(res["ticket"]), lots=filled["lots"], price=float(res["price"]))
+                    filled["group_id"] = group.group_id
+            except Exception as e:                  # the position exists: report, the group check catches it
+                log.critical("fill %s not added to its group: %s", res.get("ticket"), e)
+                filled["group_error"] = f"{type(e).__name__}: {e}"
         return filled
+
+    async def manage_group(self, group_id: str, *, high: float, low: float, close: float,
+                           atr: float | None) -> str | None:
+        """Exit check for one group on the latest bar. Closes every child at the broker when the group
+        decides to exit. If a broker close fails, the group is reopened: the children are still live, so the
+        group stays open and is checked again next time (fail closed). Returns the exit reason or None."""
+        g = self.groups.get(group_id)
+        if g is None or g.closed or g.open_lots <= 0:
+            return None
+        reason = g.intrabar_exit(high=high, low=low) or g.on_closed_bar(high=high, close=close, atr=atr)
+        if reason is None:
+            return None
+        side = 1
+        failed = []
+        for child in list(g.children):
+            try:
+                await asyncio.to_thread(self.adapter.close_position, child.ticket, g.symbol, side,
+                                        child.lots, self.magic, self.deviation)
+                g.children = [c for c in g.children if c.ticket != child.ticket]   # closed: no longer open
+            except Exception as e:
+                failed.append(child.ticket)
+                log.critical("group %s close failed for ticket %s: %s", group_id, child.ticket, e)
+        if failed:
+            g.reopen()
+            return None
+        return reason
 
     async def run_once(self) -> list[dict]:
         results: list[dict] = []

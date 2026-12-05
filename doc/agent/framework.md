@@ -36,3 +36,4 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 Validate each mode separately. A result for one does not cover the other.
 
 - `strategies/ladder/`: risk budget tree (`tree.py`, ported from Algo-Pro risk_tree.py) and the per-MTF-cycle order book (`book.py`: order cap, HTF-stop loss ceiling, carry). Plan 6.5. Not wired into the Bot yet (6.6).
+- `strategies/ladder/group.py` (plan 6.6): one position group per MTF cycle, shared HTF stop, breakeven and trail on the group average, fail-closed exit rule check. Wired into `bot.py` through `group_factory`, `groups` and `manage_group()`. Sizing from the ladder book is not wired yet.
