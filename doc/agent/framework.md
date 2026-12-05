@@ -34,3 +34,5 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 | Personal | `config/prop.json` `enabled: false` | Risk budget only |
 
 Validate each mode separately. A result for one does not cover the other.
+
+- `strategies/ladder/`: risk budget tree (`tree.py`, ported from Algo-Pro risk_tree.py) and the per-MTF-cycle order book (`book.py`: order cap, HTF-stop loss ceiling, carry). Plan 6.5. Not wired into the Bot yet (6.6).
