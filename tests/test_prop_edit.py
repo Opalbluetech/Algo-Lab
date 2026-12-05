@@ -80,5 +80,24 @@ def test_account_size_locked_while_state_saved(root):
     assert pe.save_rules(root, {"profit_target_pct": 8})["changes"]      # other rules still editable
 
 
+def test_instrument_list_typed_in_the_dashboard_is_cleaned_and_saved(root):
+    res = pe.save_rules(root, {"allowed_instruments": " eurusd, usdjpy ,XAUUSD,EURUSD,, "})
+    assert _cfg(root)["allowed_instruments"] == ["EURUSD", "USDJPY", "XAUUSD"]
+    assert res["changes"]["allowed_instruments"]["to"] == ["EURUSD", "USDJPY", "XAUUSD"]
+
+
+def test_instrument_list_without_xauusd_is_refused(root):
+    before = (root / "config" / "prop.json").read_text()
+    with pytest.raises(PropError, match="XAUUSD"):
+        pe.save_rules(root, {"allowed_instruments": "EURUSD, USDJPY"})
+    assert (root / "config" / "prop.json").read_text() == before
+
+
+def test_blank_instrument_list_means_not_set(root):
+    pe.save_rules(root, {"allowed_instruments": "EURUSD, XAUUSD"})
+    pe.save_rules(root, {"allowed_instruments": ""})
+    assert _cfg(root)["allowed_instruments"] is None
+
+
 def test_account_size_editable_with_no_state(root):
     assert pe.save_rules(root, {"account_size_usd": 20000})["changes"]["account_size_usd"]["to"] == 20000

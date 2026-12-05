@@ -338,7 +338,8 @@ setInterval(step,700);step();draw();
  function render(){
   $('proptbl').innerHTML='<tr>'+['rule','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
    fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
-    const input=f.type==='bool'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${v?' selected':''}>true</option><option value="false"${!v?' selected':''}>false</option></select>`
+    const input=f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
+     :f.type==='bool'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${v?' selected':''}>true</option><option value="false"${!v?' selected':''}>false</option></select>`
      :`<input data-k="${f.name}" type="number" step="any" value="${v}" ${lock?'disabled':''} style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px">`;
     return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${lock?' <span class="d">(locked while state saved)</span>':''}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
  }

@@ -34,13 +34,16 @@ def ready(**kw):
 
 # ---- the config ----
 
-def test_the_shipped_config_loads_and_refuses_for_the_null_drawdown_type():
+def test_the_shipped_config_loads_and_allows_listed_pairs_only():
     rules = PropRules.from_dict(BASE)
     assert rules.firm == "FundingPips" and rules.account_size_usd == 10000
+    assert rules.drawdown_type == "static" and rules.max_drawdown_pct == 8.0
+    assert "XAUUSD" in rules.allowed_instruments
     g = guard_from_base()
     g.update(MON, 10000)
-    ok, why = g.check_entry(MON, 10000, 0, 0.0, symbol="EURUSD")
-    assert not ok and "allowed_instruments" in why           # rule 3 comes before rule 9 for the shipped file
+    assert g.check_entry(MON, 10000, 0, 0.0, symbol="EURUSD")[0]
+    ok, why = g.check_entry(MON, 10000, 0, 0.0, symbol="GBPJPY")
+    assert not ok and "allowed_instruments" in why
 
 
 def guard_from_base():

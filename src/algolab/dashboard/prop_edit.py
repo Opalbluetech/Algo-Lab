@@ -5,9 +5,10 @@ A save writes a backup (config/prop.json.bak), replaces the file atomically, and
 state/prop_changes.jsonl with the before and after values. The live cycle reads config/prop.json on every
 run, so a saved change applies from the next framework cycle.
 
-Editable here: the numeric and yes/no limits below. Not editable here (set them in config/prop.json, a
+Editable here: the numeric and yes/no limits below, and the instrument list (comma-separated; blank means not
+set, which blocks entries; XAUUSD must be on it). Not editable here (set them in config/prop.json, a
 deliberate step): the enabled switch, firm, phase, the reset time, drawdown_type and drawdown_basis,
-allowed_instruments, weekend_close_utc and the news block. Changing account_size_usd is refused while a
+weekend_close_utc and the news block. Changing account_size_usd is refused while a
 saved evaluation state exists for the same firm (it would contradict that state).
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ TYPES: dict[str, type] = {
     "account_size_usd": float, "max_daily_loss_pct": float, "profit_target_pct": float,
     "min_trading_days": int, "consistency_limit_pct": float, "weekend_hold_allowed": bool,
     "automation_allowed": bool, "max_drawdown_pct": float, "max_lots_total": float, "max_positions": int,
-    "buffer_of_daily_room_pct": float, "per_order_max_pct": float,
+    "buffer_of_daily_room_pct": float, "per_order_max_pct": float, "allowed_instruments": list,
 }
 assert set(TYPES) <= set(PropRules.__dataclass_fields__), "editor lists a field PropRules does not have"
 
@@ -47,6 +48,14 @@ def _load(root: Path) -> dict:
 
 def _coerce(name: str, value: Any) -> Any:
     t = TYPES[name]
+    if t is list:
+        items = value if isinstance(value, list) else str(value or "").split(",")
+        symbols: list[str] = []
+        for item in items:
+            sym = str(item).strip().upper()
+            if sym and sym not in symbols:
+                symbols.append(sym)
+        return symbols or None
     if t is bool:
         if isinstance(value, bool):
             return value
