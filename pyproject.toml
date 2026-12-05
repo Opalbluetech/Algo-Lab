@@ -35,3 +35,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "algolab.dashboard" = ["templates/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
