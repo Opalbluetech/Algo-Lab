@@ -18,6 +18,15 @@ from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.seq import sequence as Q
 
 
+def sizing_stop(entry: float, htf_low: float | None, atr_value: float | None, atr_mult: float = 1.0,
+                buffer_pct: float = 0.05) -> float | None:
+    """Plan 6.4: max(atr_mult x ATR, (entry - HTF L) + buffer). None (no order) when the ATR or HTF L is missing."""
+    if htf_low is None or atr_value is None or not math.isfinite(atr_value) or atr_value <= 0:
+        return None
+    htf_stop = (entry - htf_low) + buffer_pct / 100.0 * entry
+    return max(atr_mult * atr_value, htf_stop)
+
+
 class SeqStrategy(MultiTimeframeStrategy):
     """Base for the seq_* strategies. Subclasses set `name` and `kind`."""
 
@@ -66,10 +75,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         return float(value)
 
     def _sizing_stop(self, entry: float, htf_low: float | None, atr_value: float | None) -> float | None:
-        if htf_low is None or atr_value is None or not math.isfinite(atr_value) or atr_value <= 0:
-            return None
-        htf_stop = (entry - htf_low) + self.sizing_stop_buffer_pct / 100.0 * entry
-        return max(self.sizing_stop_atr_mult * atr_value, htf_stop)
+        return sizing_stop(entry, htf_low, atr_value, self.sizing_stop_atr_mult, self.sizing_stop_buffer_pct)
 
     def signal(self, df: pd.DataFrame) -> dict | None:
         raise TypeError(f"{type(self).__name__} needs three timeframes; the Bot calls signal_frames()")
