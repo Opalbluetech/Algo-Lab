@@ -7,3 +7,9 @@ __pycache__/
 reports/
 state/
 prop_state.json
+
+# Secrets: the real .env and any key file (never commit). The template stays tracked.
+.env
+.env.*
+!.env.example
+*.fernet.key

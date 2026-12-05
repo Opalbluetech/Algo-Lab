@@ -12,6 +12,11 @@ try:
 except ImportError:
     pass
 
+# Decrypt the encrypted secrets (ENC: values) into the environment. A value that cannot be decrypted raises
+# here, so the program stops instead of running without its password.
+from algolab.ops.secrets import unlock_env as _unlock_secrets  # noqa: E402
+_unlock_secrets(ROOT / ".env")
+
 
 def load_profile(name: str | None = None) -> dict:
     name = name or os.getenv("ALGOLAB_PROFILE", "local")

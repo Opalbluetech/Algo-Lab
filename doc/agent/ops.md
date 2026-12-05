@@ -31,3 +31,12 @@ Shared operations layer: state files, risk and drawdown, cycle lock, alerts, dat
 - Corrupt `risk.json` → halt and alert, no reset.
 - Lock held by a live PID → second run exits without trading.
 - Telegram OK, webhook fails → failure recorded and retried.
+
+## Secrets (`ops/secrets.py`, Phase 3)
+- Secret keys: `MT5_PASSWORD`, `FF_LOGIN`, `FF_PASSWORD`, `DEPTH_FEED_KEY`. They are stored in `.env` as `ENC:<Fernet token>`. Other keys stay plain.
+- The Fernet key is in the file named by `ALGOLAB_KEY_FILE`. It must sit outside the repo and be owner-only (POSIX; refused otherwise).
+- `profile.py` calls `unlock_env` at import. A value that cannot be decrypted stops startup. It is never silently skipped.
+- Secrets are written only with `store_secret`, which logs the key name only. `write_plain` refuses secret keys.
+- `.env` writes are atomic (temp file, `os.replace`), locked, keep CRLF, and replace duplicate assignments. A missing `.env` is never created.
+- `.env` and `*.fernet.key` are git-ignored. `.env.example` stays tracked.
+- `cryptography` is pinned in `requirements-live.txt`. It is imported only when a secret is used.
