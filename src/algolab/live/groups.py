@@ -8,6 +8,7 @@ are stored here between cycles and their exits are checked on every cycle.
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 
@@ -17,6 +18,7 @@ from algolab.framework.strategies.ladder.group import PositionGroup
 from algolab.framework.symbol import ForexSymbol
 from algolab.framework.timeframe import TimeFrame
 from algolab.live import positions
+from algolab.ops import alerts
 
 log = logging.getLogger("algolab.groups")
 GROUPS_STATE = "framework_groups.json"
@@ -44,7 +46,8 @@ def sync(groups: dict, tracked: dict) -> list[str]:
     return dropped
 
 
-async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int) -> list[dict]:
+async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int,
+                 dry_run: bool = False) -> list[dict]:
     """Exit checks for every open group. Mutates groups and tracked. Returns the closure events."""
     live = {int(p["ticket"]) for p in ad.positions_by_magic(magic)}
     events: list[dict] = []
@@ -67,8 +70,18 @@ async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int)
         last = closed.iloc[-1]
         a = atr_series(closed, g.atr_period).iloc[-1]
         atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
+        if dry_run:
+            # DRY_RUN (audit H1): evaluate the exit on a copy. Nothing is closed and the group is unchanged.
+            probe = copy.deepcopy(g)
+            why = probe.intrabar_exit(high=float(last["high"]), low=float(last["low"])) or \
+                probe.on_closed_bar(high=float(last["high"]), close=float(last["close"]), atr=atr)
+            if why:
+                log.warning("DRY RUN: group %s would exit (%s); nothing sent", gid, why)
+                alerts.send(f"DRY RUN: {g.symbol} group would exit ({why}); nothing sent", "WARNING",
+                            key=f"dry-group-{gid}", cooldown_min=60)
+            continue
         before = {c.ticket: c.price for c in g.children}
-        bot = Bot(adapter=ad, magic=magic, deviation=deviation, groups={gid: g})
+        bot = Bot(adapter=ad, magic=magic, deviation=deviation, groups={gid: g}, dry_run=dry_run)
         reason = await bot.manage_group(gid, high=float(last["high"]), low=float(last["low"]),
                                         close=float(last["close"]), atr=atr)
         for ticket in set(before) - {c.ticket for c in g.children}:

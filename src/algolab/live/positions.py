@@ -127,9 +127,21 @@ class _StillOpen(Exception):
     """A partial close left the position open. The record keeps its old trade state and is re-evaluated."""
 
 
-def _close_at_market(ad, rec: dict, side: int, magic: int, deviation: int) -> tuple[float, float | None]:
+class _DryRunSkip(_StillOpen):
+    """DRY_RUN: the close is reported, never sent. The position stays open in the record, so it is
+    re-evaluated next cycle (audit H1)."""
+
+
+def _close_at_market(ad, rec: dict, side: int, magic: int, deviation: int,
+                     dry_run: bool = False) -> tuple[float, float | None]:
     """Close the whole position. Returns (fill_price, realised_pnl). Raises _StillOpen after a partial close,
-    with rec["volume"] reduced to what is still open."""
+    with rec["volume"] reduced to what is still open. In dry run nothing is sent: raises _DryRunSkip and
+    reports the would-be exit (audit H1)."""
+    if dry_run:
+        log.warning("DRY RUN: would close ticket %s (%s) at market", rec["ticket"], rec["symbol"])
+        alerts.send(f"DRY RUN: would close {rec['symbol']} ticket {rec['ticket']} (strategy {rec.get('strategy')}) "
+                    f"at market; nothing sent", "WARNING", key=f"dry-exit-{rec['ticket']}", cooldown_min=60)
+        raise _DryRunSkip()
     try:
         res = ad.close_position(rec["ticket"], rec["symbol"], side, rec["volume"], magic, deviation)
     except PartialClose as e:
@@ -139,7 +151,8 @@ def _close_at_market(ad, rec: dict, side: int, magic: int, deviation: int) -> tu
     return float(res["fill_price"]), _realized(ad, rec["ticket"])
 
 
-async def _manage_plain(ad, rec: dict, live_pos, lookback: int, magic: int, deviation: int) -> dict | None:
+async def _manage_plain(ad, rec: dict, live_pos, lookback: int, magic: int, deviation: int,
+                        dry_run: bool = False) -> dict | None:
     """Plain record: the broker holds the stop and target. While it is open, advance the bar marker and apply the
     time exit (exit_after) once its bar has closed. Once the position is gone, classify the close from the bars
     since the last cycle and book the realised P&L."""
@@ -153,7 +166,7 @@ async def _manage_plain(ad, rec: dict, live_pos, lookback: int, magic: int, devi
         rec["last_bar"] = last_bar
         if rec.get("exit_after") and len(closed) and closed.index[-1] >= pd.Timestamp(rec["exit_after"]):
             try:
-                fill, pnl = _close_at_market(ad, rec, _broker_side(rec), magic, deviation)
+                fill, pnl = _close_at_market(ad, rec, _broker_side(rec), magic, deviation, dry_run)
             except _StillOpen:
                 return None                    # partial close: retried next cycle
             return _event(rec, "TIME", fill, pnl)
@@ -176,9 +189,10 @@ async def _manage_plain(ad, rec: dict, live_pos, lookback: int, magic: int, devi
     return _event(rec, reason, price, _realized(ad, rec["ticket"]))
 
 
-async def _manage_one(ad, rec: dict, live_pos, magic: int, deviation: int, lookback: int) -> dict | None:
+async def _manage_one(ad, rec: dict, live_pos, magic: int, deviation: int, lookback: int,
+                      dry_run: bool = False) -> dict | None:
     if rec.get("kind") == "plain":
-        return await _manage_plain(ad, rec, live_pos, lookback, magic, deviation)
+        return await _manage_plain(ad, rec, live_pos, lookback, magic, deviation, dry_run)
     sym, ltf, htf = rec["symbol"], rec["ltf"], rec["htf"]
     protect = Protection.from_dict(rec["protect"])
     trade = Trade.from_dict(rec["trade"])
@@ -213,7 +227,7 @@ async def _manage_one(ad, rec: dict, live_pos, magic: int, deviation: int, lookb
         last_bar = str(idx + delta)
         if reason:
             try:
-                fill, pnl = _close_at_market(ad, rec, side, magic, deviation)
+                fill, pnl = _close_at_market(ad, rec, side, magic, deviation, dry_run)
             except _StillOpen:
                 return None                  # nothing saved: the same bar is re-evaluated next cycle
             rec["last_bar"], rec["trade"] = last_bar, trade.to_dict()
@@ -223,7 +237,7 @@ async def _manage_one(ad, rec: dict, live_pos, magic: int, deviation: int, lookb
     hclosed = hbars.iloc[:-1]
     if len(hclosed) and m * float(hclosed["close"].iloc[-1]) < trade.htf_sl:
         try:
-            fill, pnl = _close_at_market(ad, rec, side, magic, deviation)
+            fill, pnl = _close_at_market(ad, rec, side, magic, deviation, dry_run)
         except _StillOpen:
             return None
         rec["last_bar"], rec["trade"] = last_bar, trade.to_dict()
@@ -233,7 +247,8 @@ async def _manage_one(ad, rec: dict, live_pos, magic: int, deviation: int, lookb
     return None
 
 
-async def manage(ad, tracked: dict, *, magic: int, deviation: int, lookback: int = 120) -> list[dict]:
+async def manage(ad, tracked: dict, *, magic: int, deviation: int, lookback: int = 120,
+                 dry_run: bool = False) -> list[dict]:
     """Mutates `tracked` in place. Returns closure events for the strategies to act on.
     A failed candle or close call keeps the position tracked and is retried next cycle."""
     live = {int(p["ticket"]): p for p in ad.positions_by_magic(magic)}
@@ -243,7 +258,7 @@ async def manage(ad, tracked: dict, *, magic: int, deviation: int, lookback: int
         if "group_id" in rec:                     # group children: exits are decided per group
             continue
         try:
-            ev = await _manage_one(ad, rec, live.get(int(rec["ticket"])), magic, deviation, lookback)
+            ev = await _manage_one(ad, rec, live.get(int(rec["ticket"])), magic, deviation, lookback, dry_run)
         except AdapterError as e:
             log.error("position %s: %s (kept tracking; retried next cycle)", key, e)
             continue
@@ -260,7 +275,8 @@ def reconcile(ad, tracked: dict, *, magic: int) -> list[int]:
     return sorted(ad.position_tickets(magic) - tracked_tickets)
 
 
-def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: str) -> list[dict]:
+def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: str,
+                    dry_run: bool = False) -> list[dict]:
     """Close every broker position with this magic number that nothing tracks (audit C3). Used on a prop
     FAILED or weekend flatten: an orphan must not stay open through a breach. An orphan that cannot be closed
     stays open and raises a CRITICAL alert. Tracked positions are left to flatten()."""
@@ -272,7 +288,9 @@ def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: st
             continue
         rec = {"ticket": ticket, "strategy": "orphan", "symbol": pos["symbol"], "volume": float(pos["volume"])}
         try:
-            fill, pnl = _close_at_market(ad, rec, int(pos["side"]), magic, deviation)
+            fill, pnl = _close_at_market(ad, rec, int(pos["side"]), magic, deviation, dry_run)
+        except _DryRunSkip:
+            continue
         except (AdapterError, _StillOpen) as e:
             log.critical("orphan %s (%s) not closed on %s: %s", ticket, pos["symbol"], reason, e)
             alerts.send(f"CRITICAL: orphan position {ticket} ({pos['symbol']}) could not be closed on {reason}: "
@@ -282,7 +300,7 @@ def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: st
     return events
 
 
-def flatten(ad, tracked: dict, *, magic: int, deviation: int, reason: str) -> list[dict]:
+def flatten(ad, tracked: dict, *, magic: int, deviation: int, reason: str, dry_run: bool = False) -> list[dict]:
     """Close every tracked position now (prop-firm rule). Positions the broker already closed are
     recorded as BROKER_CLOSE and dropped. A position that could not be closed stays tracked."""
     live = {int(p["ticket"]): p for p in ad.positions_by_magic(magic)}
@@ -292,7 +310,7 @@ def flatten(ad, tracked: dict, *, magic: int, deviation: int, reason: str) -> li
         if int(rec["ticket"]) in live:
             side = int(live[int(rec["ticket"])]["side"])
             try:
-                fill, pnl = _close_at_market(ad, rec, side, magic, deviation)
+                fill, pnl = _close_at_market(ad, rec, side, magic, deviation, dry_run)
             except (AdapterError, _StillOpen) as e:
                 log.error("flatten %s failed: %s (kept tracking)", key, e)
                 continue

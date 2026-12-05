@@ -393,9 +393,11 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         guard = guard_from_config(prop_cfg, read_json(PROP_STATE, None))  # PropError: fail closed
         changes = guard.update(now, equity)
 
-    events = await positions.manage(ad, tracked, magic=cfg["magic"], deviation=cfg["deviation_points"])
+    dry = bool(p["dry_run"])
+    events = await positions.manage(ad, tracked, magic=cfg["magic"], deviation=cfg["deviation_points"],
+                                    dry_run=dry)
     events += await groupstore.manage(ad, group_book, tracked, magic=cfg["magic"],
-                                      deviation=cfg["deviation_points"])
+                                      deviation=cfg["deviation_points"], dry_run=dry)
 
     orphans = positions.reconcile(ad, tracked, magic=cfg["magic"])
     block_reason = None
@@ -416,9 +418,9 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
             reason = "PROP" if FAILED in why else "WEEKEND"
             if tracked:
                 events += positions.flatten(ad, tracked, magic=cfg["magic"],
-                                            deviation=cfg["deviation_points"], reason=reason)
+                                            deviation=cfg["deviation_points"], reason=reason, dry_run=dry)
             events += positions.flatten_orphans(ad, tracked, magic=cfg["magic"],
-                                                deviation=cfg["deviation_points"], reason=reason)
+                                                deviation=cfg["deviation_points"], reason=reason, dry_run=dry)
 
     groupstore.sync(group_book, tracked)
     bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason,

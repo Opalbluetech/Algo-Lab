@@ -93,7 +93,7 @@ def test_a_prop_failed_flatten_closes_an_orphan_even_with_nothing_tracked(tmp_pa
     ad = FakeAd({9: _pos()})
     cfg = {"enabled": True, "magic": MAGIC, "deviation_points": 20, "max_open": 3, "timeframe": "M5",
            "strategies": []}
-    res = asyncio.run(FR.run_framework(ad, {"dry_run": True}, [], 10_000.0, cfg=cfg,
+    res = asyncio.run(FR.run_framework(ad, {"dry_run": False}, [], 10_000.0, cfg=cfg,
                                        prop_cfg={"enabled": True}, allow_entries=False))
     assert ad.closed == [(9, 0.1)]
     assert any(e["ticket"] == 9 for e in res["events"])
