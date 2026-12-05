@@ -15,7 +15,8 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from algolab import discovery_promote as dp
-from algolab.dashboard import control, panels, prop_edit, security
+from algolab.dashboard import control, panels, personal_edit, prop_edit, security
+from algolab.framework.personal import PersonalError
 from algolab.dashboard import trade_setup as ts
 from algolab.dashboard.panels import JobBusy
 from algolab.framework.prop import PropError
@@ -114,6 +115,22 @@ def prop_put(body: dict = Body(...)):
     try:
         return prop_edit.save_rules(ROOT, body.get("rules") or {})
     except PropError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.get("/api/personal")
+def personal_get():
+    """Personal-account risk settings and any live blockers."""
+    return personal_edit.get_active(ROOT)
+
+
+@app.put("/api/personal")
+def personal_put(body: dict = Body(...)):
+    """Save personal-account settings. A refused value returns 409 and saves nothing."""
+    _require_writes()
+    try:
+        return personal_edit.save_settings(ROOT, body.get("rules") or {})
+    except PersonalError as e:
         raise HTTPException(status_code=409, detail=str(e))
 
 
