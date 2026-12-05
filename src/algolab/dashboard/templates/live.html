@@ -324,7 +324,8 @@ setInterval(step,700);step();draw();
  <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(640px,100%);max-height:86vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c" id="proptitle">Prop firm rules</b><span class="d" id="propprofile"></span></div>
   <div class="note" id="propdesc"></div>
-  <table id="proptbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
+  <datalist id="symlist"></datalist>
+<table id="proptbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
   <div class="note">Saved changes apply from the next framework cycle. A refused value saves nothing. Prop enforcement is <span id="propen"></span> (on/off is set in config/prop.json).</div>
   <div class="note" id="propmsg"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="propcancel">Cancel</button><button class="nav-btn" id="propsave">Save</button></div>
@@ -338,12 +339,20 @@ setInterval(step,700);step();draw();
  function render(){
   $('proptbl').innerHTML='<tr>'+['rule','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
    fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
-    const input=f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
+    const input=f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" list="symlist" oninput="suggestSymbols(this)" autocomplete="off" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
      :f.type==='bool'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${v?' selected':''}>true</option><option value="false"${!v?' selected':''}>false</option></select>`
      :`<input data-k="${f.name}" type="number" step="any" value="${v}" ${lock?'disabled':''} style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px">`;
     return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${lock?' <span class="d">(locked while state saved)</span>':''}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
  }
  let lockedBalance=false;
+ const SYMBOLS=['EURUSD','GBPUSD','USDJPY','USDCHF','AUDUSD','USDCAD','NZDUSD','EURJPY','GBPJPY','EURGBP','AUDJPY','EURAUD','EURCHF','EURCAD','CHFJPY','CADJPY','NZDJPY','AUDNZD','AUDCAD','GBPCHF','GBPAUD','GBPCAD','XAUUSD','XAGUSD','US30','NAS100','SPX500','GER40'];
+ function suggestSymbols(el){
+  const parts=el.value.split(','); const typed=parts.pop().trim().toUpperCase();
+  const prefix=parts.map(x=>x.trim()).filter(Boolean).map(x=>x.toUpperCase()).concat([]);
+  const head=prefix.length?prefix.join(', ')+', ':'';
+  const dl=$('symlist'); dl.innerHTML='';
+  SYMBOLS.filter(x=>x.startsWith(typed)&&!prefix.includes(x)).slice(0,10).forEach(x=>{const o=document.createElement('option');o.value=head+x;dl.appendChild(o)});
+ }
  async function load(){
   try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;
    $('propprofile').textContent=j.profile;$('propdesc').textContent=j.description;
