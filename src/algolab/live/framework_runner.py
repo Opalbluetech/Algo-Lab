@@ -208,6 +208,15 @@ def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
     return total
 
 
+def run_gates(checks) -> tuple[bool, str]:
+    """Run entry checks in order; the first failure is returned. No checks means the entry passes."""
+    for check in checks:
+        ok, why = check()
+        if not ok:
+            return False, why
+    return True, "ok"
+
+
 def _record_risk(ad, rec: dict, account_ccy: str) -> float:
     """Account-currency stop risk of one tracked plain or OCL position (entry to broker stop). Group children
     are priced by their group (open_planned_risk). Unknown conversion gives infinity (fail closed)."""
@@ -296,15 +305,24 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
     gate_ok, gate_why = journal.entry_gate(cfg.get("entry_gate"))
 
     def combined_gate(rec: dict) -> tuple[bool, str]:
-        if block_reason:
-            return False, block_reason
-        if not gate_ok:
-            return False, gate_why
-        if guard is not None:
+        """Every check runs in order and the first failure wins: the runner's blocks, the journal gate, the
+        Bot's own gate (if one is set), then the prop rules. A prop pass never skips the others (audit M4)."""
+        def runner_blocks():
+            if block_reason:
+                return False, block_reason
+            return (False, gate_why) if not gate_ok else (True, "ok")
+
+        def prop_rules():
             open_risk, open_lots, n_open = exposure()
             return guard.check_entry(now, equity, n_open, 0.0, symbol=rec.get("symbol"),
                                      open_risk=open_risk, open_lots=open_lots, news_windows=news)
-        return prev_gate(rec) if prev_gate else (True, "ok")
+
+        checks = [runner_blocks]
+        if prev_gate is not None:
+            checks.append(lambda: prev_gate(rec))
+        if guard is not None:
+            checks.append(prop_rules)
+        return run_gates(checks)
 
     bot.gate = combined_gate
     saved = read_json(STRATEGY_STATE, {}, strict=True)

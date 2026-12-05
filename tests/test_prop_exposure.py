@@ -77,3 +77,19 @@ def test_instrument_outside_the_list_is_refused_through_the_real_guard():
     guard = guard_from_config(_complete_prop_cfg(), None)
     ok, why = guard.check_entry(pd.Timestamp("2026-12-08 10:00"), 10_000.0, 0, 0.0, symbol="GBPUSD")
     assert not ok and "allowed_instruments" in why
+
+
+def test_run_gates_returns_the_first_failure_and_skips_the_rest():
+    calls = []
+
+    def ok_check(name):
+        return lambda: (calls.append(name) or True, "ok")
+
+    def failing(name, why):
+        return lambda: (calls.append(name) and False, why)
+
+    assert FR.run_gates([ok_check("a"), failing("b", "bot gate: spread"), ok_check("c")]) == \
+        (False, "bot gate: spread")
+    assert calls == ["a", "b"]                 # the prop check (c) never runs after a failure
+    assert FR.run_gates([]) == (True, "ok")
+    assert FR.run_gates([ok_check("x")]) == (True, "ok")
