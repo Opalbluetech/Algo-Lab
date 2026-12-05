@@ -301,8 +301,21 @@ class Mt5Adapter:
             raise self._err(f"tick({symbol})")
         return {"bid": t.bid, "ask": t.ask}
 
+    def _require_demo(self) -> None:
+        """Plan 6.9: this project trades only on a demo account. Checked once per adapter, then cached.
+        Any order-sending call refuses on a real account (fail closed)."""
+        if getattr(self, "_demo_ok", False):
+            return
+        info = self.mt5.account_info()
+        if info is None:
+            raise self._err("account_info")
+        if int(getattr(info, "trade_mode", -1)) != int(self.mt5.ACCOUNT_TRADE_MODE_DEMO):
+            raise AdapterError("account is not a demo account: orders refused (plan 6.9: demo only)")
+        self._demo_ok = True
+
     def market_order(self, symbol: str, side: str, lots: float, sl: float, tp: float,
                      magic: int, deviation: int) -> dict:
+        self._require_demo()
         t = self.tick(symbol)
         mt5 = self.mt5
         req = {
@@ -335,6 +348,89 @@ class Mt5Adapter:
         codes.add(int(getattr(self.mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)))
         return codes
 
+    # --- plan 6.9: limit orders, cancel, order status, depth ---------------------------------
+    def limit_order(self, symbol: str, side: str, lots: float, price: float, sl: float, tp: float,
+                    magic: int, deviation: int) -> dict:
+        """A pending limit order at `price`. Returns {"order", "price"}. A missing result is state unknown."""
+        self._require_demo()
+        mt5 = self.mt5
+        req = {
+            "action": mt5.TRADE_ACTION_PENDING,
+            "symbol": symbol,
+            "volume": lots,
+            "type": mt5.ORDER_TYPE_BUY_LIMIT if side == "BUY" else mt5.ORDER_TYPE_SELL_LIMIT,
+            "price": price,
+            "sl": sl,
+            "tp": tp,
+            "deviation": deviation,
+            "magic": magic,
+            "comment": "algolab",
+            "type_time": mt5.ORDER_TIME_GTC,
+            "type_filling": self.filling_type(symbol),
+        }
+        res = mt5.order_send(req)
+        if res is None:
+            raise AdapterError(f"limit order_send({symbol}) returned no result: state unknown, check orders")
+        placed = {int(getattr(mt5, "TRADE_RETCODE_PLACED", 10008)), int(mt5.TRADE_RETCODE_DONE)}
+        if res.retcode not in placed:
+            raise AdapterError(f"limit order failed: retcode {res.retcode} {getattr(res, 'comment', '')}")
+        return {"order": int(res.order), "price": float(getattr(res, "price", price))}
+
+    def cancel_order(self, order_ticket: int) -> bool:
+        """Remove a pending order. True when the broker confirms; anything else raises (state unknown)."""
+        self._require_demo()
+        mt5 = self.mt5
+        res = mt5.order_send({"action": mt5.TRADE_ACTION_REMOVE, "order": int(order_ticket)})
+        if res is None:
+            raise AdapterError(f"cancel order {order_ticket}: no result, state unknown")
+        if res.retcode != mt5.TRADE_RETCODE_DONE:
+            raise AdapterError(f"cancel order {order_ticket} failed: retcode {res.retcode} "
+                               f"{getattr(res, 'comment', '')}")
+        return True
+
+    def order_status(self, order_ticket: int) -> str:
+        """PENDING while the broker lists the order, else its history state (FILLED, CANCELED, EXPIRED,
+        REJECTED). UNKNOWN when neither lists it. A failed query raises."""
+        mt5 = self.mt5
+        live = mt5.orders_get(ticket=int(order_ticket))
+        if live is None:
+            raise self._err("orders_get")
+        if live:
+            return "PENDING"
+        hist = mt5.history_orders_get(ticket=int(order_ticket))
+        if hist is None:
+            raise self._err("history_orders_get")
+        if hist:
+            state = int(hist[0].state)
+            for name in ("PLACED", "FILLED", "CANCELED", "EXPIRED", "REJECTED"):
+                if state == int(getattr(mt5, f"ORDER_STATE_{name}", -999)):
+                    return name
+        return "UNKNOWN"
+
+    def best_level_volume(self, symbol: str, side: str) -> float | None:
+        """Volume at the best level on the side we trade against: the ask for BUY, the bid for SELL.
+        None when depth is unavailable or the level is empty. Never zero (plan 6.9: missing is not zero)."""
+        mt5 = self.mt5
+        if not mt5.market_book_add(symbol):
+            return None
+        try:
+            book = mt5.market_book_get(symbol)
+        finally:
+            mt5.market_book_release(symbol)
+        if not book:
+            return None
+        sell_t = int(getattr(mt5, "BOOK_TYPE_SELL", 1))      # sell offers = the ask side
+        buy_t = int(getattr(mt5, "BOOK_TYPE_BUY", 2))        # buy bids = the bid side
+        if side == "BUY":
+            levels = [e for e in book if int(e.type) == sell_t]
+            best = min(levels, key=lambda e: float(e.price)) if levels else None
+        else:
+            levels = [e for e in book if int(e.type) == buy_t]
+            best = max(levels, key=lambda e: float(e.price)) if levels else None
+        if best is None or float(best.volume) <= 0:
+            return None
+        return float(best.volume)
+
 
     # --- account and framework position management (synchronous, like the other order calls) ---
     def account_currency(self) -> str:
@@ -365,6 +461,7 @@ class Mt5Adapter:
     def close_position(self, ticket: int, symbol: str, side: int, volume: float,
                        magic: int, deviation: int) -> dict:
         """Close an open position at market. A partial close raises PartialClose with the volume still open."""
+        self._require_demo()
         t = self.tick(symbol)
         mt5 = self.mt5
         req = {

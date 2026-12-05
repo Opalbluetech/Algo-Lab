@@ -315,7 +315,8 @@ def _mt5_for_orders(retcode, volume=None):
         order_send=lambda req: SimpleNamespace(retcode=retcode, order=5, price=1.0001,
                                                volume=volume, comment=""),
         TRADE_RETCODE_DONE=10009, TRADE_RETCODE_DONE_PARTIAL=10010,
-        ORDER_FILLING_FOK=0, ORDER_FILLING_IOC=1, ORDER_FILLING_RETURN=2)
+        ORDER_FILLING_FOK=0, ORDER_FILLING_IOC=1, ORDER_FILLING_RETURN=2,
+        account_info=lambda: SimpleNamespace(trade_mode=0), ACCOUNT_TRADE_MODE_DEMO=0)  # plan 6.9: demo only
 
 
 def test_partial_fill_is_reported_with_the_volume_that_filled():
