@@ -26,6 +26,7 @@ from algolab.framework.symbol import ForexSymbol
 from algolab.framework.timeframe import TimeFrame
 from algolab.hilega_milega import atr as atr_series
 from algolab.live.adapter import AdapterError, PartialClose
+from algolab.ops import alerts
 
 log = logging.getLogger("algolab.positions")
 
@@ -257,6 +258,28 @@ def reconcile(ad, tracked: dict, *, magic: int) -> list[int]:
     Such a position has no trailing stop or HTF exit. The caller must alert and block new entries."""
     tracked_tickets = {int(r["ticket"]) for r in tracked.values()}
     return sorted(ad.position_tickets(magic) - tracked_tickets)
+
+
+def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: str) -> list[dict]:
+    """Close every broker position with this magic number that nothing tracks (audit C3). Used on a prop
+    FAILED or weekend flatten: an orphan must not stay open through a breach. An orphan that cannot be closed
+    stays open and raises a CRITICAL alert. Tracked positions are left to flatten()."""
+    tracked_tickets = {int(r["ticket"]) for r in tracked.values()}
+    events: list[dict] = []
+    for pos in ad.positions_by_magic(magic):
+        ticket = int(pos["ticket"])
+        if ticket in tracked_tickets:
+            continue
+        rec = {"ticket": ticket, "strategy": "orphan", "symbol": pos["symbol"], "volume": float(pos["volume"])}
+        try:
+            fill, pnl = _close_at_market(ad, rec, int(pos["side"]), magic, deviation)
+        except (AdapterError, _StillOpen) as e:
+            log.critical("orphan %s (%s) not closed on %s: %s", ticket, pos["symbol"], reason, e)
+            alerts.send(f"CRITICAL: orphan position {ticket} ({pos['symbol']}) could not be closed on {reason}: "
+                        f"{e}. It is still open.", "CRITICAL", key=f"orphan-close-{ticket}", cooldown_min=15)
+            continue
+        events.append(_event(rec, reason, fill, pnl))
+    return events
 
 
 def flatten(ad, tracked: dict, *, magic: int, deviation: int, reason: str) -> list[dict]:

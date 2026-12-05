@@ -411,10 +411,14 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
                         f"(profile {guard.s.profile}, equity {equity:.2f})",
                         "CRITICAL" if ch == FAILED else "WARNING", key=f"prop-{ch}", cooldown_min=1440)
         why = guard.must_flatten(now)
-        if why and tracked:
+        if why:
+            # Audit C3: tracked positions and orphans (broker positions nothing tracks) are both closed.
             reason = "PROP" if FAILED in why else "WEEKEND"
-            events += positions.flatten(ad, tracked, magic=cfg["magic"],
-                                        deviation=cfg["deviation_points"], reason=reason)
+            if tracked:
+                events += positions.flatten(ad, tracked, magic=cfg["magic"],
+                                            deviation=cfg["deviation_points"], reason=reason)
+            events += positions.flatten_orphans(ad, tracked, magic=cfg["magic"],
+                                                deviation=cfg["deviation_points"], reason=reason)
 
     groupstore.sync(group_book, tracked)
     bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason,
