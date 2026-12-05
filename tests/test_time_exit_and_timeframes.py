@@ -142,8 +142,3 @@ def test_missing_h4_file_falls_back_to_synthetic_not_a_half_real_run(tmp_path):
     assert source.startswith("SYNTHETIC")
 
 
-def test_engulfing_ocl_replays_on_h4_with_synthetic_data(tmp_path):
-    rep = run_e2e(["EURUSD"], bars=4000, seed=7, prop_enabled=False, out_dir=tmp_path,
-                  strategy_types=("engulfing_ocl",))
-    assert rep["timeframes"] == ["M15", "H4"]
-    assert rep["passed"], [c for c in rep["checks"] if not c["ok"]]

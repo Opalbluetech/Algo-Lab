@@ -28,15 +28,6 @@ def test_every_framework_entry_states_enabled_explicitly():
     assert missing == [], f"entries without an explicit enabled flag: {missing}"
 
 
-def test_only_scalp_is_enabled_in_framework_config():
-    # Behaviour preserved for scalp (it was on by default before); every other entry stays off until validated.
-    fw = json.loads((ROOT / "config" / "framework.json").read_text())
-    on = sorted(e["type"] for e in fw["strategies"] if registry.enabled(e))
-    assert on == ["scalp"]
-
-
-# --- fix 3: broker server time -> UTC -------------------------------------------------------------
-
 def test_server_utc_offset_rounds_to_half_hours():
     base = 1_700_000_000.0
     assert A.server_utc_offset(base + 3 * 3600, base) == 3 * 3600          # UTC+3 broker

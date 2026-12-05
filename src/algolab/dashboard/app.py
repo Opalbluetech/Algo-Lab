@@ -44,8 +44,6 @@ def snapshot() -> dict:
     health = _j(STATE_DIR / "health.json", {})
     tokens = _j(STATE_DIR / "tokens.json", {})
     validation = _j(REPORTS / "validation.json", {})
-    autotune = _j(REPORTS / "autotune_latest.json", {})
-    strategy = _j(ROOT / "config" / "strategy.json", {})
     llm_cfg = _j(ROOT / "config" / "llm.json", {"daily_token_budget": 0})
     recent = []
     for f in sorted(glob.glob(str(REPORTS / "cycle_*.json")))[-20:]:
@@ -58,11 +56,10 @@ def snapshot() -> dict:
         recent.insert(0, {"time": live.get("ts"), "symbol": r.get("symbol"), "side": r.get("side"),
                           "rsi": "", "confidence": "", "reason": f'{"EXECUTED" if r.get("executed") else "dry run"}: {r.get("reason", "")}'})
     return {"live": live, "health": health, "tokens": tokens, "validation": validation,
-            "autotune": autotune, "strategy": strategy,
             "token_limit": llm_cfg.get("daily_token_budget", 0),
             "kill": (STATE_DIR / "KILL").exists(), "recent": recent[::-1][:50],
             "framework": _j(STATE_DIR / "framework_last_cycle.json", {}),
-            "journal": journal.read(), "sealed": _j(STATE_DIR / "sealed_result.json", {}),
+            "journal": journal.read(), 
             "calibration": memory.recall("calibration", 200),
             "mistakes": memory.recall("mistake", 20), "working": memory.recall("working", 5),
             "discovery": _j(REPORTS / "discovery.json", {})}
@@ -84,10 +81,9 @@ def _table(rows: list[dict], cols: list[str]):
 
 
 def overview(s: dict) -> list:
-    live, val, tok, at = s["live"], s["validation"], s["tokens"], s["autotune"]
+    live, val, tok = s["live"], s["validation"], s["tokens"]
     may = live.get("may_trade")
     used = tok.get("used", 0) if tok.get("day") else 0
-    st = s["strategy"]
     return [
         _card("Trading", "HALTED" if s["kill"] or may is False else ("ON" if may else "NO DATA"),
               live.get("reason", "no cycle yet")),
@@ -97,12 +93,6 @@ def overview(s: dict) -> list:
               f'open positions: {live.get("open_positions", "-")}'),
         _card("Strategy validation", "PASSED" if val.get("passed") else "NOT PASSED",
               "; ".join(val.get("reasons", [])) or "run: algolab validate"),
-        _card("Live parameters", f"v{st.get('version', '-')}",
-              f"RSI {st.get('rsi_n')} EMA {st.get('ema_n')} "
-              f"SL {st.get('sl_mult')}xATR TP {st.get('tp_mult')}xATR ML {st.get('ml_threshold')}"),
-        _card("Last autotune", "APPLIED" if at.get("applied") else
-              ("ROLLED BACK" if at.get("rolled_back") else ("kept" if at else "never")),
-              (at.get("reasons") or ["-"])[0]),
         _card("LLM tokens today", f"{used:,} / {s['token_limit']:,}",
               f'calls {tok.get("calls", 0)}, cached {tok.get("cached", 0)}'),
         _card("Mode", "DRY RUN" if live.get("dry_run", True) else "LIVE",
@@ -172,13 +162,9 @@ def framework_panel(s: dict) -> list:
 
 def agent_panel(s: dict) -> list:
     gap = memory.calibration_gap(s["calibration"])
-    sealed = s["sealed"]
     cards = [_card("Confidence calibration",
                    "n/a" if not gap else f'{gap["mean_predicted"]:.2f} vs {gap["realised_win_rate"]:.2f}',
-                   "no calibration records yet" if not gap else f'{gap["n"]} trades, gap {gap["gap"]:+.2f}'),
-             _card("Sealed test", "not run" if not sealed else ("PASSED" if sealed.get("passed") else "FAILED"),
-                   "; ".join(sealed.get("reasons", [])) if sealed else "run: algolab sealed"),
-             _card("Holdout reuse", "-", (s["autotune"].get("reasons") or ["-"])[0])]
+                   "no calibration records yet" if not gap else f'{gap["n"]} trades, gap {gap["gap"]:+.2f}')]
     mistakes = [{"ts": m.get("ts", ""), "mistake": m.get("what", m.get("summary", str(m))),
                  "rule": m.get("rule", "")} for m in s["mistakes"]][::-1]
     working = [{"ts": w.get("ts", ""), "note": w.get("hypothesis", str(w))} for w in s["working"]][::-1]
@@ -198,24 +184,6 @@ def tokens_panel(s: dict) -> list:
     return [dcc.Graph(figure=fig, config={"displayModeBar": False})]
 
 
-def opt_figure(metric: str) -> go.Figure:
-    rep = _j(REPORTS / "autotune_latest.json", {})
-    trials = rep.get("trials") or []
-    if not trials:
-        return go.Figure().update_layout(template="plotly_dark", height=620,
-                                         title="No tuning run yet: algolab optimize")
-    df = pd.DataFrame(trials)
-    text = [f"score {r.score}<br>trades {r.trades}<br>RSI {r.rsi_n} EMA {r.ema_n} ATR {r.atr_n}"
-            f"<br>ML {r.ml_threshold}" for r in df.itertuples()]
-    fig = go.Figure(go.Scatter3d(
-        x=df["tp_mult"], y=df["sl_mult"], z=df[metric], mode="markers", text=text,
-        hoverinfo="text",
-        marker=dict(size=5, color=df[metric], colorscale="Viridis", showscale=True)))
-    fig.update_layout(template="plotly_dark", height=620, margin=dict(l=0, r=0, t=40, b=0),
-                      title=f"Autotune trials: {len(df)} completed",
-                      scene=dict(xaxis_title="TP mult (x ATR)", yaxis_title="SL mult (x ATR)",
-                                 zaxis_title=metric))
-    return fig
 
 
 def _num(x, nd: int = 2):
@@ -330,10 +298,6 @@ app.layout = html.Div(style=PAGE, children=[
     ]),
     html.Div(id="promote-status", style={"marginTop": "8px", "opacity": 0.85}),
     html.Div(id="tab-body", style={"marginTop": "12px"}),
-    html.H3("Autotune (3D)"),
-    dcc.Dropdown(id="metric", value="score", options=["score", "trades"], clearable=False,
-                 style={"color": "#000", "width": "280px"}),
-    dcc.Graph(id="opt-3d"),
 ])
 
 
@@ -379,11 +343,6 @@ def render_tab(tab: str, _):
     if tab == "agent":
         return agent_panel(s)
     return [html.Div(overview(s), style={"display": "flex", "flexWrap": "wrap"})]
-
-
-@app.callback(Output("opt-3d", "figure"), Input("metric", "value"), Input("tick", "n_intervals"))
-def render_opt(metric: str, _):
-    return opt_figure(metric)
 
 
 def main() -> None:

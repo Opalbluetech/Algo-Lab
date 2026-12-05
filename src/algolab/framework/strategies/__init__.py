@@ -1,25 +1,14 @@
-"""Strategy implementations, grouped under one package.
+"""Strategy base classes and the plugin registry.
 
-    from algolab.framework.strategies import (
-        Engulfing, OclKeylevel, ScalpTrader, Strategy, MultiTimeframeStrategy)
+Legacy strategies (scalp, ocl, ocl_sell_fail, ocl_inverse, engulfing_ocl, engulfing) were retired in
+Phase 1 and live in retired/. New strategies are added as seq_* modules (Phase 4 onward).
 
-Each module holds one strategy (or its base class):
     base.py               Strategy (single-timeframe base)
     multi.py              MultiTimeframeStrategy (HTF + LTF base)
+    engulfing_strategy.py engulfing(), fib_entry_level(), DEFAULT_MIN_BODY_PCT (helpers, no strategy class)
     indicators/           shared indicator math (hm.py: the ONE Hilega-Milega)
-    scalp.py              ScalpTrader        -> "scalp" in config/framework.json
-    engulfing_strategy.py Engulfing          -> "engulfing" in config/framework.json
-    ocl.py                OclKeylevel        -> "ocl" in config/framework.json
 """
 from algolab.framework.strategies.base import Strategy
-from algolab.framework.strategies.engulfing_strategy import Engulfing, EngulfingHmStrategy
-from algolab.framework.strategies.engulfing_ocl import EngulfingOcl
 from algolab.framework.strategies.multi import MultiTimeframeStrategy
-from algolab.framework.strategies.ocl import OclKeylevel, OclParams, SetupState
-from algolab.framework.strategies.ocl_sell_fail import OclSellFailBottom, OclSellFailTop
-from algolab.framework.strategies.scalp import ScalpTrader
 
-__all__ = ["Strategy", "MultiTimeframeStrategy", "ScalpTrader",
-           "Engulfing", "EngulfingHmStrategy", "EngulfingOcl",
-           "OclKeylevel", "OclParams", "SetupState",
-           "OclSellFailTop", "OclSellFailBottom"]
+__all__ = ["Strategy", "MultiTimeframeStrategy"]

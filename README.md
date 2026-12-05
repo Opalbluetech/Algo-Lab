@@ -1,6 +1,8 @@
 # AlgoLab
 
-Forex trading system for MetaTrader 5. It scans higher-timeframe engulfing signals with an RSI filter, checks them with a local LLM, sizes trades from ATR stops, and runs unattended. It runs on Windows, on an Ubuntu VPS, or on both.
+Forex trading system for MetaTrader 5. The framework runs prop rules and the Bot, and a validation gate replays every enabled strategy on real history before it can trade. It runs on Windows, on an Ubuntu VPS, or on both.
+
+**Current state (Phase 1):** no strategy is enabled. The legacy strategies (scalp, engulfing, OCL) and the legacy autotune path are retired to `retired/`; see `docs/decisions/2026-12-05_remove_legacy_strategies.md`. New `seq_*` strategies arrive in a later phase.
 
 Dependencies come from PyPI packages only. The broker connection uses the official `MetaTrader5` package directly. No third-party wrapper, and no GitHub repository is needed.
 
@@ -21,16 +23,15 @@ sudo bash deploy/install_ops.sh
 Then, on either machine:
 1. Edit `.env` (MT5 login, Ollama URL, Telegram token or webhook). Keep `DRY_RUN=true`.
 2. `algolab doctor` (every line should say OK, except possibly the DRY_RUN line)
-3. `algolab validate` (the strategy must pass before the live cycle trades)
+3. `algolab validate` (every enabled strategy must pass the replay before the live cycle trades; with none enabled it fails on purpose)
 4. `algolab dashboard`, then open http://127.0.0.1:8050
 
 ## Schedule
 
 | Job | Command | Every |
 |---|---|---|
-| Framework cycle (scalp, engulfing, OCL, prop rules) | `python -m algolab.live.pipeline --framework` | 5 min |
+| Framework cycle (enabled strategies, prop rules) | `python -m algolab.live.pipeline --framework` | 5 min |
 | Alert-only scan (VPS) | `python -m algolab.ops.pipeline` | 15 min |
-| Autotune | `algolab optimize` | on demand (never automatic; a person approves with `--apply`) |
 
 Both live jobs run only after the same guards pass: kill switch, validation, fresh account state, and loss limits.
 
@@ -40,23 +41,18 @@ Both live jobs run only after the same guards pass: kill switch, validation, fre
 |---|---|
 | `algolab status` | Kill switch, last cycle, health, token use |
 | `algolab select` | Strategy ranking (report only). `algolab select --apply` enables or disables strategies after your review |
-| `algolab validate` | Out-of-sample gate on real history (legacy rule + every enabled framework strategy, replayed). Required before live trading. Re-run after any settings change |
-| `algolab optimize` | Parameter search. Report only; `algolab optimize --apply` applies a candidate after you have reviewed it |
-| `algolab backtest` | Run the live rule on history |
+| `algolab validate` | Gate on real history: replays every enabled framework strategy. Fails when none is enabled. Required before live trading. Re-run after any settings change |
 | `algolab promote` | List discovery candidates. `algolab promote --rank N` adds candidate N to `framework.json` as a DISABLED `discovered` entry (backup kept). Enable it by hand after `validate` |
 | `algolab kill` | Stop all trading now |
 | `algolab resume` | Allow trading again after you have reviewed the cause |
-| `algolab dashboard` | FastAPI dashboard: trade setup, prop rules, discovery, and the Monitor popup (status, positions, trades, risk, signals, equity, alerts, autotune, tokens, validate). Writes need `DASH_ALLOW_WRITES=true` |
-| `algolab sealed` | One-time test on the sealed final 10% of history. The optimizer never sees it |
-| `algolab doctor` | Setup checks. Includes a drift check between strategy.json and framework.json |
+| `algolab dashboard` | FastAPI dashboard: trade setup, prop rules, discovery, and the Monitor popup (status, positions, trades, risk, signals, equity, alerts, tokens, validate). Writes need `DASH_ALLOW_WRITES=true` |
+| `algolab doctor` | Setup checks (install, config files, data, validation, DRY_RUN) |
 
 ## How the safety works
 
 - **Fail closed.** The live cycle trades only if the kill switch is off, the strategy validation passed and is recent, the account state is fresh, the market data is fresh, and the loss limits are not hit.
-- **Validation gate.** `algolab validate` tests the live parameters on several folds of history, without fitting. It requires enough trades, a profit factor above the threshold, positive expectancy, and most folds profitable.
 - **Kill switch.** `algolab kill` or create `state/KILL`. Drawdown beyond the limit engages it automatically.
 - **Entry gate.** Framework entries need the lower bound of the recent win rate (closed trades in `state/journal.jsonl`) to clear the breakeven level for the target RR. A bounded warm-up lets the first trades happen before any closes exist.
-- **Holdout discipline.** Each optimizer selection on the same holdout window is counted. After `max_holdout_uses`, the candidate is not applied until the sealed test is run.
 - **LLM token control.** A daily token budget, a cache per candidate, and compact payloads. When the budget is spent, the analyst skips trades. Usage is on the dashboard.
 - **Settings are bound to validation.** `validate` records a fingerprint of every setting that affects trading. A changed strategy, parameter, cost or enabled set makes the report stale, and trading stops until you validate again.
 - **Every enabled framework strategy must be replayed.** The replay runs the live code path on real data for every timeframe the strategy names in `config/framework.json` (`timeframe`, `htf`, `ltf`), never synthetic data. A strategy the replay cannot test fails the gate, so it cannot trade.
@@ -66,12 +62,12 @@ Both live jobs run only after the same guards pass: kill switch, validation, fre
 - **One cycle at a time.** A lock file stops overlapping runs from trading together. Traded signal keys persist, so a restart cannot trade the same bar twice.
 - **Margin and volume.** Lots are snapped to the broker's volume step, and an order is skipped if its margin exceeds `max_margin_use` of free margin.
 - **Deposits are not losses.** Money moved in or out is removed before the drawdown and daily-loss limits are measured.
-- **No unattended changes.** The optimizer and the selector never change live settings on their own. Approval is explicit (`--apply`).
+- **No unattended changes.** The selector never changes live settings on its own. Approval is explicit (`--apply`).
 - **DRY_RUN.** Alerts only, no orders, until you set `DRY_RUN=false`.
 
 ## What you need
 
-- Real history CSVs in `data/`: `{SYMBOL}_H4.csv` (legacy rule), plus `{SYMBOL}_{TF}.csv` for every timeframe your enabled framework strategies use (for example `{SYMBOL}_M5.csv`, `{SYMBOL}_M15.csv`, and `{SYMBOL}_H4.csv` for `engulfing_ocl`). Export them with the Windows sync or from your broker. Without them, `validate` fails on purpose.
+- Real history CSVs in `data/`: `{SYMBOL}_{TF}.csv` for every timeframe your enabled framework strategies use. Export them with the Windows sync or from your broker. Without them, `validate` fails on purpose.
 - A Windows machine running MT5 and a **demo** account for the live adapter. Check the broker's filling modes and volume steps in the terminal first.
 - `config/symbols.json` (export with `scripts/export_symbols.py`), or the symbol list in `config/ops.json`.
 - Optional: Ollama for the LLM analyst, a Telegram token or webhook for alerts, and `ANTHROPIC_API_KEY` for the advisor.
@@ -84,20 +80,16 @@ No system guarantees accuracy or profit. The validation gate reduces the chance 
 
 ```
 src/algolab/
-  cli.py                 `algolab` command
+  cli.py                 `algolab` command (doctor, validate, dashboard, status, kill, resume, select, promote)
   profile.py             loads config/profiles and .env
-  strategy.py            live strategy parameters (config/strategy.json)
   hilega_milega.py       legacy HM math (kept for live/positions.py); strategies use indicators/hm
-  signals/               back-compat shim only (scanner + engulfing names re-exported)
+  signals/               back-compat shim only (scanner + engulfing helpers re-exported)
   framework/scanner.py   HTF engulfing + Hilega-Milega scanner (scan_frame / scan_all)
-  framework/strategies/indicators/  the ONE Hilega-Milega + ATR (hm.py), used by all strategies
-  framework/strategies/engulfing_strategy.py  Engulfing strategy + engulfing()/fib_entry_level
-  backtest/engine.py     bar simulation with spread, commission, ATR stops
-  backtest/validate.py   out-of-sample gate -> reports/validation.json
-  optimize/autotune.py   Optuna + ML search, sealed split, holdout ledger, framework sync
+  framework/strategies/  Strategy and MultiTimeframeStrategy bases, plugin registry, indicators/hm.py,
+                         engulfing() helpers. No strategy class is enabled (Phase 1)
   framework/             Bot, prop rules, protect, Monte Carlo, e2e replay
-  framework/strategies/  all strategies: scalp, Engulfing, OCL + their base classes
-  ml/                    features and model for the optional ML filter
+  backtest/engine.py     bar simulation with spread, commission, ATR stops (used by the replay)
+  backtest/validate.py   replay gate -> reports/validation.json
   memory/store.py        agent memory (working, calibration, mistake)
   llm/budget.py          token budget and cache
   llm/ollama_client.py   remote Ollama client (URL + key)
@@ -109,9 +101,10 @@ src/algolab/
   bridge/windows_sync.py Windows -> VPS data and account sync
   mcp/                   MCP server (runs in Docker, reached through an SSH tunnel)
   ops/                   state, alerts, health, notifications, risk limits, trade journal
-  dashboard/app.py       Dash dashboard (read-only)
-config/                  backtest, validation, live, llm, ops, profiles
+  dashboard/             FastAPI and Dash dashboards (writes only when DASH_ALLOW_WRITES=true)
+retired/                 removed code and tests, kept for reference (not imported, not collected by pytest)
+config/                  backtest, validation, live, llm, ops, risk settings, profiles
 deploy/                  systemd units, installer for timers
 scripts/                 installers helpers, backup, WinSCP upload
-tests/                   runs anywhere (test_core.py); contract test on Windows
+tests/                   pytest suite (testpaths = tests)
 ```

@@ -173,11 +173,6 @@ def alerts_panel():
     return {"rows": panels.alerts()}
 
 
-@app.get("/api/autotune")
-def autotune_panel():
-    return panels.autotune(ROOT)
-
-
 @app.get("/api/tokens")
 def tokens_panel():
     return panels.tokens(ROOT)

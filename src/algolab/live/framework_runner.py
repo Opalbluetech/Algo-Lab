@@ -33,9 +33,6 @@ from algolab.ops.state import now_utc, read_json, write_json
 from algolab.profile import ROOT
 
 log = logging.getLogger("algolab.framework")
-STRATEGY_TYPES = {"scalp": "scalp_trend_pullback", "engulfing": "engulfing",
-                  "ocl": "ocl_keylevel", "ocl_sell_fail_top": "ocl_sell_fail_top",
-                  "ocl_sell_fail_bottom": "ocl_sell_fail_bottom"}
 STRATEGY_STATE = "framework_strategies.json"
 POSITIONS_STATE = "framework_positions.json"
 SEEN_STATE = "framework_seen.json"
@@ -217,7 +214,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
             log.info("strategy %s disabled in config; skipped", entry.get("type"))
             continue
         try:
-            cls = registry.load(STRATEGY_TYPES.get(entry["type"], entry["type"]))
+            cls = registry.load(entry["type"])
         except KeyError as e:
             log.error("%s; entry skipped", e)
             alerts.send(f"framework: unknown strategy type {entry.get('type')!r} (skipped)",

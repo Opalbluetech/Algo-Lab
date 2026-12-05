@@ -21,8 +21,4 @@ def load_profile(name: str | None = None) -> dict:
     o["model"] = os.getenv("OLLAMA_MODEL", o["model"])
     o["api_key"] = os.getenv("OLLAMA_API_KEY", "")
     p["dry_run"] = os.getenv("DRY_RUN", str(p["dry_run"])).lower() == "true"
-    # Strategy parameters live in config/strategy.json, the single source of truth.
-    strat = json.loads((ROOT / "config" / "strategy.json").read_text())
-    p["scanner"].update({k: strat[k] for k in ("rsi_n", "ema_n") if k in strat})
-    p["strategy"] = strat
     return p

@@ -19,10 +19,17 @@ def frame(n=200, seed=1):
 
 
 def test_builtin_strategies_are_loadable_by_type_name():
-    for type_name in ("scalp_trend_pullback", "engulfing", "ocl_keylevel"):
+    for type_name in ("breakout_example", "plain_template", "discovered"):
         cls = registry.load(type_name)
         assert issubclass(cls, Strategy)
         assert cls.name == type_name
+
+
+def test_legacy_strategy_types_are_retired_and_do_not_load():
+    # Phase 1 retired scalp, ocl, ocl_sell_fail, ocl_inverse, engulfing_ocl and engulfing.
+    for type_name in ("scalp", "engulfing", "engulfing_ocl", "ocl", "ocl_sell_fail_top"):
+        with pytest.raises(Exception):
+            registry.load(type_name)
 
 
 def test_example_plugin_loads_from_its_own_file():

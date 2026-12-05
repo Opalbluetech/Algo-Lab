@@ -136,15 +136,6 @@ def test_equity_history_empty_when_missing(root):
 
 # ---------- autotune and tokens ----------
 
-def test_autotune_best_is_the_highest_score_and_is_read_only(root):
-    _write(root / "reports" / "autotune_latest.json", {
-        "applied": False, "trials": [{"score": 1.0, "trades": 40, "rsi_n": 9, "junk": "x"},
-                                     {"score": 2.5, "trades": 55, "rsi_n": 14, "sl_mult": 1.5}]})
-    a = panels.autotune(root)
-    assert a["trials"] == 2 and a["best"]["score"] == 2.5 and a["best"]["rsi_n"] == 14
-    assert "junk" not in a["best"] and a["applied"] is False
-
-
 def test_tokens_reset_on_a_new_day(root):
     st.write_json("tokens.json", {"day": "1999-01-01", "used": 900, "calls": 5, "cache": {"a": 1}})
     t = panels.tokens(root)

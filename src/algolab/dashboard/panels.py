@@ -1,4 +1,4 @@
-"""Panels for the FastAPI dashboard: status, trades, open positions, risk, signals, equity, alerts, autotune,
+"""Panels for the FastAPI dashboard: status, trades, open positions, risk, signals, equity, alerts,
 tokens, and the validate job.
 
 Standard library only (journal and validate are imported inside the functions that need them), so the logic is
@@ -233,23 +233,7 @@ def alerts() -> list[dict]:
                   key=lambda r: str(r["last_sent"]), reverse=True)
 
 
-# ---------- autotune and tokens ----------
-
-BEST_KEYS = ("score", "trades", "rsi_n", "ema_n", "atr_n", "sl_mult", "tp_mult", "ml_threshold")
-
-
-def autotune(root: Path = ROOT) -> dict:
-    """Read-only summary of the last optimizer run. Applying a candidate stays a manual CLI step."""
-    rep = _read(Path(root) / "reports" / "autotune_latest.json", {}) or {}
-    trials = rep.get("trials") or []
-    best = None
-    scored = [t for t in trials if isinstance(t.get("score"), (int, float))]
-    if scored:
-        top = max(scored, key=lambda t: t["score"])
-        best = {k: top[k] for k in BEST_KEYS if k in top}
-    return {"trials": len(trials), "applied": bool(rep.get("applied")),
-            "rolled_back": bool(rep.get("rolled_back")), "reasons": (rep.get("reasons") or [])[:5],
-            "best": best, "ran": bool(rep)}
+# ---------- tokens ----------
 
 
 def tokens(root: Path = ROOT) -> dict:

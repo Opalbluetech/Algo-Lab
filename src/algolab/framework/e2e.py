@@ -87,6 +87,8 @@ def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
     (validation excludes the sealed tail). Every timeframe is cut at the same last bar, so no replay step can read
     a bar that opened after the clock."""
     tfs = tuple(tfs)
+    if not tfs:
+        raise ValueError("nothing to replay: no strategy types selected (seq_* strategies come in Phase 6)")
     clock = tfs[0]
     real = data_dir is not None and all(tf_file(data_dir, s, tf).exists() for s in symbols for tf in tfs)
     if real:
@@ -159,7 +161,7 @@ CONTRACT_SIZE = 100000.0
 def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path | None = None,
             profile: str | None = None, prop_enabled: bool = True, balance: float = 10000.0,
             out_dir: Path | None = None, prop_override: dict | None = None,
-            warmup: int = 130, strategy_types: tuple[str, ...] = ("ocl",),
+            warmup: int = 130, strategy_types: tuple[str, ...] = (),
             keep_fraction: float = 1.0) -> dict:
     base = json.loads((ROOT / "config" / "framework.json").read_text())
     # strategy_types is the explicit list to replay (validation passes only the strategies it enabled).

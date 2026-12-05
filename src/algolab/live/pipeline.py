@@ -4,7 +4,7 @@ One cycle per run, normally every 5 minutes (scheduled with --framework flags ba
   1. self-test the MT5 adapter. Missing APIs halt the cycle (fail closed).
   2. read account and open positions. Apply kill switch, drawdown and daily loss guards.
   3. run the framework: manage open positions, reconcile, then let the Bot ask every strategy
-     (scalp, engulfing, OCL) for signals. DRY_RUN=true -> alert only. DRY_RUN=false -> place orders.
+     (the enabled seq_* strategies) for signals. DRY_RUN=true -> alert only. DRY_RUN=false -> place orders.
 
 Only one cycle may run at a time (state/framework.lock). Fills are recorded by the framework runner the
 moment they happen, not at the end of the cycle.
@@ -19,7 +19,6 @@ import sys
 from algolab.backtest.validate import validation_gate
 from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
 from algolab.live.framework_runner import run_framework
-from algolab import strategy as S
 from algolab.ops import alerts
 from algolab.ops.risk import adjusted_equity, check_limits
 from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage_kill, kill_switch_on,
@@ -27,7 +26,7 @@ from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage
 from algolab.profile import load_profile
 
 log = logging.getLogger("algolab.live")
-LIVE = {**json.loads((ROOT / "config" / "live.json").read_text()), **S.live_overrides()}
+LIVE = json.loads((ROOT / "config" / "live.json").read_text())  # strategy.json overrides retired in Phase 1
 
 
 def load_symbols(ops: dict) -> list[str]:
