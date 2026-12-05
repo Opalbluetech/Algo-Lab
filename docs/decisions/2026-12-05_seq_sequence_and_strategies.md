@@ -26,9 +26,9 @@
 - Only BUY sides are emitted. The source is long-only for these setups in the rules as ported. SELL mirrors are not built.
 - The strategies carry counters only in `state()`/`restore()`. They hold no trade decision state, so a restart cannot change what is signalled.
 
-## Open questions for the owner
-- Timeframes for the five strategies (provisional H1/M15/M5). Recommendation: keep H1/M15/M5 until the e2e replay and backtest run on real data, then confirm.
-- The no-sweep kind `seq_ocl_sell_fail_bottom`: it needs its own stop reference. Recommendation: keep it fail closed (no order) until the owner gives a rule.
+## Owner decisions (2026-12-05)
+- Timeframes for the five strategies: H1 / M15 / M5, kept as they are. Confirm again after the e2e replay and backtest run on real data.
+- `seq_ocl_sell_fail_bottom`: stays fail closed (`sizing_stop: None`, no order) until the owner gives a stop rule.
 
 ## Not in this change
 - Sizing and the ladder (6.4 onward). `sizing_stop` is emitted but nothing consumes it yet.
