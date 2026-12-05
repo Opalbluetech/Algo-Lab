@@ -535,12 +535,15 @@ def test_second_cycle_is_refused_while_the_first_holds_the_lock():
         pass
 
 
-def test_a_stale_lock_from_a_crashed_run_is_removed(isolated_state):
+def test_a_lock_from_a_crashed_run_is_removed(isolated_state):
+    # Audit C2: removal depends on the owner process being gone, not on the lock's age.
+    import subprocess
+    import sys
     isolated_state.mkdir(parents=True, exist_ok=True)
     lock = isolated_state / "framework.lock"
-    lock.write_text("999")
-    old = ops_state.now_utc().timestamp() - 60 * 60
-    os.utime(lock, (old, old))
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    lock.write_text(str(dead.pid))
     with ops_state.cycle_lock("framework"):
         pass
 

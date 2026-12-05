@@ -55,18 +55,46 @@ class LockBusy(RuntimeError):
     pass
 
 
+def _pid_alive(pid: int) -> bool:
+    """True while the process exists. On Windows os.kill(pid, 0) would TERMINATE the process, so there the
+    check asks the OS for the exit code instead. Unknown answers count as alive (fail closed)."""
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5                    # access denied: the process exists
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259                               # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 @contextmanager
-def cycle_lock(name: str, stale_minutes: float = 10.0):
-    """Exclusive lock for one trading cycle. Two overlapping runs (timer overlap, a manual run during a
-    scheduled one) cannot both place orders. A lock older than stale_minutes is treated as left behind by
-    a crashed process and removed."""
+def cycle_lock(name: str):
+    """Exclusive lock for one trading cycle (audit C2). The lock holds the owner's PID. It is taken over only
+    when that process is gone. Age is never a reason: a slow but live cycle keeps its lock. An unreadable
+    lock fails closed and must be removed by hand after checking that no cycle runs."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path = STATE_DIR / f"{name}.lock"
     if path.exists():
-        age_min = (now_utc().timestamp() - path.stat().st_mtime) / 60
-        if age_min < stale_minutes:
-            raise LockBusy(f"{name} cycle already running (lock age {age_min:.1f} min)")
-        path.unlink(missing_ok=True)
+        try:
+            pid = int(path.read_text().strip())
+        except (OSError, ValueError) as e:
+            raise LockBusy(f"{name} lock file is unreadable ({path}); check that no cycle runs, then remove it") from e
+        if _pid_alive(pid):
+            raise LockBusy(f"{name} cycle already running (pid {pid})")
+        path.unlink(missing_ok=True)                               # the owner is gone: left behind by a crash
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError as e:

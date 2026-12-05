@@ -94,7 +94,8 @@ def _limits() -> dict:
     """Stale-tick and offset limits (config/live.json). A missing key raises: fail closed."""
     cfg = json.loads((ROOT / "config" / "live.json").read_text())
     return {"max_tick_age_s": float(cfg["max_tick_age_s"]),
-            "max_server_offset_s": float(cfg["max_server_offset_h"]) * 3600.0}
+            "max_server_offset_s": float(cfg["max_server_offset_h"]) * 3600.0,
+            "mt5_call_timeout_s": float(cfg["mt5_call_timeout_s"])}
 
 
 def checked_offset(tick_time: float, server_now: float, utc_now: float) -> int:
@@ -162,7 +163,14 @@ class Mt5Adapter:
 
     @staticmethod
     async def _run(fn, *args, **kwargs):
-        return await asyncio.to_thread(fn, *args, **kwargs)
+        """Runs one blocking MT5 call off the event loop, with a timeout (audit C2). On timeout the call is
+        abandoned, not cancelled: the thread may still finish, so the caller must treat the result as unknown."""
+        timeout = _limits()["mt5_call_timeout_s"]
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), timeout)
+        except asyncio.TimeoutError as e:
+            name = getattr(fn, "__name__", str(fn))
+            raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed") from e
 
     def _err(self, what: str) -> AdapterError:
         return AdapterError(f"{what} failed: {self.mt5.last_error()}")
