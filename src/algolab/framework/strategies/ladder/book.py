@@ -39,6 +39,7 @@ class Order:
     htf_risk: float        # planned loss at the HTF stop, account currency
     carry: float = 0.0     # lots carried in from an earlier invalidated order
     stop: Optional[float] = None
+    htf_low: float = 0.0    # the stop the broker holds this order to (plan 6.5: HTF L for every level)
     filled: float = 0.0
     closed: bool = False
 
@@ -96,7 +97,7 @@ class LadderBook:
             return None, "loss_ceiling"
         blocked = round(uncapped - child, 8)
         order = Order(ocl_id=ocl_id, price=float(price), lots=child, risk_fraction=min(float(fraction), cap_frac),
-                      htf_risk=risk, carry=self.carry, stop=stop)
+                      htf_risk=risk, carry=self.carry, stop=stop, htf_low=self.htf_low)
         self.orders.append(order)
         self.carry = blocked                 # what the cap blocked waits for the next OCL
         self.htf_planned += risk

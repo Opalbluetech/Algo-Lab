@@ -95,3 +95,32 @@ def test_no_group_means_the_order_path_is_unchanged():
     bot = Bot(adapter=ad, dry_run=False, max_open=10, magic=7)
     out = run(bot._place(rec(0.10)))
     assert out["executed"] is True and "group_id" not in out
+
+
+def test_a_list_of_signals_from_one_bar_places_each_order_with_its_own_key():
+    import pandas as pd
+
+    class Sym:
+        name = "EURUSD"
+
+        async def candles(self, adapter, tf, count):
+            idx = pd.date_range("2026-01-05 00:00", periods=3, freq="5min")
+            return pd.DataFrame({"open": 1.1, "high": 1.1, "low": 1.1, "close": 1.1}, index=idx)
+
+    class Strat:
+        name = "seq_ocl"
+        symbol = Sym()
+        timeframe = "M5"
+        count = 3
+
+        def signal(self, df):
+            base = {"side": "BUY", "lots": 0.10, "sl": 1.0950, "tp": 0.0}
+            return [{**base, "order_key": "a|1.1000"}, {**base, "order_key": "b|1.1000"}]
+
+    ad = FakeAd()
+    seen = []
+    bot = Bot(adapter=ad, dry_run=False, max_open=10, magic=7, on_seen=lambda k: seen.append(k))
+    bot.add(Strat())
+    results = asyncio.run(bot.run_once())
+    assert [r["executed"] for r in results] == [True, True]
+    assert len(set(seen)) == 2 and all(k.endswith(("|a|1.1000", "|b|1.1000")) for k in seen)

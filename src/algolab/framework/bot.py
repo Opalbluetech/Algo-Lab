@@ -57,7 +57,7 @@ class Bot:
             ok, why = self.gate(rec)
             if not ok:
                 return {**rec, "executed": False, "why": why}
-        if self.sizer and any(k not in rec for k in REQUIRED_ORDER_KEYS):
+        if self.sizer and (rec.get("ladder") or any(k not in rec for k in REQUIRED_ORDER_KEYS)):
             plan = await _maybe_await(self.sizer(rec))
             if isinstance(plan, dict) and "skip" in plan:
                 return {**rec, "executed": False, "why": plan["skip"]}
@@ -140,34 +140,38 @@ class Bot:
                 log.error("strategy %s failed: %s", s.name, e)
                 results.append({"strategy": s.name, "error": f"{type(e).__name__}: {e}"})
                 continue
-            if not sig:
-                continue
-            bar = str(df.index[-2]) if len(df) >= 2 else str(df.index[-1])
-            key = f"{s.name}|{s.symbol.name}|{sig['side']}|{bar}"
-            if key in self.seen:
-                continue
-            self.seen.add(key)                          # marked before acting: no duplicate orders on retry
-            try:
-                if self.on_seen:
-                    await _maybe_await(self.on_seen(key))
-            except Exception as e:
-                log.critical("signal %s not traded: could not persist its key (%s)", key, e)
-                self.seen.discard(key)
-                results.append({"strategy": s.name, "symbol": s.symbol.name, "executed": False,
-                                "error": f"key not persisted: {type(e).__name__}: {e}"})
-                continue
-
-            rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **sig}
-            try:
-                rec = await self._place(rec)
-            except Exception as e:                      # an order error must not stop the other signals
-                log.error("order for %s failed: %s", key, e)
-                rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **sig,
-                       "executed": False, "error": f"{type(e).__name__}: {e}"}
-            if self.on_signal:
+            sigs = sig if isinstance(sig, list) else [sig]
+            for one in sigs:
+                if not one:
+                    continue
+                bar = str(df.index[-2]) if len(df) >= 2 else str(df.index[-1])
+                key = f"{s.name}|{s.symbol.name}|{one['side']}|{bar}"
+                if one.get("order_key"):                # ladder orders: one key per order on the same bar
+                    key += f"|{one['order_key']}"
+                if key in self.seen:
+                    continue
+                self.seen.add(key)                      # marked before acting: no duplicate orders on retry
                 try:
-                    await _maybe_await(self.on_signal(rec))
+                    if self.on_seen:
+                        await _maybe_await(self.on_seen(key))
                 except Exception as e:
-                    log.error("signal hook failed for %s: %s", key, e)
-            results.append(rec)
+                    log.critical("signal %s not traded: could not persist its key (%s)", key, e)
+                    self.seen.discard(key)
+                    results.append({"strategy": s.name, "symbol": s.symbol.name, "executed": False,
+                                    "error": f"key not persisted: {type(e).__name__}: {e}"})
+                    continue
+
+                rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **one}
+                try:
+                    rec = await self._place(rec)
+                except Exception as e:                  # an order error must not stop the other signals
+                    log.error("order for %s failed: %s", key, e)
+                    rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **one,
+                           "executed": False, "error": f"{type(e).__name__}: {e}"}
+                if self.on_signal:
+                    try:
+                        await _maybe_await(self.on_signal(rec))
+                    except Exception as e:
+                        log.error("signal hook failed for %s: %s", key, e)
+                results.append(rec)
         return results

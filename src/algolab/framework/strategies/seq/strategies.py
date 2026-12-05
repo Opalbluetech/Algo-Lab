@@ -10,21 +10,31 @@ signal_frames() is pure: no orders, no network, no file writes.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from typing import Optional
 
 import pandas as pd
 
 from algolab.backtest.engine import atr as atr_series
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.seq import sequence as Q
+from algolab.framework.strategies.ladder.book import LotSpec
+from algolab.framework.strategies.seq.cycle import mtf_touch
+from algolab.framework.strategies.seq.ladder_feed import newest_orders
+from algolab.framework.strategies.seq.stops import sizing_stop
 
 
-def sizing_stop(entry: float, htf_low: float | None, atr_value: float | None, atr_mult: float = 1.0,
-                buffer_pct: float = 0.05) -> float | None:
-    """Plan 6.4: max(atr_mult x ATR, (entry - HTF L) + buffer). None (no order) when the ATR or HTF L is missing."""
-    if htf_low is None or atr_value is None or not math.isfinite(atr_value) or atr_value <= 0:
-        return None
-    htf_stop = (entry - htf_low) + buffer_pct / 100.0 * entry
-    return max(atr_mult * atr_value, htf_stop)
+@dataclass
+class LadderContext:
+    """Per-run inputs the runner gives a seq strategy: account equity, the symbol's broker spec, and the
+    personal settings. Set by the runner, never by config files the strategy reads itself (strategies stay pure)."""
+    equity: float
+    spec: LotSpec
+    allocation_pct: float
+    aggressive_share: float = 0.60
+    loss_ceiling: float = 0.005
+    per_order_cap: float = 0.004
+    buffer_room: Optional[float] = None
 
 
 class SeqStrategy(MultiTimeframeStrategy):
@@ -45,11 +55,14 @@ class SeqStrategy(MultiTimeframeStrategy):
         self.sizing_stop_buffer_pct = float(sizing_stop_buffer_pct)
         self.entries = 0
         self.exits = 0
+        self.ladder: LadderContext | None = None     # set by the runner; None = single-trigger signals
 
-    def signal_frames(self, frames: dict[str, pd.DataFrame]) -> dict | None:
+    def signal_frames(self, frames: dict[str, pd.DataFrame]) -> dict | list | None:
         htf = closed(frames[self.htf])
         mtf = closed(frames[self.mtf])
         ltf = closed(frames[self.ltf])
+        if self.ladder is not None:
+            return self._ladder_signals(htf, mtf, ltf)
         got = Q.evaluate(self.kind, mtf, htf, ltf, fresh=True)
         if got is None:
             return None
@@ -66,6 +79,28 @@ class SeqStrategy(MultiTimeframeStrategy):
             "trigger_time": str(got["trigger_time"]),
             "pattern": self.kind,
         }
+
+    def _ladder_signals(self, htf: pd.DataFrame, mtf: pd.DataFrame, ltf: pd.DataFrame) -> list:
+        """One BUY per order the ladder places on the newest closed LTF bar. Empty list = nothing (fail closed).
+        The broker stop is the HTF L (plan 6.5); the lots come from the ladder book, not the single-trigger sizer."""
+        lc = self.ladder
+        got = mtf_touch(self.kind, mtf)
+        if got is None:
+            return []
+        touch_time = got[0]
+        series = atr_series(ltf, self.atr_period).dropna()
+        atr_by_time = {t: float(v) for t, v in series.items()}
+        orders = newest_orders(self.kind, mtf, htf, ltf, equity=lc.equity, spec=lc.spec,
+                               allocation_pct=lc.allocation_pct, aggressive_share=lc.aggressive_share,
+                               loss_ceiling=lc.loss_ceiling, per_order_cap=lc.per_order_cap,
+                               buffer_room=lc.buffer_room, atr_by_time=atr_by_time,
+                               atr_mult=self.sizing_stop_atr_mult, buffer_pct=self.sizing_stop_buffer_pct)
+        group_id = f"{self.name}|{self.symbol.name}|{touch_time}"
+        return [{"side": "BUY", "entry": o.price, "lots": o.lots, "sl": o.htf_low, "tp": 0.0,
+                 "htf_low": o.htf_low, "sizing_stop": o.stop, "atr": atr_by_time.get(ltf.index[-1]),
+                 "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
+                 "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
+                for o in orders]
 
     def _atr_at(self, ltf: pd.DataFrame, when) -> float | None:
         series = atr_series(ltf, self.atr_period)

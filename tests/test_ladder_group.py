@@ -90,3 +90,19 @@ def test_null_target_rr_uses_the_trail_as_the_exit():
                       protection=Protection(atr_trail_enabled=True), target_rr=None)
     g.add_fill(ticket=1, lots=0.10, price=1.1000)
     assert g.target is None                                       # trail is the exit when target_rr is null
+
+
+def test_group_round_trips_through_its_dict_with_the_exit_state_intact():
+    g = group()
+    g.add_fill(ticket=1, lots=0.10, price=1.1000)
+    g.add_fill(ticket=2, lots=0.30, price=1.1040)
+    # average 1.1030, R = 0.0080, breakeven at 1.1150
+    g.on_closed_bar(high=1.1160, close=1.1158, atr=0.0020)     # arms breakeven
+    g.on_closed_bar(high=1.1170, close=1.1165, atr=0.0020)     # trail runs
+    back = PositionGroup.from_dict(g.to_dict())
+    assert back.open_lots == pytest.approx(g.open_lots)
+    assert back.average_entry == pytest.approx(g.average_entry)
+    assert back.be_armed is True and back.stop == pytest.approx(g.stop)
+    assert back.trail == pytest.approx(g.trail)
+    assert [c.ticket for c in back.children] == [1, 2]
+    assert back.to_dict() == g.to_dict()

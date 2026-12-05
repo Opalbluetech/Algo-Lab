@@ -1,0 +1,80 @@
+"""Position groups across cycles (plan 6.6 wiring). The runner builds a new Bot every cycle, so the groups
+are stored here between cycles and their exits are checked on every cycle.
+
+- load/save: the groups file (open groups only).
+- sync: drop child tickets that flatten() already closed and groups left with no children.
+- manage: exit check per group on its last closed LTF bar. Children the broker already closed are recorded as
+  BROKER_CLOSE. The group closes its children through Bot.manage_group, which reopens on a failed close.
+"""
+from __future__ import annotations
+
+import logging
+import math
+
+from algolab.backtest.engine import atr as atr_series
+from algolab.framework.bot import Bot
+from algolab.framework.strategies.ladder.group import PositionGroup
+from algolab.framework.symbol import ForexSymbol
+from algolab.framework.timeframe import TimeFrame
+from algolab.live import positions
+
+log = logging.getLogger("algolab.groups")
+GROUPS_STATE = "framework_groups.json"
+
+
+def load(read_json) -> dict:
+    raw = read_json(GROUPS_STATE, {}) or {}
+    return {gid: PositionGroup.from_dict(d) for gid, d in raw.items()}
+
+
+def save(write_json, groups: dict) -> None:
+    write_json(GROUPS_STATE, {gid: g.to_dict() for gid, g in groups.items() if not g.closed})
+
+
+def sync(groups: dict, tracked: dict) -> list[str]:
+    """Remove children that are no longer tracked (flatten() closed them and already recorded the events),
+    and drop groups with no children left. Returns the dropped group ids."""
+    tracked_tickets = {int(r["ticket"]) for r in tracked.values()}
+    dropped = []
+    for gid, g in list(groups.items()):
+        g.children = [c for c in g.children if c.ticket in tracked_tickets]
+        if not g.children:
+            del groups[gid]
+            dropped.append(gid)
+    return dropped
+
+
+async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int) -> list[dict]:
+    """Exit checks for every open group. Mutates groups and tracked. Returns the closure events."""
+    live = {int(p["ticket"]) for p in ad.positions_by_magic(magic)}
+    events: list[dict] = []
+    for gid, g in list(groups.items()):
+        if g.closed:
+            continue
+        strategy = gid.split("|", 1)[0]
+        for c in list(g.children):                       # closed at the broker outside this bot
+            if c.ticket not in live:
+                tracked.pop(str(c.ticket), None)
+                g.children = [x for x in g.children if x.ticket != c.ticket]
+                events.append({"strategy": strategy, "symbol": g.symbol, "reason": "BROKER_CLOSE",
+                               "price": c.price, "ticket": c.ticket, "pnl": positions._realized(ad, c.ticket)})
+        if not g.children:
+            g.closed = True
+            del groups[gid]
+            continue
+        df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)
+        closed = df.iloc[:-1]                            # the last row is still forming
+        last = closed.iloc[-1]
+        a = atr_series(closed, g.atr_period).iloc[-1]
+        atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
+        before = {c.ticket: c.price for c in g.children}
+        bot = Bot(adapter=ad, magic=magic, deviation=deviation, groups={gid: g})
+        reason = await bot.manage_group(gid, high=float(last["high"]), low=float(last["low"]),
+                                        close=float(last["close"]), atr=atr)
+        for ticket in set(before) - {c.ticket for c in g.children}:
+            tracked.pop(str(ticket), None)
+            events.append(positions._event({"ticket": ticket, "strategy": strategy, "symbol": g.symbol},
+                                           reason, float(last["close"]), positions._realized(ad, ticket)))
+        if g.closed:
+            del groups[gid]
+    return events

@@ -36,6 +36,8 @@ class PositionGroup:
     protection: Protection
     target_rr: Optional[float] = None
     pip: float = 0.0
+    ltf: str = "M5"
+    atr_period: int = 14
     children: list = field(default_factory=list)
     pending_lots: float = 0.0
     cancelled_lots: float = 0.0
@@ -163,3 +165,32 @@ class PositionGroup:
             if self.trail is None or new_trail > self.trail:
                 self.trail = new_trail
         return None
+
+    # ---- persistence: the runner stores groups between cycles (a new Bot is built every cycle) ----
+
+    def to_dict(self) -> dict:
+        return {"group_id": self.group_id, "symbol": self.symbol, "htf_low": self.htf_low,
+                "protection": self.protection.to_dict(), "target_rr": self.target_rr, "pip": self.pip,
+                "ltf": self.ltf, "atr_period": self.atr_period,
+                "children": [{"ticket": c.ticket, "lots": c.lots, "price": c.price} for c in self.children],
+                "pending_lots": self.pending_lots, "cancelled_lots": self.cancelled_lots,
+                "closed_lots": self.closed_lots, "stop": self.stop, "be_armed": self.be_armed,
+                "best_close": self.best_close, "trail": self.trail, "closed": self.closed}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PositionGroup":
+        g = cls(group_id=d["group_id"], symbol=d["symbol"], htf_low=float(d["htf_low"]),
+                protection=Protection.from_dict(d["protection"]), target_rr=d.get("target_rr"),
+                pip=float(d.get("pip") or 0.0), ltf=d.get("ltf", "M5"), atr_period=int(d.get("atr_period", 14)))
+        g.children = [Child(ticket=int(c["ticket"]), lots=float(c["lots"]), price=float(c["price"]))
+                      for c in d.get("children", [])]
+        g.pending_lots = float(d.get("pending_lots", 0.0))
+        g.cancelled_lots = float(d.get("cancelled_lots", 0.0))
+        g.closed_lots = float(d.get("closed_lots", 0.0))
+        g.stop = float(d.get("stop", g.htf_low))
+        g.be_armed = bool(d.get("be_armed", False))
+        g.best_close = float(d.get("best_close", 0.0))
+        g.trail = d.get("trail")
+        g.closed = bool(d.get("closed", False))
+        return g
+

@@ -65,6 +65,14 @@ def new_record(rec: dict, *, strategy: str, ltf: str, htf: str) -> dict:
     }
 
 
+def new_group_record(rec: dict, *, strategy: str) -> dict:
+    """Tracking record for a ladder child. Its exits belong to the position group (live/groups.py), so manage()
+    skips it. It stays tracked so reconcile() sees the broker position and flatten() can close it."""
+    return {"ticket": int(rec["ticket"]), "strategy": strategy, "symbol": rec["symbol"], "side": rec.get("side", "BUY"),
+            "volume": float(rec["lots"]), "group_id": rec["group_id"],
+            "entry": float(rec.get("fill_price") or rec.get("entry") or 0.0)}
+
+
 def new_plain_record(rec: dict, *, strategy: str, tf: str, hold_bars: int | None = None) -> dict:
     """Tracking record for a plain (non-OCL) strategy. Exits are the broker's stop and target, plus an optional
     time exit (hold_bars). No trail, no breakeven, no HTF floor. The manager's job is to classify the close and
@@ -231,6 +239,8 @@ async def manage(ad, tracked: dict, *, magic: int, deviation: int, lookback: int
     events: list[dict] = []
     for key in list(tracked):
         rec = tracked[key]
+        if "group_id" in rec:                     # group children: exits are decided per group
+            continue
         try:
             ev = await _manage_one(ad, rec, live.get(int(rec["ticket"])), magic, deviation, lookback)
         except AdapterError as e:

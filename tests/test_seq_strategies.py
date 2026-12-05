@@ -121,3 +121,63 @@ def test_state_round_trip_and_lifecycle_hooks_exist():
     s.on_entry()
     s.on_exit("TP", 1.1)
     assert s.state() == {"entries": 3, "exits": 2}
+
+
+# ---- ladder path: with a LadderContext the strategy emits one BUY per order on the newest bar ----
+
+from algolab.framework.strategies.ladder.book import LotSpec  # noqa: E402
+from algolab.framework.strategies.seq.strategies import LadderContext  # noqa: E402
+from test_seq_cycle import frames as seeded_frames  # noqa: E402
+from algolab.framework.strategies.seq import cycle as C  # noqa: E402
+
+SPEC = LotSpec(contract_size=100_000, lot_step=0.01, min_lot=0.01, max_lots=50.0, rate=1.0)
+
+
+def ladder_case(kind):
+    """Truncate seeded data at a real touch, so the touch is the newest closed bar."""
+    for seed in range(60):
+        m, h, l = seeded_frames(seed)
+        ev = C.run(kind, m, h, l)
+        if ev is None:
+            continue
+        for c in ev.cycles[:1]:
+            for name, ocl, price, t in [e for e in c.events if e[0] in ("aggressive", "conservative")][:1]:
+                def cut(df):
+                    part = df.loc[:t]
+                    nxt = part.iloc[-1:].copy()
+                    nxt.index = [part.index[-1] + pd.Timedelta(seconds=(part.index[-1] - part.index[-2]).total_seconds())]
+                    return pd.concat([part, nxt])            # the forming last row, as the Bot always sends
+                return {"H1": cut(h), "M15": cut(m), "M5": cut(l)}, t
+    return None, None
+
+
+def ladder_strat(kind_name, buffer_room=0.01):
+    s = strat(kind_name)
+    s.ladder = LadderContext(equity=1_000_000, spec=SPEC, allocation_pct=2.5, buffer_room=buffer_room)
+    return s
+
+
+def test_ladder_path_emits_a_list_of_buys_with_the_htf_low_as_the_broker_stop():
+    frames_, t = ladder_case("egpattern_open")
+    if frames_ is None:
+        pytest.skip("no seeded touch")
+    sigs = ladder_strat("seq_engulfing").signal_frames(frames_)
+    assert isinstance(sigs, list)
+    for s_ in sigs:
+        assert s_["side"] == "BUY" and s_["sl"] == s_["htf_low"] and s_["tp"] == 0.0
+        assert s_["lots"] >= SPEC.min_lot and s_["order_key"] and s_["group_id"].startswith("seq_engulfing|EURUSD|")
+        assert s_["trigger_time"] == str(t)
+
+
+def test_ladder_path_without_a_buffer_room_places_nothing():
+    frames_, _ = ladder_case("egpattern_open")
+    if frames_ is None:
+        pytest.skip("no seeded touch")
+    assert ladder_strat("seq_engulfing", buffer_room=None).signal_frames(frames_) == []
+
+
+def test_ladder_path_with_no_mtf_touch_places_nothing():
+    flat = pd.DataFrame({"open": 1.1, "high": 1.1, "low": 1.1, "close": 1.1},
+                        index=pd.date_range("2026-01-01", periods=60, freq="15min"))
+    f = {"H1": with_forming(flat.iloc[::4], 60), "M15": with_forming(flat, 15), "M5": with_forming(flat, 5)}
+    assert ladder_strat("seq_engulfing").signal_frames(f) == []

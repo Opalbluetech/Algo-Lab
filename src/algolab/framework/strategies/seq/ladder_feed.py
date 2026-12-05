@@ -17,7 +17,7 @@ import pandas as pd
 from algolab.framework.strategies.ladder import tree as T
 from algolab.framework.strategies.ladder.book import LadderBook, LotSpec, Order
 from algolab.framework.strategies.seq import cycle as C
-from algolab.framework.strategies.seq.strategies import sizing_stop
+from algolab.framework.strategies.seq.stops import sizing_stop
 
 TOUCH_EVENT = {"aggressive": "ltf_agg_touch", "conservative": "ltf_cons_touch"}
 

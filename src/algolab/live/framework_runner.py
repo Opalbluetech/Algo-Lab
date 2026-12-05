@@ -23,8 +23,15 @@ from datetime import datetime
 
 from algolab.framework import Bot, ForexSymbol, TimeFrame
 from algolab.framework.prop import FAILED, PROP_CONFIG, PROP_STATE, PropGuard, guard_from_config, utc_naive
+from algolab.framework.personal import PersonalError, PersonalRules, load_personal
+from algolab.framework.protect import Protection
 from algolab.framework.strategies import MultiTimeframeStrategy
 from algolab.framework.strategies import registry
+from algolab.framework.strategies.ladder.book import LotSpec, personal_buffer_room
+from algolab.framework.strategies.ladder.group import PositionGroup
+from algolab.framework.strategies.ladder.tree import symbol_allocation_pct
+from algolab.framework.strategies.seq.strategies import LadderContext, SeqStrategy
+from algolab.live import groups as groupstore
 from algolab.live import positions
 from algolab.live.adapter import AdapterError
 from algolab.live.sizing import lots_for_stop, quote_to_account_rate
@@ -38,6 +45,7 @@ POSITIONS_STATE = "framework_positions.json"
 SEEN_STATE = "framework_seen.json"
 SEEN_KEEP = 2000                      # traded-signal keys kept (about a month at this frequency)
 DEFAULT_MAX_MARGIN_USE = 0.5          # never commit more than this share of free margin to one order
+PERSONAL_CONFIG = ROOT / "config" / "personal.json"
 
 
 def load_config() -> dict:
@@ -56,6 +64,25 @@ def _snap_volume(lots: float, info: dict) -> float:
     snapped = math.floor(lots / step + 1e-9) * step
     vmax = float(info.get("volume_max") or snapped)
     return round(min(snapped, vmax), 8)
+
+
+def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float):
+    """Sizer for a ladder child (plan 6.5). The ladder book already sized the lots and placed the broker stop
+    at the HTF low. This checks the volume floor and the margin share only. Prop rules are not designed for
+    ladder orders yet (plan 6.7), so under prop the order is refused (fail closed)."""
+    if guard is not None:
+        return {"skip": "ladder orders are not enabled with prop rules (plan 6.7): fail closed"}
+    lots = float(rec["lots"])
+    if not lots > 0 or lots < float(info["volume_min"]):
+        return None
+    try:
+        margin = ad.margin_for(rec["symbol"], rec["side"], lots)
+        free = ad.free_margin()
+    except AdapterError as e:
+        return {"skip": f"margin unknown (fail closed): {e}"}
+    if margin > free * max_margin_use:
+        return {"skip": f"margin {margin:.2f} exceeds {max_margin_use:.0%} of free margin {free:.2f}"}
+    return {"lots": lots, "sl": round(float(rec["sl"]), info["digits"]), "tp": 0.0}
 
 
 def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
@@ -81,6 +108,9 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
         if atr and max_sp is not None and (t["ask"] - t["bid"]) > float(max_sp) * float(atr):
             log.info("[%s] spread %.5f too wide for ATR %.5f; skipped", sym, t["ask"] - t["bid"], atr)
             return {"skip": "spread too wide for ATR"}
+
+        if rec.get("ladder"):
+            return _ladder_plan(ad, rec, info, guard, max_margin_use)
 
         seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
         if seq_stop:
@@ -144,14 +174,75 @@ def _key(strategy_name: str, symbol: str) -> str:
     return f"{strategy_name}:{symbol}"
 
 
+def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
+    """Account-currency risk planned by the open ladder groups: lots x distance to the HTF low x contract size
+    x rate. If any conversion is unknown the total is infinite, so the buffer room is zero (fail closed)."""
+    total = 0.0
+    for g in groups.values():
+        dist, lots = g.risk, g.open_lots
+        if dist is None or lots <= 0:
+            continue
+        try:
+            rate = quote_to_account_rate(ad, g.symbol, account_ccy)
+            size = float(ad.symbol_info(g.symbol)["contract_size"])
+        except AdapterError as e:
+            log.error("open risk of %s unknown (fail closed): %s", g.group_id, e)
+            return float("inf")
+        if rate is None:
+            log.error("no %s conversion for %s: open risk unknown (fail closed)", account_ccy, g.symbol)
+            return float("inf")
+        total += dist * lots * size * rate
+    return total
+
+
+def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
+                    allocation_pct: float, buffer_room: float) -> LadderContext | None:
+    """The ladder inputs for one symbol, from the broker spec and the personal settings. None when the
+    conversion rate is unknown: the strategy is then not run for that symbol (fail closed)."""
+    rate = quote_to_account_rate(ad, symbol, account_ccy)
+    if rate is None:
+        log.warning("[%s] no %s conversion pair; ladder not run for this symbol", symbol, account_ccy)
+        return None
+    info = ad.symbol_info(symbol)
+    spec = LotSpec(contract_size=float(info["contract_size"]), lot_step=float(info.get("volume_step") or 0.01),
+                   min_lot=float(info["volume_min"]), max_lots=float(info.get("volume_max") or 0.0), rate=rate)
+    return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct,
+                         aggressive_share=personal.aggressive_share_pct / 100.0,
+                         loss_ceiling=personal.per_cycle_loss_ceiling_pct / 100.0,
+                         per_order_cap=personal.per_order_max_loss_pct / 100.0, buffer_room=buffer_room)
+
+
+def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
+    """rec -> the position group of a ladder fill (created once per group_id, then reused)."""
+    def factory(rec: dict):
+        gid = rec.get("group_id")
+        if gid is None or not rec.get("ladder"):
+            return None
+        if gid in groups:
+            return groups[gid]
+        sym = rec["symbol"]
+        return PositionGroup(group_id=gid, symbol=sym, htf_low=float(rec["htf_low"]),
+                             protection=Protection.from_dict(cfg.get("protect", {})),
+                             target_rr=personal.target_rr if personal is not None else None,
+                             pip=ForexSymbol(sym).pip, ltf=rec["ltf"])
+    return factory
+
+
 def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account_ccy: str,
               tracked: dict, guard: PropGuard | None = None, now: datetime | None = None,
-              block_reason: str | None = None) -> tuple[Bot, dict]:
+              block_reason: str | None = None, personal: PersonalRules | None = None,
+              groups: dict | None = None) -> tuple[Bot, dict]:
     tf = TimeFrame(cfg["timeframe"])
     open_count = lambda: len(tracked)  # noqa: E731  (framework positions only)
+    groups = {} if groups is None else groups
     bot = Bot(adapter=ad, dry_run=p["dry_run"], max_open=cfg["max_open"],
               magic=cfg["magic"], deviation=cfg["deviation_points"],
-              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, open_count))
+              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, open_count),
+              group_factory=make_group_factory(cfg, personal, groups), groups=groups)
+    buffer_room = None
+    if personal is not None:
+        buffer_room = personal_buffer_room(equity, open_planned_risk(ad, groups, account_ccy),
+                                           personal.portfolio_cap_pct)
     prev_gate = bot.gate
     gate_ok, gate_why = journal.entry_gate(cfg.get("entry_gate"))
 
@@ -171,7 +262,10 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
     def on_fill(rec: dict) -> None:
         """Runs the moment an order fills: track the position and journal it, both persisted now."""
         obj = objs.get((rec["strategy"], rec["symbol"]))
-        if "protect" in rec and obj is not None:
+        if rec.get("ladder") and obj is not None:
+            obj.on_entry()
+            tracked[str(rec["ticket"])] = positions.new_group_record(rec, strategy=rec["strategy"])
+        elif "protect" in rec and obj is not None:
             obj.on_entry()
             tracked[str(rec["ticket"])] = positions.new_record(
                 rec, strategy=rec["strategy"], ltf=obj.ltf_tf, htf=obj.htf_tf)
@@ -242,6 +336,15 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                 obj = cls(ForexSymbol(s), **params)
             else:
                 obj = cls(ForexSymbol(s), strategy_tf, **params)
+            if isinstance(obj, SeqStrategy):
+                if personal is None:
+                    log.error("[%s] %s not run: personal settings invalid (fail closed)", s, obj.name)
+                    continue
+                ctx = _ladder_context(ad, s, personal, equity, account_ccy,
+                                      symbol_allocation_pct(len(symbols)), buffer_room)
+                if ctx is None:
+                    continue
+                obj.ladder = ctx
             objs[(obj.name, s)] = obj
             if isinstance(obj, MultiTimeframeStrategy) and _key(obj.name, s) in saved:
                 obj.restore(saved[_key(obj.name, s)])
@@ -262,7 +365,8 @@ def _apply_events(objs: dict, events: list[dict]) -> None:
 
 async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: datetime | None = None,
                         cfg: dict | None = None, prop_cfg: dict | None = None, *,
-                        allow_entries: bool = True, entry_block_reason: str | None = None) -> dict | None:
+                        allow_entries: bool = True, entry_block_reason: str | None = None,
+                        personal: PersonalRules | None = None) -> dict | None:
     """Returns {"results", "events", "prop", "orphans", "entries_blocked"}, or None when the framework is disabled.
     cfg and prop_cfg default to the config files; tests and the e2e replay pass their own.
 
@@ -276,6 +380,13 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     prop_cfg = load_prop_config() if prop_cfg is None else prop_cfg
     account_ccy = ad.account_currency()
     tracked = read_json(POSITIONS_STATE, {})
+    if personal is None:
+        try:
+            personal = load_personal(PERSONAL_CONFIG)
+        except PersonalError as e:
+            log.error("personal settings invalid: %s (ladder strategies off, fail closed)", e)
+            personal = None
+    group_book = groupstore.load(read_json)
 
     guard, changes = None, []
     if prop_cfg.get("enabled"):
@@ -283,6 +394,8 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         changes = guard.update(now, equity)
 
     events = await positions.manage(ad, tracked, magic=cfg["magic"], deviation=cfg["deviation_points"])
+    events += await groupstore.manage(ad, group_book, tracked, magic=cfg["magic"],
+                                      deviation=cfg["deviation_points"])
 
     orphans = positions.reconcile(ad, tracked, magic=cfg["magic"])
     block_reason = None
@@ -303,7 +416,9 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
             events += positions.flatten(ad, tracked, magic=cfg["magic"],
                                         deviation=cfg["deviation_points"], reason=reason)
 
-    bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason)
+    groupstore.sync(group_book, tracked)
+    bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason,
+                          personal=personal, groups=group_book)
     _apply_events(objs, events)
     for ev in events:
         journal.record_close(ev)
@@ -317,6 +432,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     write_json(STRATEGY_STATE, {_key(name, sym): o.state() for (name, sym), o in objs.items()
                                 if isinstance(o, MultiTimeframeStrategy)})
     write_json(POSITIONS_STATE, tracked)
+    groupstore.save(write_json, group_book)
     if guard is not None:
         write_json(PROP_STATE, {**guard.state_dict(), "profile": guard.s.profile})
     return {"results": results, "events": events, "orphans": orphans,
