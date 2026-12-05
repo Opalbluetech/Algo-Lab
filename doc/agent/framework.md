@@ -4,7 +4,7 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 
 ## Key files
 - `bot.py`: the `Bot` class. Adds strategies, runs them, and calls the adapter. Default entry gate (spread, session).
-- `prop.py`: prop rules and `guard.check_entry(...)`. Configured by `config/prop.json` (currently `enabled: false` with example profiles only).
+- `prop.py`: funded-account rules (plan 6.7) and `guard.check_entry(...)`. Flat `config/prop.json` (FundingPips values from the plan; `enabled: true`). Entries stay blocked until `drawdown_type`, `drawdown_basis` and `allowed_instruments` are set. `news_scraper` (ops) writes the news cache the gate reads.
 - `protect.py`: stop and exit rules for an open OCL trade. Pure. Used by both backtest and live manager.
 - `scanner.py`: `scan_frame` and `scan_all`. Reports `ARMED`, `entry_level`, `floor`.
 - `replay.py`: runs the live framework code path over history with a simulated broker (`SimBroker`).
@@ -30,7 +30,7 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 ## Account modes
 | Mode | Config | Rules |
 |---|---|---|
-| Funded (prop) | `config/prop.json` `enabled: true` plus the matching profile | Loss limits, lot caps, entry blocks, FAILED flatten, weekend close |
+| Funded (prop) | `config/prop.json` `enabled: true` | Loss limits, lot caps, per-order cap, consistency, news blackout, FAILED flatten, weekend close |
 | Personal | `config/prop.json` `enabled: false` | Risk budget only |
 
 Validate each mode separately. A result for one does not cover the other.

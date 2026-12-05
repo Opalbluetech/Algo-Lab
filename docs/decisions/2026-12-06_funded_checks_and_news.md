@@ -1,0 +1,29 @@
+# Funded-account checks (plan 6.7) and news (plan 6.8)
+
+Date: 2026-12-06
+
+## Decided by the owner
+- Use the FundingPips values from the plan in `config/prop.json`.
+- Build the news scraper in full (the agent had advised against it; the owner chose to build it).
+- Depth comes from the MT5 market book.
+
+## What shipped
+- `framework/prop.py`: plan rules 1 to 11 in order. `check_entry` takes `symbol`, `open_risk`, `open_lots` and `news_windows`. `max_lots_for` takes the open exposure too.
+- `live/framework_runner.py`: exposure of open positions (`open_exposure`), the flat check for every entry (plain, OCL, ladder child) and the entry gate. Ladder orders are now allowed under prop, and checked by the flat rules.
+- `ops/news_scraper.py`: the calendar fetch, once a day after `fetch_time_ist`, one attempt per day, 5 s request gap, login only when the stored session is rejected. A cache older than 24 h is treated as failure. The framework only reads the cache; it never calls the network.
+- `ops/pipeline.py`: `news_hooks()` runs the daily fetch and the stale and inactive alerts. It never raises.
+- `framework/e2e.py`: always passes its own prop config to the replay. It never reads the real `config/prop.json` by accident.
+- `dashboard/prop_edit.py`: edits the flat file. Editable: numeric and yes/no limits only.
+
+## Interpretations (to confirm with the owner)
+- Daily loss base: equity at the 03:00 IST reset (21:30 UTC).
+- Worst case: open stop risk plus the new order's stop risk must stay within 8 % of the daily room.
+- Trailing drawdown floor: peak equity minus the drawdown limit.
+- Consistency: today's profit against total profit (both measured from the account size).
+- Only `drawdown_basis: "equity"` is accepted.
+- `allowed_instruments`, when set, must include `XAUUSD` (validator rule from plan 6.7).
+
+## Known limits
+- The scraper's HTML parser matches class names and is UNVERIFIED against the live page. Check it once before enabling. Confirm the site's terms allow automated reading and stored credentials are acceptable. The scraper is off by default.
+- The FundingPips config blocks entries until `drawdown_type`, `drawdown_basis` and `allowed_instruments` are set.
+- Replay and e2e tests use explicit prop settings, never the real file.

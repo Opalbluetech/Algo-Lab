@@ -4,7 +4,7 @@ JSON settings. A change here can change live trading or invalidate validation.
 
 ## Files
 - `framework.json`: Bot settings. `enabled` (off until validated), `timeframe`, `max_open`, `risk_per_trade`, `max_lots`, `magic`, `deviation_points`, `max_spread_atr`, `strategies`, `entry_gate`, `max_margin_use`.
-- `prop.json`: prop rules. Example profiles only. Copy real numbers from the firm's terms.
+- `prop.json`: funded-account rules, flat (one firm). Added keys beyond the plan: `weekend_close_utc`, `buffer_of_daily_room_pct` (8), `per_order_max_pct` (0.4), and the `news` block (scraper off, manual blackout list empty). Set the firm's real numbers from its terms.
 - `risk.json`: personal-account risk settings (`framework/personal.py`). Placeholder values until the owner adjusts them in the dashboard. `target_rr` is null, which blocks live trading. Aggressive share must stay between `aggressive_share_min_pct` and `aggressive_share_max_pct` (50–80 by default); out-of-range values are refused, not clamped.
 - `live.json`: live sizing and limits.
 - `ops.json`: ops settings, including the symbol list.
