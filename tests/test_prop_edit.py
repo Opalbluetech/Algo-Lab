@@ -1,4 +1,4 @@
-"""Dashboard prop-rule editor: validated, backed up, audited, and never silently wrong."""
+"""Dashboard prop-rule editor (flat config/prop.json): validated, backed up, audited, never silently wrong."""
 import json
 import shutil
 from pathlib import Path
@@ -20,47 +20,49 @@ def root(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _rules(root):
-    return json.loads((root / "config" / "prop.json").read_text())["profiles"]["generic_2step_example"]["rules"]
+def _cfg(root):
+    return json.loads((root / "config" / "prop.json").read_text())
 
 
 def test_get_active_lists_every_editable_rule(root):
     view = pe.get_active(root)
-    assert view["profile"] == "generic_2step_example"
+    assert view["profile"] == _cfg(root)["firm"]
     assert {f["name"] for f in view["fields"]} == set(pe.TYPES)
-    assert view["enabled"] is False and view["saved_state"] is None
+    assert set(view["rules"]) == set(pe.TYPES)
+    assert view["enabled"] is _cfg(root)["enabled"] and view["saved_state"] is None
 
 
 def test_valid_save_applies_backs_up_and_audits(root):
-    res = pe.save_rules(root, {"max_daily_loss_pct": "4.5", "close_before_weekend": "false", "max_lots": 0.5})
-    assert res["changes"]["max_daily_loss_pct"] == {"from": 5, "to": 4.5}
-    assert res["changes"]["close_before_weekend"]["to"] is False
-    r = _rules(root)
-    assert r["max_daily_loss_pct"] == 4.5 and r["close_before_weekend"] is False and r["max_lots"] == 0.5
+    firm = _cfg(root)["firm"]
+    flip = not _cfg(root)["weekend_hold_allowed"]
+    res = pe.save_rules(root, {"max_daily_loss_pct": "4.5", "weekend_hold_allowed": str(flip).lower(),
+                               "max_lots_total": 2})
+    assert res["changes"]["max_daily_loss_pct"]["to"] == 4.5
+    assert res["changes"]["weekend_hold_allowed"]["to"] is flip
+    r = _cfg(root)
+    assert r["max_daily_loss_pct"] == 4.5 and r["weekend_hold_allowed"] is flip and r["max_lots_total"] == 2.0
     assert (root / "config" / "prop.json.bak").exists()
     audit = (root / "state" / "prop_changes.jsonl").read_text().strip().splitlines()
-    assert len(audit) == 1 and json.loads(audit[0])["profile"] == "generic_2step_example"
+    assert len(audit) == 1 and json.loads(audit[0])["profile"] == firm
 
 
 def test_no_change_writes_nothing(root):
     before = (root / "config" / "prop.json").read_text()
-    assert pe.save_rules(root, {"max_lots": 1.0})["changes"] == {}
+    assert pe.save_rules(root, {"account_size_usd": _cfg(root)["account_size_usd"]})["changes"] == {}
     assert (root / "config" / "prop.json").read_text() == before
     assert not (root / "state").exists()
 
 
 @pytest.mark.parametrize("updates", [
     {"max_daily_loss_pct": 0},                       # must be > 0
-    {"max_total_loss_pct": 150},                     # must be <= 100
-    {"safety_buffer_pct": 6},                        # must be below both loss limits
-    {"max_open_positions": 0},                       # must be >= 1
-    {"weekend_close_hour_utc": 24},                  # must be 0..23
+    {"consistency_limit_pct": 150},                  # must be <= 100
     {"min_trading_days": 1.5},                       # whole number only
-    {"trailing_drawdown": "maybe"},                  # not a boolean
+    {"automation_allowed": "maybe"},                 # not a boolean
     {"max_daily_loss_pct": "abc"},                   # not a number
     {"max_daily_loss_pct": "nan"},                   # not finite
     {"enabled": True},                               # not editable here
-    {"starting_balance": -1},                        # must be > 0
+    {"firm": "Other"},                               # not editable here
+    {"account_size_usd": -1},                        # must be > 0
 ])
 def test_invalid_values_refused_and_file_unchanged(root, updates):
     before = (root / "config" / "prop.json").read_text()
@@ -70,12 +72,13 @@ def test_invalid_values_refused_and_file_unchanged(root, updates):
     assert not (root / "config" / "prop.json.bak").exists()
 
 
-def test_starting_balance_locked_while_state_saved(root):
-    st.write_json(PROP_STATE, {"profile": "generic_2step_example", "status": "ACTIVE"})
-    with pytest.raises(PropError, match="starting_balance"):
-        pe.save_rules(root, {"starting_balance": 20000})
-    assert pe.save_rules(root, {"profit_target_pct": 8})["changes"]   # other rules still editable
+def test_account_size_locked_while_state_saved(root):
+    firm = _cfg(root)["firm"]
+    st.write_json(PROP_STATE, {"profile": firm, "status": "ACTIVE"})
+    with pytest.raises(PropError, match="account_size_usd"):
+        pe.save_rules(root, {"account_size_usd": 20000})
+    assert pe.save_rules(root, {"profit_target_pct": 8})["changes"]      # other rules still editable
 
 
-def test_starting_balance_editable_with_no_state(root):
-    assert pe.save_rules(root, {"starting_balance": 20000})["changes"]["starting_balance"]["to"] == 20000
+def test_account_size_editable_with_no_state(root):
+    assert pe.save_rules(root, {"account_size_usd": 20000})["changes"]["account_size_usd"]["to"] == 20000

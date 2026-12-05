@@ -35,7 +35,7 @@ from algolab.live import groups as groupstore
 from algolab.live import positions
 from algolab.live.adapter import AdapterError
 from algolab.live.sizing import lots_for_stop, quote_to_account_rate
-from algolab.ops import alerts, journal
+from algolab.ops import alerts, journal, news_scraper
 from algolab.ops.state import now_utc, read_json, write_json
 from algolab.profile import ROOT
 
@@ -66,15 +66,24 @@ def _snap_volume(lots: float, info: dict) -> float:
     return round(min(snapped, vmax), 8)
 
 
-def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float):
+def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float, *, entry: float, equity: float,
+                 account_ccy: str, now, exposure=None, news=()):
     """Sizer for a ladder child (plan 6.5). The ladder book already sized the lots and placed the broker stop
-    at the HTF low. This checks the volume floor and the margin share only. Prop rules are not designed for
-    ladder orders yet (plan 6.7), so under prop the order is refused (fail closed)."""
-    if guard is not None:
-        return {"skip": "ladder orders are not enabled with prop rules (plan 6.7): fail closed"}
+    at the HTF low. This checks the volume floor and the margin share, and under prop the flat rules (6.7)
+    with the planned stop risk of the child order (lots x distance to the HTF low)."""
     lots = float(rec["lots"])
     if not lots > 0 or lots < float(info["volume_min"]):
         return None
+    if guard is not None:
+        open_risk, open_lots, n_open = exposure()
+        rate = quote_to_account_rate(ad, rec["symbol"], account_ccy)
+        if rate is None:
+            return {"skip": "no account conversion pair for ladder risk (fail closed)"}
+        risk = abs(entry - float(rec["sl"])) * lots * float(info["contract_size"]) * rate
+        ok, why = guard.check_entry(now, equity, n_open, risk, symbol=rec["symbol"],
+                                    open_risk=open_risk, open_lots=open_lots, news_windows=news)
+        if not ok:
+            return {"skip": why}
     try:
         margin = ad.margin_for(rec["symbol"], rec["side"], lots)
         free = ad.free_margin()
@@ -86,7 +95,7 @@ def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float):
 
 
 def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
-               guard: PropGuard | None = None, now: datetime | None = None, open_count=None):
+               guard: PropGuard | None = None, now: datetime | None = None, exposure=None, news=()):
     """Lots from the risk budget, risk converted to account currency, and prop limits applied.
 
     Structural stop (OCL, sl_price): the broker stop LEVEL is kept, distance measured from the live price,
@@ -110,7 +119,8 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
             return {"skip": "spread too wide for ATR"}
 
         if rec.get("ladder"):
-            return _ladder_plan(ad, rec, info, guard, max_margin_use)
+            return _ladder_plan(ad, rec, info, guard, max_margin_use, entry=entry, equity=equity,
+                                account_ccy=account_ccy, now=now, exposure=exposure, news=news)
 
         seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
         if seq_stop:
@@ -148,8 +158,11 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
         else:
             lots = _snap_volume(min(equity * cfg["risk_per_trade"] / risk_per_lot, cfg["max_lots"]), info)
         if guard is not None:
-            lots = min(lots, _snap_volume(guard.max_lots_for(equity, risk_per_lot), info))
-            ok, why = guard.check_entry(now, equity, open_count() if open_count else 0, lots * risk_per_lot)
+            open_risk, open_lots, n_open = exposure()
+            lots = min(lots, _snap_volume(
+                guard.max_lots_for(equity, risk_per_lot, open_lots=open_lots, open_risk=open_risk), info))
+            ok, why = guard.check_entry(now, equity, n_open, lots * risk_per_lot, symbol=sym,
+                                        open_risk=open_risk, open_lots=open_lots, news_windows=news)
             if not ok:
                 return {"skip": why}
         if lots < info["volume_min"]:
@@ -195,6 +208,41 @@ def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
     return total
 
 
+def _record_risk(ad, rec: dict, account_ccy: str) -> float:
+    """Account-currency stop risk of one tracked plain or OCL position (entry to broker stop). Group children
+    are priced by their group (open_planned_risk). Unknown conversion gives infinity (fail closed)."""
+    if rec.get("group_id") is not None:
+        return 0.0
+    if "sl" in rec:
+        entry, stop = float(rec["entry"]), float(rec["sl"])
+    else:
+        trade = rec.get("trade") or {}
+        if "broker_sl" not in trade or "entry" not in trade:
+            return float("inf")
+        entry, stop = float(trade["entry"]), float(trade["broker_sl"])     # mirrored: distance is unchanged
+    try:
+        rate = quote_to_account_rate(ad, rec["symbol"], account_ccy)
+        size = float(ad.symbol_info(rec["symbol"])["contract_size"])
+    except AdapterError as e:
+        log.error("open risk of %s unknown (fail closed): %s", rec.get("ticket"), e)
+        return float("inf")
+    if rate is None:
+        return float("inf")
+    return abs(entry - stop) * float(rec["volume"]) * size * rate
+
+
+def open_exposure(ad, tracked: dict, groups: dict, account_ccy: str) -> tuple[float, float, int]:
+    """(open stop risk, open lots, open position count) for the prop rules. Counts every tracked position."""
+    risk = open_planned_risk(ad, groups, account_ccy)
+    if risk == float("inf"):
+        return risk, 0.0, len(tracked)
+    lots = 0.0
+    for rec in tracked.values():
+        lots += float(rec.get("volume") or 0.0)
+        risk += _record_risk(ad, rec, account_ccy)
+    return risk, lots, len(tracked)
+
+
 def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
                     allocation_pct: float, buffer_room: float) -> LadderContext | None:
     """The ladder inputs for one symbol, from the broker spec and the personal settings. None when the
@@ -231,13 +279,14 @@ def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
 def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account_ccy: str,
               tracked: dict, guard: PropGuard | None = None, now: datetime | None = None,
               block_reason: str | None = None, personal: PersonalRules | None = None,
-              groups: dict | None = None) -> tuple[Bot, dict]:
+              groups: dict | None = None, news=()) -> tuple[Bot, dict]:
     tf = TimeFrame(cfg["timeframe"])
-    open_count = lambda: len(tracked)  # noqa: E731  (framework positions only)
     groups = {} if groups is None else groups
+    # Recomputed on every call, so an order placed earlier in the cycle counts against the next one.
+    exposure = lambda: open_exposure(ad, tracked, groups, account_ccy)  # noqa: E731
     bot = Bot(adapter=ad, dry_run=p["dry_run"], max_open=cfg["max_open"],
               magic=cfg["magic"], deviation=cfg["deviation_points"],
-              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, open_count),
+              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, exposure, news),
               group_factory=make_group_factory(cfg, personal, groups), groups=groups)
     buffer_room = None
     if personal is not None:
@@ -252,7 +301,9 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
         if not gate_ok:
             return False, gate_why
         if guard is not None:
-            return guard.check_entry(now, equity, open_count(), 0.0)
+            open_risk, open_lots, n_open = exposure()
+            return guard.check_entry(now, equity, n_open, 0.0, symbol=rec.get("symbol"),
+                                     open_risk=open_risk, open_lots=open_lots, news_windows=news)
         return prev_gate(rec) if prev_gate else (True, "ok")
 
     bot.gate = combined_gate
@@ -423,8 +474,13 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
                                                 deviation=cfg["deviation_points"], reason=reason, dry_run=dry)
 
     groupstore.sync(group_book, tracked)
+    news = []
+    if guard is not None and guard.r is not None:
+        news, news_status = news_scraper.windows_for_gate(guard.r.news, now)
+        if news_status in ("stale", "none"):
+            log.warning("news calendar %s: manual blackout list only", news_status)
     bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason,
-                          personal=personal, groups=group_book)
+                          personal=personal, groups=group_book, news=news)
     _apply_events(objs, events)
     for ev in events:
         journal.record_close(ev)

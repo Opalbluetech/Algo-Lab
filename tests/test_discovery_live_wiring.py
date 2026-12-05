@@ -100,7 +100,7 @@ def test_replay_runs_discovered_entry_with_invariants(d, tmp_path, monkeypatch):
          "params": {"timeframe": "M15", "count": 400, "only_symbol": "EURUSD", "genome": g}}]}
     per, index, _ = build_data(["EURUSD"], 2500, 7, None, 1.0)
     sim = SimBroker(per, index, {"EURUSD": SPREADS.get("EURUSD", 0.0002)}, 10000.0)
-    out = asyncio.run(run_replay(sim, ["EURUSD"], cfg, None, 130))
+    out = asyncio.run(run_replay(sim, ["EURUSD"], cfg, {"enabled": False}, 130))
     assert len(sim.trades) > 0
     assert all(c["ok"] for c in check_invariants(sim, out["curve"], None, cfg))
     assert not [r for r in out["results"] if r.get("error")]

@@ -69,6 +69,7 @@ def test_a_prop_failed_flatten_closes_an_orphan_even_with_nothing_tracked(tmp_pa
     monkeypatch.setattr(journal, "record_close", lambda ev: None)
 
     class FailedGuard:
+        r = None
         s = SimpleNamespace(profile="test", fail_reason="daily loss")
 
         def update(self, now, equity):

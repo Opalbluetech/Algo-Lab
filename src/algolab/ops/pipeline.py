@@ -8,7 +8,7 @@ import logging
 import sys
 
 from algolab.agent.multi_agent import Orchestrator
-from algolab.ops import alerts
+from algolab.ops import alerts, news_scraper
 from algolab.ops.risk import adjusted_equity, check_limits
 from algolab.ops.state import (ROOT, engage_kill, kill_switch_on, minutes_since,
                                now_utc, ops_config, read_json, write_json)
@@ -54,9 +54,24 @@ def guard(p: dict, ops: dict) -> tuple[bool, str, dict]:
 
 
 
+def news_hooks() -> None:
+    """Plan 6.8, ops path only: the once-a-day calendar fetch, then the stale and inactive alerts. Never raises:
+    a broken news block must not stop the trading cycle (the framework then fails closed on its own)."""
+    from algolab.framework.prop import NewsRules, PropError, load_prop_config
+    try:
+        rules = NewsRules.from_dict(load_prop_config()["news"])
+    except (PropError, KeyError, OSError, ValueError) as e:
+        log.error("news block unreadable (%s): news hooks skipped", type(e).__name__)
+        return
+    news_scraper.refresh(rules)
+    news_scraper.check_status(rules)
+    news_scraper.manual_list_check(rules)
+
+
 def run_cycle() -> dict:
     p = load_profile()
     ops = ops_config()
+    news_hooks()
     may_trade, reason, acct = guard(p, ops)
     report = {"ts": now_utc().isoformat(), "may_trade": may_trade,
               "reason": reason, "dry_run": p["dry_run"], "take": []}

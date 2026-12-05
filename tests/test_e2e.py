@@ -20,7 +20,9 @@ def test_injected_drawdown_fails_the_account_and_locks_out_new_orders(monkeypatc
     cfg = {**base, "enabled": True, "strategies": [s for s in base["strategies"] if s["type"] == "ocl"]}
     per, idx, _ = build_data(["EURUSD", "USDJPY"], 3200, 7, None)
     sim = SimBroker(per, idx, {s: SPREADS[s] for s in ("EURUSD", "USDJPY")}, 10000)
-    pc = {**load_prop_config(), "enabled": True}
+    # Explicit test rules: the real config has entries blocked until drawdown and instruments are set.
+    pc = {**load_prop_config(), "enabled": True, "firm": "test-firm", "drawdown_type": "static",
+          "max_drawdown_pct": 10.0, "drawdown_basis": "equity", "allowed_instruments": ["EURUSD", "USDJPY", "XAUUSD"]}
 
     def outside_loss(sim, i):
         if i == 1000:
@@ -33,4 +35,4 @@ def test_injected_drawdown_fails_the_account_and_locks_out_new_orders(monkeypatc
     assert out["curve"][-1]["status"] == "FAILED"
     assert not sim.positions                       # everything flattened or closed by the end
     saved = json.loads((tmp_path / "state" / PROP_STATE).read_text())
-    assert saved["status"] == "FAILED" and saved["profile"] == "generic_2step_example"
+    assert saved["status"] == "FAILED" and saved["profile"] == "test-firm"

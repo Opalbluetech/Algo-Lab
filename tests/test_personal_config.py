@@ -158,10 +158,7 @@ def test_fingerprint_changes_when_an_account_config_changes(root, monkeypatch, n
     before = _fingerprint_with(root, monkeypatch)
     path = root / "config" / name
     data = json.loads(path.read_text())
-    if name == "risk.json":
-        data[key] = value
-    else:
-        data["profiles"][data["active_profile"]]["rules"][key] = value
+    data[key] = value
     path.write_text(json.dumps(data))
     assert _fingerprint_with(root, monkeypatch) != before
 

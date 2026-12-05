@@ -180,16 +180,15 @@ def risk(root: Path = ROOT) -> dict:
         ops_risk.get("max_drawdown_kill"), "from the highest equity seen")
 
     prop = _read(Path(root) / "config" / "prop.json", {}) or {}
-    active = prop.get("active_profile")
-    rules = ((prop.get("profiles") or {}).get(active) or {}).get("rules", {}) if active else {}
-    if rules:
+    firm = prop.get("firm")
+    if firm:
         add("Daily loss (prop)", (day_start - eq) / day_start if day_start else 0,
-            (rules.get("max_daily_loss_pct") or 0) / 100, f"profile {active}"
+            (prop.get("max_daily_loss_pct") or 0) / 100, f"firm {firm}"
             + ("" if prop.get("enabled") else ", enforcement off"))
-        start_bal = float(rules.get("starting_balance") or 0)
-        if start_bal:
-            add("Total loss (prop)", (start_bal - eq) / start_bal,
-                (rules.get("max_total_loss_pct") or 0) / 100, "vs starting balance")
+        start_bal = float(prop.get("account_size_usd") or 0)
+        if start_bal and prop.get("max_drawdown_pct"):
+            add("Drawdown (prop)", (start_bal - eq) / start_bal,
+                float(prop["max_drawdown_pct"]) / 100, f"vs account size, {prop.get('drawdown_type') or 'not set'}")
     return {"equity": round(eq, 2), "items": items, "note": ""}
 
 

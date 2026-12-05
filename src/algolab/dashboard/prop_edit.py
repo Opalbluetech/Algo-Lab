@@ -1,12 +1,14 @@
-"""Edit the active prop-firm profile from the dashboard.
+"""Edit the funded-account rules (config/prop.json) from the dashboard.
 
 Every save goes through PropRules, so an invalid value is refused and config/prop.json is left as it was.
 A save writes a backup (config/prop.json.bak), replaces the file atomically, and appends a line to
 state/prop_changes.jsonl with the before and after values. The live cycle reads config/prop.json on every
 run, so a saved change applies from the next framework cycle.
 
-Not editable here: the enabled switch (set it in config/prop.json, a deliberate step), and starting_balance
-while an evaluation state is saved for the same profile (changing it would contradict the saved state).
+Editable here: the numeric and yes/no limits below. Not editable here (set them in config/prop.json, a
+deliberate step): the enabled switch, firm, phase, the reset time, drawdown_type and drawdown_basis,
+allowed_instruments, weekend_close_utc and the news block. Changing account_size_usd is refused while a
+saved evaluation state exists for the same firm (it would contradict that state).
 """
 from __future__ import annotations
 
@@ -22,13 +24,12 @@ from algolab.framework.prop import PROP_STATE, PropError, PropRules
 from algolab.ops import state as st
 
 TYPES: dict[str, type] = {
-    "starting_balance": float, "profit_target_pct": float, "max_daily_loss_pct": float,
-    "max_total_loss_pct": float, "trailing_drawdown": bool, "min_trading_days": int,
-    "max_risk_per_trade_pct": float, "max_open_positions": int, "max_lots": float,
-    "close_before_weekend": bool, "weekend_close_hour_utc": int, "day_reset_hour_utc": int,
-    "safety_buffer_pct": float,
+    "account_size_usd": float, "max_daily_loss_pct": float, "profit_target_pct": float,
+    "min_trading_days": int, "consistency_limit_pct": float, "weekend_hold_allowed": bool,
+    "automation_allowed": bool, "max_drawdown_pct": float, "max_lots_total": float, "max_positions": int,
+    "buffer_of_daily_room_pct": float, "per_order_max_pct": float,
 }
-assert set(TYPES) == set(PropRules.__dataclass_fields__), "every prop rule needs an editor type"
+assert set(TYPES) <= set(PropRules.__dataclass_fields__), "editor lists a field PropRules does not have"
 
 
 def _cfg_path(root: Path) -> Path:
@@ -67,42 +68,39 @@ def _coerce(name: str, value: Any) -> Any:
 
 def get_active(root: Path) -> dict:
     cfg = _load(root)
-    name = cfg["active_profile"]
-    prof = cfg["profiles"][name]
     saved = st.read_json(PROP_STATE, None) or {}
     return {
-        "profile": name,
-        "description": prof.get("description", ""),
+        "profile": cfg.get("firm", ""),
+        "description": f"{cfg.get('phase', '')} account, {cfg.get('account_size_usd', '')} USD",
         "enabled": bool(cfg.get("enabled", False)),
-        "rules": prof["rules"],
+        "rules": {k: cfg.get(k) for k in TYPES},
         "fields": [{"name": k, "type": TYPES[k].__name__} for k in TYPES],
         "saved_state": {"profile": saved.get("profile"), "status": saved.get("status")} if saved else None,
     }
 
 
 def save_rules(root: Path, updates: dict) -> dict:
-    """Validate and save changes to the ACTIVE profile's rules. Returns the changes made."""
+    """Validate and save changes to the editable limits. Returns the changes made."""
     cfg = _load(root)
-    name = cfg["active_profile"]
-    current = dict(cfg["profiles"][name]["rules"])
+    firm = cfg.get("firm", "")
+    current = {k: cfg.get(k) for k in TYPES}
     unknown = set(updates) - set(TYPES)
     if unknown:
         raise PropError(f"not editable here: {sorted(unknown)}")
     new = dict(current)
     for k, v in updates.items():
         new[k] = _coerce(k, v)
-    PropRules.from_dict(new)                              # raises PropError with the reason if invalid
+    PropRules.from_dict({**cfg, **new})                   # raises PropError with the reason if invalid
 
-    changes = {k: {"from": current.get(k), "to": new[k]} for k in TYPES
-               if k in new and new[k] != current.get(k)}
+    changes = {k: {"from": current.get(k), "to": new[k]} for k in TYPES if new[k] != current.get(k)}
     if not changes:
-        return {"profile": name, "changes": {}}
+        return {"profile": firm, "changes": {}}
 
     saved = st.read_json(PROP_STATE, None) or {}
-    if "starting_balance" in changes and saved and saved.get("profile") == name:
-        raise PropError("starting_balance cannot change while an evaluation state is saved for this profile")
+    if "account_size_usd" in changes and saved and saved.get("profile") == firm:
+        raise PropError("account_size_usd cannot change while an evaluation state is saved for this firm")
 
-    cfg["profiles"][name]["rules"] = new
+    cfg.update(new)
     path = _cfg_path(root)
     shutil.copy2(path, path.with_suffix(".json.bak"))
     tmp = path.with_suffix(".json.tmp")
@@ -110,7 +108,7 @@ def save_rules(root: Path, updates: dict) -> dict:
     os.replace(tmp, path)
 
     st.STATE_DIR.mkdir(parents=True, exist_ok=True)
-    line = {"ts": datetime.now(timezone.utc).isoformat(), "profile": name, "changes": changes}
+    line = {"ts": datetime.now(timezone.utc).isoformat(), "profile": firm, "changes": changes}
     with (st.STATE_DIR / "prop_changes.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
-    return {"profile": name, "changes": changes}
+    return {"profile": firm, "changes": changes}

@@ -72,25 +72,41 @@ def test_open_planned_risk_is_infinite_without_a_conversion_rate():
 
 # ---- ladder sizer ----
 
+def _plan(ad, rec, info, guard, max_margin_use, exposure=None, news=()):
+    return FR._ladder_plan(ad, rec, info, guard, max_margin_use, entry=1.1, equity=10_000.0,
+                           account_ccy="USD", now=None, exposure=exposure or (lambda: (0.0, 0.0, 0)), news=news)
+
+
 def test_ladder_plan_passes_the_ladder_lots_and_broker_stop():
-    plan = FR._ladder_plan(FakeAd(), ladder_rec(lots=0.10, sl=1.09), FakeAd().symbol_info("EURUSD"), None, 0.5)
+    plan = _plan(FakeAd(), ladder_rec(lots=0.10, sl=1.09), FakeAd().symbol_info("EURUSD"), None, 0.5)
     assert plan == {"lots": 0.10, "sl": 1.09, "tp": 0.0}
 
 
-def test_ladder_plan_refuses_under_prop_rules():
-    plan = FR._ladder_plan(FakeAd(), ladder_rec(), FakeAd().symbol_info("EURUSD"), object(), 0.5)
-    assert plan["skip"].startswith("ladder orders are not enabled with prop rules")
+def test_ladder_plan_runs_the_flat_prop_check_with_the_child_risk():
+    seen = {}
+
+    class Guard:
+        def check_entry(self, ts, equity, n_open, risk, **kw):
+            seen.update(risk=risk, n_open=n_open, **kw)
+            return False, "prop: daily loss room is used up"
+    plan = _plan(FakeAd(), ladder_rec(lots=0.10, sl=1.09), FakeAd().symbol_info("EURUSD"), Guard(), 0.5,
+                 exposure=lambda: (5.0, 0.3, 2))
+    assert plan == {"skip": "prop: daily loss room is used up"}
+    # entry 1.1 to stop 1.09 = 0.01 x 0.10 lots x 100000 x rate 1.0 = 100
+    assert seen["risk"] == pytest.approx(100.0)
+    assert seen["n_open"] == 2 and seen["symbol"] == "EURUSD"
+    assert seen["open_risk"] == 5.0 and seen["open_lots"] == 0.3
 
 
 def test_ladder_plan_refuses_when_margin_exceeds_the_share_of_free_margin():
     ad = FakeAd(free=100.0, margin=60.0)                # 2.0 lots -> margin 120 > 50% of 100 free
-    plan = FR._ladder_plan(ad, ladder_rec(lots=2.0), ad.symbol_info("EURUSD"), None, 0.5)
+    plan = _plan(ad, ladder_rec(lots=2.0), ad.symbol_info("EURUSD"), None, 0.5)
     assert "exceeds" in plan["skip"]
 
 
 def test_ladder_plan_returns_none_below_the_volume_minimum():
     ad = FakeAd()
-    assert FR._ladder_plan(ad, ladder_rec(lots=0.005), ad.symbol_info("EURUSD"), None, 0.5) is None
+    assert _plan(ad, ladder_rec(lots=0.005), ad.symbol_info("EURUSD"), None, 0.5) is None
 
 
 def test_ladder_plan_fails_closed_when_margin_is_unknown():
@@ -98,7 +114,7 @@ def test_ladder_plan_fails_closed_when_margin_is_unknown():
         def margin_for(self, *a):
             raise AdapterError("margin unavailable")
     ad = NoMargin()
-    plan = FR._ladder_plan(ad, ladder_rec(), ad.symbol_info("EURUSD"), None, 0.5)
+    plan = _plan(ad, ladder_rec(), ad.symbol_info("EURUSD"), None, 0.5)
     assert plan["skip"].startswith("margin unknown (fail closed)")
 
 

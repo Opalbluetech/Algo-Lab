@@ -192,6 +192,7 @@ def test_ops_cycle_alerts_without_a_rsi_field_and_marks_seen_only_after_delivery
     sent = []
     monkeypatch.setattr(OP, "Orchestrator", FakeOrch)
     monkeypatch.setattr(OP, "guard", lambda p, ops: (True, "ok", {"open_positions": 0}))
+    monkeypatch.setattr(OP, "news_hooks", lambda: None)     # the news alert is tested on its own
     monkeypatch.setattr(alerts, "send", lambda text, *a, **k: sent.append(text) or True)
     rep = OP.run_cycle()
     assert len(sent) == 1 and "EURUSD BUY" in sent[0]

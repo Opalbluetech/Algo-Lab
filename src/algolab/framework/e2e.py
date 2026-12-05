@@ -1,7 +1,7 @@
 """End-to-end offline run of the framework: data -> OCL signals -> prop rules -> sizing -> simulated broker
 -> position management -> closures -> report, with invariant checks.
 
-    python -m algolab.framework.e2e --symbols EURUSD,USDJPY --bars 6000 --profile generic_2step_example
+    python -m algolab.framework.e2e --symbols EURUSD,USDJPY --bars 6000
 
 Data: one CSV per symbol and timeframe, {SYMBOL}_{TF}.csv in --data-dir (the scanner's format: time, open,
 high, low, close). The timeframes are whatever the enabled strategies name in config/framework.json (htf, ltf,
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from algolab.backtest.engine import load_csv
-from algolab.framework.prop import load_prop_config, select_profile
+from algolab.framework.prop import PropRules, load_prop_config
 from algolab.framework.replay import SimBroker, run_replay
 from algolab.framework.timeframe import TimeFrame, normalize_tf
 from algolab.ops import alerts, state as ops_state
@@ -141,7 +141,7 @@ def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
     return w.per, w.index, w.source
 
 
-def check_invariants(sim: SimBroker, curve: list[dict], prop_rules, cfg_ocl: dict) -> list[dict]:
+def check_invariants(sim: SimBroker, curve: list[dict], prop_rules: PropRules | None, cfg_ocl: dict) -> list[dict]:
     """Each check returns {name, ok, detail}. A failed check means the run must not be trusted."""
     checks = []
 
@@ -161,16 +161,17 @@ def check_invariants(sim: SimBroker, curve: list[dict], prop_rules, cfg_ocl: dic
             late = [o for o in sim.orders if o["time"] >= failed_at]
             checks.append({"name": "no order after prop FAILED", "ok": not late,
                            "detail": f"{len(late)} order(s) after {failed_at}"})
-        floor = prop_rules.starting_balance * (1 - prop_rules.max_total_loss_pct / 100)
-        breaches = [pt for pt in curve if pt["equity"] <= floor and pt["status"] != "FAILED"]
-        checks.append({"name": "equity never below the total-loss floor unless FAILED",
-                       "ok": not breaches,
-                       "detail": f"floor {floor:.2f}; unflagged breaches: {len(breaches)}"})
-        max_lots = prop_rules.max_lots
+        if prop_rules.drawdown_type == "static":
+            floor = prop_rules.account_size_usd * (1 - prop_rules.max_drawdown_pct / 100)
+            breaches = [pt for pt in curve if pt["equity"] <= floor and pt["status"] != "FAILED"]
+            checks.append({"name": "equity never below the total-loss floor unless FAILED",
+                           "ok": not breaches,
+                           "detail": f"floor {floor:.2f}; unflagged breaches: {len(breaches)}"})
+        max_lots = prop_rules.max_lots_total or 0
         bad_size = []
         for o in sim.orders:
             risk = abs(o["fill"] - o["sl"]) * o["lots"] * CONTRACT_SIZE * 1.0
-            limit = o["equity"] * prop_rules.max_risk_per_trade_pct / 100
+            limit = o["equity"] * prop_rules.per_order_max_pct / 100
             if max_lots and o["lots"] > max_lots + 1e-9:
                 bad_size.append(f"{o['ticket']} lots {o['lots']} > {max_lots}")
             if o["symbol"][3:6] == "USD" and risk > limit * 1.001:
@@ -188,7 +189,7 @@ CONTRACT_SIZE = 100000.0
 
 
 def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path | None = None,
-            profile: str | None = None, prop_enabled: bool = True, balance: float = 10000.0,
+            prop_enabled: bool = True, balance: float = 10000.0,
             out_dir: Path | None = None, prop_override: dict | None = None,
             warmup: int = 130, strategy_types: tuple[str, ...] = (),
             keep_fraction: float = 1.0, framework_cfg: dict | None = None,
@@ -211,14 +212,9 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
 
     pcfg = load_prop_config()
     if prop_override is not None:
-        pcfg = {"enabled": prop_enabled, "active_profile": "override", "profiles": {"override": {
-            "description": "test override", "rules": prop_override}}}
-    else:
-        pcfg = {**pcfg, "enabled": prop_enabled, "active_profile": profile or pcfg["active_profile"]}
-    rules = None
-    if prop_enabled:
-        _, rules_obj = select_profile(pcfg)
-        rules = rules_obj
+        pcfg = {**pcfg, **prop_override}                 # tests: override fields of config/prop.json
+    pcfg = {**pcfg, "enabled": prop_enabled}
+    rules = PropRules.from_dict(pcfg) if prop_enabled else None
 
     tfs = required_timeframes(cfg["strategies"], cfg.get("timeframe", "M5"))
     if prebuilt is not None:
@@ -232,7 +228,7 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
         ops_state.STATE_DIR = tmp / "state"
         alerts.send = lambda text, *a, **k: recorded.append(text) or True
         sim = SimBroker(per, index, {s: SPREADS.get(s, 0.0002) for s in symbols}, balance, ltf=tfs[0])
-        out = asyncio.run(run_replay(sim, symbols, cfg, pcfg if prop_enabled else None, warmup))
+        out = asyncio.run(run_replay(sim, symbols, cfg, pcfg, warmup))   # always explicit: never the real config/prop.json
         checks = check_invariants(sim, out["curve"], rules, cfg)
     finally:
         ops_state.STATE_DIR, alerts.send = old_state_dir, old_send
@@ -241,7 +237,7 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
     report = {
         "data": source, "symbols": symbols, "bars": len(index), "seed": seed,
         "strategy_types": list(strategy_types), "timeframes": tfs,
-        "profile": pcfg.get("active_profile") if prop_enabled else None,
+        "profile": pcfg.get("firm") if prop_enabled else None,
         "balance": {"start": sim.start_balance, "end": round(sim.balance, 2)},
         "orders": len(sim.orders), "trades": len(sim.trades),
         "wins": int(sum(1 for x in pnl if x > 0)), "net": round(sum(pnl), 2),
@@ -266,14 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bars", type=int, default=6000, help="M5 bars per symbol (synthetic only)")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--data-dir", default=str(ROOT / "data"))
-    ap.add_argument("--profile", default=None, help="prop profile name (default: active_profile)")
     ap.add_argument("--no-prop", action="store_true", help="run without prop rules")
     ap.add_argument("--balance", type=float, default=10000.0)
     ap.add_argument("--out", default=str(ROOT / "reports" / "e2e"))
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
     rep = run_e2e([s.strip() for s in args.symbols.split(",") if s.strip()], bars=args.bars,
-                  seed=args.seed, data_dir=Path(args.data_dir), profile=args.profile,
+                  seed=args.seed, data_dir=Path(args.data_dir),
                   prop_enabled=not args.no_prop, balance=args.balance, out_dir=Path(args.out))
     print(f"data: {rep['data']}  bars: {rep['bars']}  symbols: {', '.join(rep['symbols'])}")
     print(f"profile: {rep['profile']}  prop final: {rep['prop_final']}")
