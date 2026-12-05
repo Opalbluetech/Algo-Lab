@@ -44,6 +44,9 @@ def cmd_doctor(_) -> int:
     rows.append((csvs > 0, "market data files", f"{csvs} csv"))
     ok_v, why_v = validation_gate()
     rows.append((ok_v, "strategy validation", why_v))
+    from algolab.ops.secrets import secret_status
+    sec_ok, sec_detail = secret_status(root / ".env")
+    rows.append((sec_ok, "secrets in .env", sec_detail))
     rows.append((p["dry_run"], "DRY_RUN (safe default is true)",
                  "true" if p["dry_run"] else "FALSE - live orders enabled"))
 
@@ -147,9 +150,36 @@ def cmd_sealed(args) -> int:
     return 0 if r["passed"] else 2
 
 
+def env_path():
+    return ROOT / ".env"
+
+
+def cmd_secret(args) -> int:
+    """`algolab secret set KEY`: reads the value with no echo and stores it encrypted in .env."""
+    import getpass
+    from algolab.ops import secrets as sec
+    rest = list(args.rest or [])
+    if len(rest) != 2 or rest[0] != "set":
+        print(f"usage: algolab secret set KEY   (KEY one of: {', '.join(sec.SECRET_KEYS)})")
+        return 2
+    key = rest[1]
+    if key not in sec.SECRET_KEYS:                    # refuse before asking for any value
+        print(f"refused: {key} is not a secret key (secret keys: {', '.join(sec.SECRET_KEYS)})")
+        return 2
+    try:
+        value = getpass.getpass(f"value for {key} (hidden): ")
+        sec.store_secret(env_path(), key, value)
+    except sec.SecretsError as e:
+        print(f"refused: {e}")
+        return 2
+    print(f"stored {key} (encrypted) in .env")
+    return 0
+
+
 COMMANDS = {"doctor": cmd_doctor, "validate": cmd_validate, "dashboard": cmd_dashboard, "status": cmd_status,
             "kill": cmd_kill, "resume": cmd_resume, "select": cmd_select,
-            "promote": cmd_promote, "optimize": cmd_optimize, "sealed": cmd_sealed}
+            "promote": cmd_promote, "optimize": cmd_optimize, "sealed": cmd_sealed,
+            "secret": cmd_secret}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -159,6 +189,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="promote: candidate rank to add (disabled). Omit to list candidates")
     parser.add_argument("--apply", action="store_true",
                         help="select: write framework.json. optimize: apply an approved candidate (gate still applies)")
+    parser.add_argument("rest", nargs="*", help="secret: set KEY")
     parser.add_argument("--force", action="store_true",
                         help="sealed: run again for the same settings (weakens the seal)")
     args = parser.parse_args(argv)

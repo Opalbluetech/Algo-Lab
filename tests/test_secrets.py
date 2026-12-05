@@ -202,3 +202,29 @@ def test_real_env_is_git_ignored_and_the_template_is_not():
     ignored = subprocess.run(["git", "check-ignore", "-q", ".env"], cwd=REPO).returncode
     template = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=REPO).returncode
     assert ignored == 0 and template == 1
+
+
+def test_secret_status_names_plain_keys_and_never_values(keyfile, env_file):
+    ok, detail = S.secret_status(env_file)
+    assert not ok and "MT5_PASSWORD" in detail and SENTINEL not in detail
+    S.store_secret(env_file, "MT5_PASSWORD", SENTINEL)
+    assert S.secret_status(env_file)[0] is True
+
+
+def test_cli_secret_set_stores_encrypted_and_prints_no_value(keyfile, env_file, monkeypatch, capsys):
+    from algolab import cli
+    import argparse
+    import getpass
+    monkeypatch.setattr(cli, "env_path", lambda: env_file)
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": SENTINEL)
+    rc = cli.cmd_secret(argparse.Namespace(rest=["set", "MT5_PASSWORD"]))
+    out = capsys.readouterr().out
+    assert rc == 0 and "stored MT5_PASSWORD" in out and SENTINEL not in out
+    assert SENTINEL not in env_file.read_text(encoding="utf-8")
+
+
+def test_cli_secret_refuses_non_secret_keys(keyfile, env_file, monkeypatch, capsys):
+    from algolab import cli
+    import argparse
+    monkeypatch.setattr(cli, "env_path", lambda: env_file)
+    assert cli.cmd_secret(argparse.Namespace(rest=["set", "MT5_LOGIN"])) == 2

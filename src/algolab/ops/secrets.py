@@ -232,3 +232,11 @@ def _parse(path: Path) -> dict[str, str]:
             value = value[1:-1]
         out[key] = value                      # the last assignment wins, as python-dotenv does
     return out
+
+
+def secret_status(path) -> tuple[bool, str]:
+    """For `doctor`: OK when no secret key is still plain text. Names the keys, never the values."""
+    plain = unplain_secrets(path)
+    if not plain:
+        return True, "all secret keys encrypted (or absent)"
+    return False, "plain text, run `algolab secret set KEY`: " + ", ".join(plain)
