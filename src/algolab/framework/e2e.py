@@ -86,8 +86,10 @@ WindowData = namedtuple("WindowData", "per index source start tfs")
 
 def build_window(symbols: list[str], bars: int, seed: int, data_dir: Path | None,
                  keep_fraction: float = 1.0, tfs: tuple[str, ...] = DEFAULT_TFS,
-                 window: tuple[float, float] = (0.0, 1.0), warm: int = 0) -> WindowData:
-    """Data for one slice of history. window = (start, end) as fractions of the clock index; the replay
+                 window: tuple = (0.0, 1.0), warm: int = 0) -> WindowData:
+    """Data for one slice of history. window = (start, end). Each bound is a fraction of the clock index, or a
+    calendar time (pd.Timestamp, UTC, naive: the first bar at or after a start, the bars before an end), or
+    None (the start or the end of the data). Calendar bounds keep a window fixed as history grows (audit H4). The replay
     runs on [start, end) with `warm` extra clock bars before it so indicators are warm. start is the first
     bar of the window proper: trades that open before it belong to the warm-up and must be dropped.
     tfs is finest first (see required_timeframes). keep_fraction < 1 keeps only the first part of real
@@ -97,7 +99,8 @@ def build_window(symbols: list[str], bars: int, seed: int, data_dir: Path | None
     if not tfs:
         raise ValueError("nothing to replay: no strategy types selected")
     a, b = window
-    if not (0.0 <= a < b <= 1.0):
+    dated = any(isinstance(x, pd.Timestamp) for x in (a, b))
+    if not dated and not (0.0 <= a < b <= 1.0):
         raise ValueError(f"window must satisfy 0 <= start < end <= 1 (got {window})")
     clock = tfs[0]
     real = data_dir is not None and all(tf_file(data_dir, s, tf).exists() for s in symbols for tf in tfs)
@@ -121,7 +124,7 @@ def build_window(symbols: list[str], bars: int, seed: int, data_dir: Path | None
         source = "SYNTHETIC random walk (not market data; proves wiring only)"
 
     n = len(index)
-    lo, hi = int(n * a), int(n * b)
+    lo, hi = _bound(index, a, n, end=False), _bound(index, b, n, end=True)
     if lo >= hi:
         raise ValueError(f"window {window} is empty for {n} bars")
     start_at = index[lo]
@@ -131,6 +134,18 @@ def build_window(symbols: list[str], bars: int, seed: int, data_dir: Path | None
             df = per[s][tf]
             per[s][tf] = df.loc[idx] if tf == clock else df[df.index <= idx[-1]]
     return WindowData(per, idx, source, start_at, tfs)
+
+
+def _bound(index: pd.DatetimeIndex, bound, n: int, *, end: bool) -> int:
+    """Bar position of one window bound: None is the data edge, a Timestamp is a calendar time, a number is a
+    fraction of the bars."""
+    if bound is None:
+        return n if end else 0
+    if isinstance(bound, pd.Timestamp):
+        if index.tz is not None:
+            raise ValueError("calendar window bounds need a naive UTC index")
+        return int(index.searchsorted(bound, side="left"))
+    return int(n * bound)
 
 
 def build_data(symbols: list[str], bars: int, seed: int, data_dir: Path | None,

@@ -32,3 +32,8 @@ Run the tuner with `algolab optimize` (report only) or `algolab optimize --apply
 
 ## Open audit items (not re-verified against the code)
 - **H4 / M5**: concerns tied to the restored autotune. Re-check against this version before relying on it.
+
+## Window dates (audit H4)
+- `config/autotune.json` `window_dates` pins the search, holdout and sealed windows to calendar UTC times (`search_end`, `holdout_end`). The sealed window runs from `holdout_end` to the end of the data.
+- Real history refuses to run until `window_dates` is set (`_check_pinned`). Fractions (`train_frac`, `sealed_frac`) are kept only for synthetic test data.
+- The holdout ledger key is the configured holdout boundary, so it does not move as data grows. Keys from before this change no longer match: the holdout use counts restart once.

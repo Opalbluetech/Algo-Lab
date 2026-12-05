@@ -14,6 +14,16 @@
   "allow_synthetic": false,
   "synthetic_bars": 6000,
   "search_space": {
-    "ml_threshold": {"type": "categorical", "choices": [0.0, 0.52, 0.55, 0.60, 0.65]}
-  }
+    "ml_threshold": {
+      "type": "categorical",
+      "choices": [
+        0.0,
+        0.52,
+        0.55,
+        0.6,
+        0.65
+      ]
+    }
+  },
+  "window_dates": null
 }

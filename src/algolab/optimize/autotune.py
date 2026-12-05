@@ -85,8 +85,16 @@ def _entry(fw: dict, strategy_type: str) -> dict:
     raise ValueError(f"strategy {strategy_type!r} is not in config/framework.json")
 
 
-def windows(cfg: dict) -> dict[str, tuple[float, float]]:
-    """Fractions of the history: search, holdout and sealed. They never overlap."""
+def windows(cfg: dict) -> dict[str, tuple]:
+    """search, holdout and sealed windows. With window_dates (calendar UTC times) the cut points stay fixed as
+    history grows, which keeps the holdout honest (audit H4). Without it, fractions of the history (synthetic
+    test data only; run_autotune refuses real history without window_dates)."""
+    wd = cfg.get("window_dates")
+    if wd:
+        s, h = pd.Timestamp(wd["search_end"]), pd.Timestamp(wd["holdout_end"])
+        if not s < h:
+            raise ValueError("window_dates: search_end must be before holdout_end")
+        return {"search": (None, s), "holdout": (s, h), "sealed": (h, None)}
     train, sealed = float(cfg["train_frac"]), float(cfg["sealed_frac"])
     return {"search": (0.0, train), "holdout": (train, 1.0 - sealed), "sealed": (1.0 - sealed, 1.0)}
 
@@ -240,8 +248,18 @@ def _trials(study) -> list[dict]:
     return out
 
 
-def _window_key(hold_start: pd.Timestamp) -> str:
-    return f"hold={pd.Timestamp(hold_start).isoformat()}"
+def _window_key(hold_start) -> str:
+    """The ledger key is the holdout's configured boundary, not the first bar found: it does not move with data."""
+    if isinstance(hold_start, (pd.Timestamp, str)):
+        return f"hold={pd.Timestamp(hold_start).isoformat()}"
+    return f"hold={hold_start}"
+
+
+def _check_pinned(cfg: dict) -> None:
+    """Real history needs calendar window dates (audit H4). Synthetic test data may use fractions."""
+    if not cfg.get("window_dates") and not cfg.get("allow_synthetic"):
+        raise ValueError("pin window_dates in config/autotune.json: real-history windows must be calendar dates "
+                         "(a fraction of the history moves as data grows, audit H4)")
 
 
 def _ledger_uses(key: str) -> int:
@@ -327,6 +345,7 @@ def run_sealed_test(force: bool = False) -> dict:
                          cfg["synthetic_bars"], cfg["seed"])
     sealed = window_data(SYMBOLS(), tfs, W["sealed"], WARMUP, DATA_DIR, cfg["allow_synthetic"],
                          cfg["synthetic_bars"], cfg["seed"])
+    _check_pinned(cfg)
     m, _ = _evaluate(entry.get("params", {}), float(entry.get("ml_threshold", 0.0)),
                      search, sealed, sealed.start, fw, t, cfg)
     ok, reasons = (False, ["ML model could not be fitted"]) if m is None else _gate(m, cfg)
@@ -354,6 +373,7 @@ def run_autotune(approve: bool = False) -> dict:
                          cfg["synthetic_bars"], cfg["seed"])
     hold = window_data(SYMBOLS(), tfs, W["holdout"], WARMUP, DATA_DIR, cfg["allow_synthetic"],
                        cfg["synthetic_bars"], cfg["seed"])
+    _check_pinned(cfg)
 
     study = optuna.create_study(direction="maximize",
                                 sampler=optuna.samplers.TPESampler(seed=cfg["seed"]))
@@ -369,7 +389,7 @@ def run_autotune(approve: bool = False) -> dict:
     new_m, new_model = _evaluate(bparams, bthr, search, hold, hold.start, fw, t, cfg)
 
     # Every selection on this holdout window is counted. Past the limit it is no longer out-of-sample.
-    key = _window_key(hold.start)
+    key = _window_key(W["holdout"][0])
     uses = _ledger_bump(key)
     exhausted = uses > int(cfg["max_holdout_uses"])
 
