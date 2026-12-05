@@ -95,14 +95,16 @@ def test_order_is_capped_at_forty_basis_points_of_equity():
     book = B.LadderBook(equity=10_000, htf_low=1.0950, loss_ceiling=0.005, per_order_cap=0.004)
     order, why = book.place("h1", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
     assert why is None
-    # 40 USD / (0.0050 x 100 000) = 0.08 lot
+    # 40 USD / (0.0050 x 100 000) = 0.08 lot. The slot would be 0.10 lot; the 0.02 lot above the cap is carried.
     assert order.lots == pytest.approx(0.08)
+    assert book.carry == pytest.approx(0.02)
 
 
 def test_buffer_room_below_the_cap_limits_the_order():
     book = B.LadderBook(equity=10_000, htf_low=1.0950, loss_ceiling=0.005, per_order_cap=0.004)
     order, _ = book.place("h1", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.001)
     assert order.lots == pytest.approx(0.02)                          # 10 USD / 500 per lot
+    assert book.carry == pytest.approx(0.08)                          # 0.10 slot - 0.02 child goes to the next OCL
 
 
 def test_missing_buffer_room_refuses_the_order_fail_closed():
@@ -133,7 +135,8 @@ def test_new_htf_cycle_resets_the_ceiling_but_not_the_carry():
     book.new_htf_cycle()
     second, why = book.place("h2", 1.1000, fraction=0.0040, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
     assert why is None and second.carry == pytest.approx(0.05)
-    assert second.lots == pytest.approx(0.08 + 0.05)
+    assert second.lots == pytest.approx(0.08)                          # the cap clamps the child, carry is 0.13
+    assert book.carry == pytest.approx(0.05)                           # 0.05 still waiting in the pool
 
 
 def test_carry_crosses_two_htf_ocls_in_the_same_mtf_cycle():
@@ -143,7 +146,7 @@ def test_carry_crosses_two_htf_ocls_in_the_same_mtf_cycle():
     book.invalidate("h1")                                              # 0.02 lot carried into the next HTF OCL
     book.new_htf_cycle()
     b, _ = book.place("h2", 1.1000, fraction=0.0010, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
-    assert b.carry == pytest.approx(0.02) and b.lots == pytest.approx(0.04)
+    assert b.carry == pytest.approx(0.02) and b.lots == pytest.approx(0.04)   # under the cap, all placed
     book.invalidate("h2")                                              # unfilled 0.04 carried again
     book.new_htf_cycle()
     c, _ = book.place("h3", 1.1000, fraction=0.0010, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
@@ -170,3 +173,19 @@ def test_no_sizing_stop_is_refused_fail_closed():
     book = B.LadderBook(equity=10_000, htf_low=1.0950)
     order, why = book.place("h1", 1.1000, fraction=0.0010, sizing_stop=None, spec=EURUSD, buffer_room=0.01)
     assert order is None and why == "invalid sizing inputs"
+
+
+def test_cap_clamps_the_child_and_the_blocked_lots_go_to_the_next_ocl():
+    # Algo-Pro rules 11.9 #26: a per-order cap clamps each child; blocked shares carry, they are not dropped.
+    book = B.LadderBook(equity=10_000, htf_low=1.0950, loss_ceiling=0.02, per_order_cap=0.004)
+    a, _ = book.place("o1", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
+    assert a.lots == pytest.approx(0.08) and book.carry == pytest.approx(0.02)
+    b, _ = book.place("o2", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
+    assert b.carry == pytest.approx(0.02) and b.lots == pytest.approx(0.08)    # 0.10 + 0.02 clamped to 0.08
+    assert book.carry == pytest.approx(0.04)
+
+
+def test_blocked_lots_are_never_counted_as_planned_risk():
+    book = B.LadderBook(equity=10_000, htf_low=1.0950, loss_ceiling=0.02, per_order_cap=0.004)
+    book.place("o1", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
+    assert book.htf_planned_risk() == pytest.approx(40.0)              # only the 0.08 child, not the 0.10 slot
