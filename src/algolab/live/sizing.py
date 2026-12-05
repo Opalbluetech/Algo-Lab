@@ -37,3 +37,28 @@ def lots_from_risk(risk_money: float, sl_dist: float, contract_size: float, rate
     # and int() would then drop a step. Same rule as framework_runner._snap_volume.
     steps = math.floor(risk_money / risk_per_lot / volume_step + 1e-9)
     return round(min(steps * volume_step, max_lots), 8)
+
+
+def lots_for_stop(equity: float, risk_fraction: float, stop_distance: float, rate: float, contract_size: float,
+                  lot_step: float, min_lot: float, max_lots: float | None = None) -> tuple[float, str | None]:
+    """Plan 6.4 sizing for the seq_* strategies. Returns (lots, reason). reason is None when lots are valid.
+
+    risk_account = equity x risk_fraction (account currency)
+    units        = floor(risk_account / (stop_distance x rate))        (base units)
+    lots         = floor(units / contract_size / lot_step) x lot_step  (round DOWN, never up)
+
+    Refused (lots 0.0, a reason) when inputs are not positive, or when the result is below min_lot. The same
+    function is used by the replay and the live bot, through make_sizer."""
+    if not (equity > 0 and risk_fraction > 0 and stop_distance > 0 and rate > 0
+            and contract_size > 0 and lot_step > 0):
+        return 0.0, "invalid sizing inputs"
+    risk_account = equity * risk_fraction
+    units = math.floor(risk_account / (stop_distance * rate) + 1e-9)
+    lots = math.floor(units / contract_size / lot_step + 1e-9) * lot_step
+    if max_lots is not None:
+        cap = math.floor(max_lots / lot_step + 1e-9) * lot_step
+        lots = min(lots, cap)
+    lots = round(lots, 8)
+    if lots < min_lot - 1e-12:
+        return 0.0, "below_min_lot"
+    return lots, None

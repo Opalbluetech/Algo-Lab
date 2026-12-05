@@ -27,7 +27,7 @@ from algolab.framework.strategies import MultiTimeframeStrategy
 from algolab.framework.strategies import registry
 from algolab.live import positions
 from algolab.live.adapter import AdapterError
-from algolab.live.sizing import quote_to_account_rate
+from algolab.live.sizing import lots_for_stop, quote_to_account_rate
 from algolab.ops import alerts, journal
 from algolab.ops.state import now_utc, read_json, write_json
 from algolab.profile import ROOT
@@ -82,7 +82,14 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
             log.info("[%s] spread %.5f too wide for ATR %.5f; skipped", sym, t["ask"] - t["bid"], atr)
             return {"skip": "spread too wide for ATR"}
 
-        if rec.get("sl_price") is not None:
+        seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
+        if seq_stop:
+            if rec["sizing_stop"] is None:
+                return {"skip": "no sizing stop (no ATR or HTF low): fail closed"}
+            sl_dist = float(rec["sizing_stop"])
+            tp_dist = None
+            sl = entry - sign * sl_dist
+        elif rec.get("sl_price") is not None:
             sl = float(rec["sl_price"])
             sl_dist = sign * (entry - sl)
             if rec.get("tp_dist") is not None and rec.get("htf_sl") is not None:
@@ -101,7 +108,15 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
             log.warning("[%s] no %s conversion pair; trade skipped (fail closed)", sym, account_ccy)
             return {"skip": f"no {account_ccy} conversion pair"}
         risk_per_lot = sl_dist * info["contract_size"] * rate
-        lots = _snap_volume(min(equity * cfg["risk_per_trade"] / risk_per_lot, cfg["max_lots"]), info)
+        if seq_stop:
+            cap = min(float(cfg["max_lots"]), float(info.get("volume_max") or cfg["max_lots"]))
+            lots, why = lots_for_stop(equity, float(cfg["risk_per_trade"]), sl_dist, rate,
+                                      float(info["contract_size"]), float(info.get("volume_step") or 0.01),
+                                      float(info["volume_min"]), cap)
+            if why:
+                return {"skip": why}
+        else:
+            lots = _snap_volume(min(equity * cfg["risk_per_trade"] / risk_per_lot, cfg["max_lots"]), info)
         if guard is not None:
             lots = min(lots, _snap_volume(guard.max_lots_for(equity, risk_per_lot), info))
             ok, why = guard.check_entry(now, equity, open_count() if open_count else 0, lots * risk_per_lot)

@@ -7,7 +7,7 @@ The only code path that can place broker orders. Everything here is gated by `DR
 - `positions.py`: `manage()` (trail and HTF exits) and `flatten()`. Tracked positions are in `state/framework_positions.json`.
 - `framework_runner.py`: `run_framework()`. Entry gate (`combined_gate()`) and the prop FAILED and weekend flatten. Runs only after `ops` `guard()` passes.
 - `pipeline.py`: live cycle entry point. `python -m algolab.live.pipeline --framework`.
-- `sizing.py`: risk-budget sizing in account currency. Shared by the legacy pipeline and the framework.
+- `sizing.py`: risk-budget sizing in account currency. Shared by the legacy pipeline and the framework. `lots_for_stop` (plan 6.4) sizes seq_* signals from `sizing_stop`: floor to the lot step, refuse below min lot, fail closed on bad inputs. `make_sizer` uses it when a signal carries `sizing_stop`, so the replay and the bot size the same way.
 
 ## Contracts
 - Agents never call these functions. Order placement stays here (see `agent.md` rule 1).
