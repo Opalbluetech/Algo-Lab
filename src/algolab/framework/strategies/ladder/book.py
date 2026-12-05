@@ -114,3 +114,13 @@ class LadderBook:
                 o.closed = True
         self.carry = round(self.carry + carried, 8)
         return carried
+
+
+def personal_buffer_room(equity: float, open_planned_risk: float, portfolio_cap_pct: float) -> float:
+    """Personal account buffer room as a fraction of equity (owner confirmed 2026-12-05):
+    portfolio cap x equity minus the risk already planned across all open positions, never below zero.
+    Fails closed (0.0) on non-positive equity or cap. The caller passes personal config portfolio_cap_pct."""
+    if equity is None or equity <= 0 or portfolio_cap_pct is None or portfolio_cap_pct <= 0:
+        return 0.0
+    room = float(portfolio_cap_pct) / 100.0 * float(equity) - float(open_planned_risk or 0.0)
+    return max(0.0, room / float(equity))

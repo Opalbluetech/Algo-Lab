@@ -189,3 +189,23 @@ def test_blocked_lots_are_never_counted_as_planned_risk():
     book = B.LadderBook(equity=10_000, htf_low=1.0950, loss_ceiling=0.02, per_order_cap=0.004)
     book.place("o1", 1.1000, fraction=0.0050, sizing_stop=0.0050, spec=EURUSD, buffer_room=0.01)
     assert book.htf_planned_risk() == pytest.approx(40.0)              # only the 0.08 child, not the 0.10 slot
+
+
+# ---- personal buffer room (owner confirmed 2026-12-05): portfolio cap minus open planned risk ----
+
+def test_personal_buffer_room_is_the_portfolio_cap_minus_open_planned_risk():
+    # equity 10 000, portfolio cap 8 % = 800 USD, open planned risk 790 USD -> room 10 USD = 0.10 %
+    assert B.personal_buffer_room(10_000, 790.0, 8.0) == pytest.approx(0.0010)
+
+
+def test_personal_buffer_room_is_zero_when_the_cap_is_used_up():
+    assert B.personal_buffer_room(10_000, 900.0, 8.0) == 0.0
+
+
+def test_personal_buffer_room_with_nothing_open_is_the_whole_cap():
+    assert B.personal_buffer_room(10_000, 0.0, 8.0) == pytest.approx(0.08)
+
+
+def test_personal_buffer_room_fails_closed_on_bad_inputs():
+    assert B.personal_buffer_room(0, 0.0, 8.0) == 0.0
+    assert B.personal_buffer_room(10_000, 0.0, 0.0) == 0.0
