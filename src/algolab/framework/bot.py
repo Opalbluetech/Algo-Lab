@@ -124,8 +124,15 @@ class Bot:
         if self.dry_run:
             return {**rec, "executed": False, "why": "dry run"}
         gid = rec.get("group_id")
-        if gid is not None and (gid not in self.groups or self.groups[gid].closed):
-            return {**rec, "executed": False, "why": f"top-up refused: group {gid} is not open"}
+        if gid is not None:
+            g = self.groups.get(gid)
+            # A group that exists must be open. A group that is missing is refused only when a child already
+            # filled (it closed). An entry that never filled has no group yet: its first fill creates it, from
+            # the context the remainder carries (fail closed when that context is missing).
+            if (g is not None and g.closed) or (g is None and rec.get("started")):
+                return {**rec, "executed": False, "why": f"top-up refused: group {gid} is not open"}
+            if g is None and not (rec.get("ladder") and rec.get("htf_low") is not None and rec.get("ltf")):
+                return {**rec, "executed": False, "why": f"top-up refused: group {gid} context missing (fail closed)"}
         open_now = await self.adapter.open_positions()
         if open_now is None:
             return {**rec, "executed": False, "why": "open positions unknown - failing closed"}

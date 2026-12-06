@@ -348,15 +348,76 @@ def test_a_top_up_is_refused_without_an_executor_and_in_dry_run():
     assert asyncio.run(dry.place_remainder(rec()))["why"] == "dry run"
 
 
-def test_a_top_up_for_a_closed_or_missing_group_is_refused():
-    class Ad(ScriptedAd):
-        async def open_positions(self):
-            return 0
-    ad = Ad([("filled", 0.02)])
-    bot = Bot(adapter=ad, dry_run=False, max_open=5, magic=1, deviation=20,
-              entry_executor=peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
-    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1"}))
+class _Grp:
+    def __init__(self, gid, closed=False):
+        self.group_id, self.closed, self.fills = gid, closed, []
+
+    def add_fill(self, ticket, lots, price):
+        self.fills.append((ticket, lots, price))
+
+
+class _OpenAd(ScriptedAd):
+    async def open_positions(self):
+        return 0
+
+
+def _topup_bot(ad, groups, factory=None):
+    return Bot(adapter=ad, dry_run=False, max_open=5, magic=1, deviation=20, groups=groups, group_factory=factory,
+               entry_executor=peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
+
+
+def test_a_top_up_for_a_closed_group_is_refused():
+    ad = _OpenAd([("filled", 0.02)])
+    bot = _topup_bot(ad, {"G1": _Grp("G1", closed=True)})
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1", "started": True}))
     assert out["executed"] is False and "group G1 is not open" in out["why"] and ad.placed == []
+
+
+def test_a_top_up_for_a_started_group_that_is_gone_is_refused():
+    ad = _OpenAd([("filled", 0.02)])
+    bot = _topup_bot(ad, {})
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1", "started": True}))
+    assert out["executed"] is False and "group G1 is not open" in out["why"] and ad.placed == []
+
+
+def test_a_top_up_of_an_entry_that_never_filled_opens_its_group_on_its_first_fill():
+    """Regression (found in the live-cycle simulation): a ladder entry whose first child never filled has no
+    group yet, so its remainder was refused forever. The first top-up fill must create the group."""
+    ad = _OpenAd([("filled", 0.02)])
+    made = []
+
+    def factory(r):
+        if not r.get("ladder"):
+            return None
+        g = _Grp(r["group_id"])
+        made.append(g)
+        return g
+    bot = _topup_bot(ad, {}, factory)
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G2", "started": False, "ladder": True,
+                                           "htf_low": 1.09, "ltf": "M5"}))
+    assert out["executed"] is True and out["group_id"] == "G2"
+    assert "G2" in bot.groups and made[0].fills and made[0].fills[0][0] == 7001
+
+
+def test_a_top_up_of_an_entry_that_never_filled_without_group_context_is_refused():
+    ad = _OpenAd([("filled", 0.02)])
+    bot = _topup_bot(ad, {})
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G2", "started": False}))
+    assert out["executed"] is False and "context missing" in out["why"] and ad.placed == []
+
+
+def test_a_remainder_keeps_the_group_context_and_whether_a_child_filled():
+    ad = ScriptedAd([("pending", 0)] * 3)
+    run(ad, record={**rec(), "group_id": "G3", "ladder": True, "htf_low": 1.09, "ltf": "M5"})
+    [it] = stored()
+    assert it["started"] is False and it["ladder"] is True and it["htf_low"] == 1.09 and it["ltf"] == "M5"
+
+
+def test_a_partial_child_fill_marks_the_group_as_started():
+    ad = ScriptedAd([("filled", 0.02)])
+    run(ad, record={**rec(), "group_id": "G4", "ladder": True, "htf_low": 1.09, "ltf": "M5"})
+    [it] = stored()
+    assert it["started"] is True and it["group_id"] == "G4"
 
 
 def test_a_top_up_joins_its_open_group():

@@ -89,15 +89,18 @@ def save_remainders(items: list[dict]) -> None:
     write_json(REMAINDERS, items)
 
 
-def _settle(rec: dict, remaining: float, cycles_left: int, group_id) -> None:
-    """Keep the unfilled rest of this entry, or drop it when nothing is left."""
+def _settle(rec: dict, remaining: float, cycles_left: int, group_id, started: bool) -> None:
+    """Keep the unfilled rest of this entry, or drop it when nothing is left.
+    started: a child has filled, so the entry's group exists (or existed). The group-creating fields are kept so
+    a top-up that fills first can open the group (the group is only created on a fill)."""
     rid = rec.get("remainder_id") or remainder_id(rec)
     items = [it for it in load_remainders() if it["id"] != rid]
     if remaining > EPS:
         items.append({"id": rid, "strategy": rec.get("strategy"), "symbol": rec["symbol"], "side": rec["side"],
                       "bar": rec.get("bar"), "lots": round(remaining, 8), "entry": float(rec["entry"]),
                       "sl": float(rec["sl"]), "tp": float(rec["tp"]), "cycles_left": int(cycles_left),
-                      "group_id": group_id})
+                      "group_id": group_id, "started": bool(started), "ladder": bool(rec.get("ladder")),
+                      "htf_low": rec.get("htf_low"), "ltf": rec.get("ltf")})
     save_remainders(items)
 
 
@@ -165,7 +168,8 @@ def make_executor(ad, rules: PegRules | None, magic: int, deviation: int,
             return _refuse("peg: signal lacks symbol, side or reference price (fail closed)")
         result, filled = await child(rec)
         cycles = int(rec.get("cycles_left", rules.topup_attempts))
-        _settle(rec, float(rec["lots"]) - filled, cycles, rec.get("group_id"))
+        started = bool(rec.get("started")) or filled > EPS
+        _settle(rec, float(rec["lots"]) - filled, cycles, rec.get("group_id"), started)
         return result
 
     return execute
@@ -189,6 +193,8 @@ async def run_topups(bot) -> list[dict]:
     for it in keep:
         rec = {"strategy": it["strategy"], "symbol": it["symbol"], "bar": it["bar"], "side": it["side"],
                "lots": it["lots"], "entry": it["entry"], "sl": it["sl"], "tp": it["tp"],
-               "remainder_id": it["id"], "cycles_left": it["cycles_left"], "group_id": it.get("group_id")}
+               "remainder_id": it["id"], "cycles_left": it["cycles_left"], "group_id": it.get("group_id"),
+               "started": it.get("started", False), "ladder": it.get("ladder"), "htf_low": it.get("htf_low"),
+               "ltf": it.get("ltf")}
         out.append(await bot.place_remainder(rec))
     return out
