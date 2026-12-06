@@ -8,14 +8,18 @@ usage: PYTHONPATH=src python scripts/live_cycle_sim.py <scenario> [bars]
 scenarios: default | never_fill | partial | partial_big | no_depth | retry_ladder
 """
 import asyncio
+import dataclasses
 import json
 import logging
 import sys
 import tempfile
 from pathlib import Path
 
+import pandas as pd
+
 import algolab.framework.e2e as e2e
 from algolab.backtest.validate import SEQ_TYPES
+from algolab.framework.personal import load_personal
 from algolab.framework.prop import PropRules, load_prop_config
 from algolab.framework.replay import SimBroker
 from algolab.live.adapter import AdapterError
@@ -115,14 +119,14 @@ class PegSim(SimBroker):
         return True
 
 
-async def loop(sim: PegSim, symbols, cfg, pcfg, warmup: int) -> dict:
+async def loop(sim: PegSim, symbols, cfg, pcfg, warmup: int, personal=None) -> dict:
     events, results, curve = [], [], []
     for i in range(warmup, len(sim.index)):
         sim.set_index(i)
         sim.intrabar(i - 1)
         eq = sim.equity_mark()
         fw = await run_framework(sim, {"dry_run": False}, symbols, eq, now=sim.now, cfg=cfg, prop_cfg=pcfg,
-                                 entry_mode="peg")
+                                 entry_mode="peg", personal=personal)
         status = None
         if fw is not None:
             events.extend(fw["events"])
@@ -132,6 +136,33 @@ async def loop(sim: PegSim, symbols, cfg, pcfg, warmup: int) -> dict:
     sim.set_index(len(sim.index) - 1)
     sim.close_all("EOD")
     return {"curve": curve, "events": events, "results": results}
+
+
+def apply_drift(per: dict, drift_per_m5_bar: float) -> None:
+    """Add a linear trend to every timeframe of every symbol (open, high, low and close shift together, so each
+    bar stays valid). The offset depends on the bar's time, so all timeframes agree. Synthetic data only."""
+    for sym in per:
+        t0 = per[sym][next(iter(per[sym]))].index[0]
+        for tf, df in per[sym].items():
+            off = ((df.index - t0) / pd.Timedelta(minutes=5)) * drift_per_m5_bar
+            out = df.copy()
+            for col in ("open", "high", "low", "close"):
+                out[col] = df[col].to_numpy() + off.to_numpy()
+            per[sym][tf] = out
+
+
+def profit_side_exits(sim: PegSim, events: list[dict]) -> dict[str, int]:
+    """TP exits, and stop exits (SL/TRAIL) that closed in profit: breakeven or a trail that locked a gain."""
+    pnl_by_ticket = {int(t["ticket"]): t["pnl"] for t in sim.trades}
+    out = {"TP": 0, "stop_in_profit": 0}
+    for e in events:
+        if e.get("ticket") is None:
+            continue
+        if e["reason"] == "TP":
+            out["TP"] += 1
+        elif e["reason"] in ("SL", "TRAIL") and pnl_by_ticket.get(int(e["ticket"]), 0) > 0:
+            out["stop_in_profit"] += 1
+    return out
 
 
 FRAMEWORK_CLOSE = {"SL", "TRAIL", "TP", "HTF", "TIME", "WEEKEND", "PROP", "EOD", "CLOSE"}
@@ -184,6 +215,14 @@ SCENARIOS = {
     "no_depth": {"depth": None},                       # depth unknown: child = whole remainder, logged
     "retry_ladder": {"fail_first": 3},                 # first entry never fills in its cycle, top-up fills
     "partial_big": {"partial_frac": 0.5, "balance": 100000.0},   # larger lots so a half fill is a real split
+    "trend_up": {"drift": 0.00002},                    # synthetic uptrend: pullback fills then TP/breakeven
+    "trend_down": {"drift": -0.00002},                 # synthetic downtrend
+    "trend_up_seed4": {"drift": 0.00002, "seed": 4},  # profit-side stop exits after peg fills (regression)
+    "trend_strong": {"drift": 0.00006, "seed": 4},     # stronger trend: looking for TP after a peg fill
+    "trend_strong7": {"drift": 0.00006},               # same, default seed
+    "trend_mid4": {"drift": 0.00004, "seed": 4},       # intermediate drift, seed 4
+    "trend_mid7": {"drift": 0.00004},                  # intermediate drift, default seed
+    "tp_trend4": {"drift": 0.00002, "seed": 4, "target_rr": 1.0},  # sim-only target so TP can fire
     "trail_seed4": {"seed": 4},                        # peg fills then a TRAIL group exit (found by seed scan)
     "broker_stop_seed3": {"seed": 3},                  # peg fills then broker stops (BROKER_CLOSE)
 }
@@ -196,6 +235,8 @@ def main():
     balance = opts.pop("balance", 10000.0)
     symbols = ["EURUSD", "GBPUSD"]
     seed = opts.pop("seed", 7)                              # synthetic data seed (scenario or argv[3])
+    drift = opts.pop("drift", 0.0)                          # price drift per M5 bar (synthetic only)
+    target_rr = opts.pop("target_rr", None)                # sim-only: TP needs a target; null in risk.json
     if len(sys.argv) > 3:
         seed = int(sys.argv[3])
 
@@ -210,6 +251,8 @@ def main():
     rules = PropRules.from_dict(pcfg)
     tfs = e2e.required_timeframes(cfg["strategies"], cfg.get("timeframe", "M5"))
     per, index, source = e2e.build_data(symbols, bars, seed, None, 1.0, tuple(tfs))
+    if drift:
+        apply_drift(per, drift)
     spreads, commission = e2e.cost_model(symbols)
 
     tmp = Path(tempfile.mkdtemp(prefix="algolab-livesim-"))
@@ -222,7 +265,11 @@ def main():
     alerts.send = lambda text, *a, **k: sent.append(text) or True
     try:
         sim = PegSim(per, index, spreads, balance, ltf=tfs[0], commission_per_lot=commission, **opts)
-        out = asyncio.run(loop(sim, symbols, cfg, pcfg, 130))
+        personal = None
+        if target_rr is not None:
+            from algolab.live.framework_runner import PERSONAL_CONFIG
+            personal = dataclasses.replace(load_personal(PERSONAL_CONFIG), target_rr=float(target_rr))
+        out = asyncio.run(loop(sim, symbols, cfg, pcfg, 130, personal=personal))
         checks = e2e.check_invariants(sim, out["curve"], rules, cfg)
         remainders_file = ops_state.STATE_DIR / "peg_remainders.json"
         remainders = json.loads(remainders_file.read_text()) if remainders_file.exists() else []
@@ -253,6 +300,7 @@ def main():
     print("remainders left:", remainders)
     print("checks:", [(c["name"], c["ok"]) for c in checks] if checks and "name" in checks[0] else checks)
     print("framework events:", fw_reasons)
+    print("profit-side exits:", profit_side_exits(sim, out["events"]))
     print("trade close reasons:", closed_by)
     print("alerts:", len(sent))
     log_counts: dict[str, int] = {}
