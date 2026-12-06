@@ -55,9 +55,12 @@ def read(limit: int | None = None) -> list[dict[str, Any]]:
 
 
 def record_open(*, source: str, strategy: str, symbol: str, side: str, ticket: int | None,
-                lots: float, entry: float, sl: float, tp: float | None) -> dict:
+                lots: float, entry: float, sl: float, tp: float | None, setup: str | None = None) -> dict:
+    """setup: the setup a ladder child belongs to (its group_id). Children of one setup share it, so the
+    entry gate's warm-up counts the setup once (see entry_gate). None for plain strategies."""
     return _append({"kind": "open", "source": source, "strategy": strategy, "symbol": symbol,
-                    "side": side, "ticket": ticket, "lots": lots, "entry": entry, "sl": sl, "tp": tp})
+                    "side": side, "ticket": ticket, "lots": lots, "entry": entry, "sl": sl, "tp": tp,
+                    "setup": setup})
 
 
 def _open_for(ticket) -> dict | None:
@@ -94,6 +97,11 @@ def closed_pnls(limit: int = 60) -> list[float]:
     return [float(r["pnl"]) for r in usable_closes()][-limit:]
 
 
+def _setup_key(row: dict[str, Any]) -> str:
+    """One key per setup: a ladder's children share the group's setup; a row without one is its own setup."""
+    return str(row["setup"]) if row.get("setup") else f"ticket:{row.get('ticket')}"
+
+
 def entry_gate(cfg: dict | None) -> tuple[bool, str]:
     """Gate for new framework entries. Disabled -> allowed.
     Warm-up: until min_trades closes exist, up to warmup_entries opens are allowed. Without this the
@@ -103,11 +111,12 @@ def entry_gate(cfg: dict | None) -> tuple[bool, str]:
         return True, "entry gate off"
     rows = read()
     closes = usable_closes(rows)
-    opens = [r for r in rows if r.get("kind") == "open" and r.get("source") == "framework"]
+    setups = {_setup_key(r) for r in rows if r.get("kind") == "open" and r.get("source") == "framework"}
+    n_setups = len(setups)
     min_trades = int(cfg["min_trades"])
     if len(closes) < min_trades:
-        if len(opens) < int(cfg["warmup_entries"]):
-            return True, f"warm-up: {len(opens)}/{cfg['warmup_entries']} entries, {len(closes)} closed"
+        if n_setups < int(cfg["warmup_entries"]):
+            return True, f"warm-up: {n_setups}/{cfg['warmup_entries']} entries, {len(closes)} closed"
         return False, f"entry gate: {len(closes)} closed trades, need {min_trades} before more entries"
     recent = [float(r["pnl"]) for r in closes][-int(cfg["window"]):]
     return entry_allowed(recent, min_trades=min_trades,

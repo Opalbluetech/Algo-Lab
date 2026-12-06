@@ -371,7 +371,8 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
         journal.record_open(source="framework", strategy=rec["strategy"], symbol=rec["symbol"],
                             side=rec["side"], ticket=rec.get("ticket"), lots=rec["lots"],
                             entry=float(rec.get("fill_price") or rec.get("entry") or 0.0),
-                            sl=rec["sl"], tp=rec.get("tp") or None)
+                            sl=rec["sl"], tp=rec.get("tp") or None,
+                            setup=rec.get("group_id") if rec.get("ladder") else None)
 
     def on_seen(key: str) -> None:
         keys = read_json(SEEN_STATE, {}, strict=True).get("keys", [])

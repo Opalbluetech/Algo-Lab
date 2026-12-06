@@ -40,3 +40,7 @@ Shared operations layer: state files, risk and drawdown, cycle lock, alerts, dat
 - `.env` writes are atomic (temp file, `os.replace`), locked, keep CRLF, and replace duplicate assignments. A missing `.env` is never created.
 - `.env` and `*.fernet.key` are git-ignored. `.env.example` stays tracked.
 - `cryptography` is pinned in `requirements-live.txt`. It is imported only when a secret is used.
+
+## Journal warm-up (entry gate)
+- `warmup_entries` counts setups, not orders. Ladder children share a `setup` key (their group_id), so a ladder with three children counts once. Rows without a setup count one per ticket.
+- Tests: `tests/test_journal_setups.py`.
