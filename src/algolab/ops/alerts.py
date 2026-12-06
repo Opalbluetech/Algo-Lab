@@ -24,22 +24,31 @@ def send(text: str, level: str = "WARNING", key: str | None = None,
         return False
 
     msg = f"[AlgoLab {level}] {text}"
-    delivered = False
-    try:
-        token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-        if token and chat:
-            httpx.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                       json={"chat_id": chat, "text": msg}, timeout=10).raise_for_status()
-            delivered = True
-        hook = os.getenv("ALERT_WEBHOOK_URL")
-        if hook:
-            httpx.post(hook, json={"text": msg}, timeout=10).raise_for_status()
-            delivered = True
-    except httpx.HTTPError as e:
-        # Log only the exception type: the URL contains the bot token.
-        log.error("alert delivery failed (%s)", type(e).__name__)
-    if not delivered:
-        log.warning("no alert channel delivered: %s", msg)
+    channels = []                                   # (name, send) for each configured channel
+    token, chat = os.getenv("TELEGRAM_BOT_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
+    if token and chat:
+        channels.append(("telegram", lambda: httpx.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": msg}, timeout=10).raise_for_status()))
+    hook = os.getenv("ALERT_WEBHOOK_URL")
+    if hook:
+        channels.append(("webhook", lambda: httpx.post(
+            hook, json={"text": msg}, timeout=10).raise_for_status()))
+    if not channels:
+        log.warning("no alert channel configured: %s", msg)
+        return False
+    failed = []
+    for name, send_one in channels:
+        try:
+            send_one()
+        except httpx.HTTPError as e:
+            # Log only the channel and the exception type: the URL contains the bot token.
+            failed.append(name)
+            log.error("alert delivery to %s failed (%s)", name, type(e).__name__)
+    if failed:
+        # Counts as not sent. No cooldown is recorded, so the next attempt sends to every channel again (the
+        # channel that worked may get a repeat). A partial delivery is never treated as delivered (audit L2).
+        log.warning("alert not delivered to %s: will retry", ", ".join(failed))
         return False
     if key:
         sent = read_json("alerts.json", {})

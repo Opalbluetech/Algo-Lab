@@ -45,7 +45,7 @@ Both live jobs run only after the same guards pass: kill switch, validation, fre
 | `algolab optimize` | Autotune for the target strategy (`strategy_type` in `config/autotune.json`): search, holdout gate, report only. `algolab optimize --apply` commits an approved candidate; the gate and the formal validation still decide. Needs real history in `data/` |
 | `algolab sealed` | One-time test of the current settings on the sealed tail. `--force` runs it again (weakens the seal) |
 | `algolab promote` | List discovery candidates. `algolab promote --rank N` adds candidate N to `framework.json` as a DISABLED `discovered` entry (backup kept). Enable it by hand after `validate` |
-| `algolab kill` | Stop all trading now |
+| `algolab kill` | Block new entries (open positions are still managed and exited) |
 | `algolab resume` | Allow trading again after you have reviewed the cause |
 | `algolab dashboard` | FastAPI dashboard: trade setup, prop rules, discovery, and the Monitor popup (status, positions, trades, risk, signals, equity, alerts, tokens, validate). Writes need `DASH_ALLOW_WRITES=true` |
 | `algolab doctor` | Setup checks (install, config files, data, validation, DRY_RUN) |

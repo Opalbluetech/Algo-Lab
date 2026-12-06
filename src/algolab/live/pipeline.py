@@ -77,7 +77,7 @@ async def framework_cycle() -> dict:
             raise AdapterError("MT5 contract failed: " + "; ".join(problems))
         acct = await ad.account()
         ok, reason = guard(acct, ops)
-        report.update(may_trade=ok, reason=reason, equity=acct.equity)
+        report.update(may_trade=ok, reason=reason, equity=acct.equity, open_positions=acct.open_positions)
         if not ok:
             log.warning("new entries blocked: %s (open positions are still managed)", reason)
         fw = await run_framework(ad, p, symbols, acct.equity, allow_entries=ok, entry_block_reason=reason)

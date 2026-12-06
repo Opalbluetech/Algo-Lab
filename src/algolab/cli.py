@@ -4,7 +4,7 @@
   algolab validate    out-of-sample gate (required before live trading)
   algolab dashboard   start the web dashboard
   algolab status      one-screen summary
-  algolab kill        stop all trading now
+  algolab kill        block new entries (open positions are still managed and exited)
   algolab resume      allow trading again (after you have reviewed the cause)
 """
 from __future__ import annotations
@@ -103,14 +103,15 @@ def cmd_promote(args) -> int:
 
 
 def cmd_status(_) -> int:
-    live = read_json("live_last_cycle.json", {})
+    live = read_json("framework_last_cycle.json", {})          # the file the live cycle writes (audit L1)
     health = read_json("health.json", {})
     tokens = read_json("tokens.json", {})
     print(json.dumps({
         "kill_switch": kill_switch_on(),
         "live": {k: live.get(k) for k in ("ts", "may_trade", "reason", "equity", "open_positions", "error")},
         "health": health.get("healthy", "n/a (no VPS checks on this machine)"),
-        "tokens": {k: tokens.get(k) for k in ("day", "used", "calls", "cached")},
+        "tokens": {"day": tokens.get("day"), "used": tokens.get("used"), "calls": tokens.get("calls"),
+                   "cached": len(tokens.get("cache") or {})},
     }, indent=2, default=str))
     return 0
 

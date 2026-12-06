@@ -13,7 +13,7 @@ The `algolab` command.
 
 ## Open audit items (not re-verified against the code)
 - **L1**: `cmd_status()` reads `live_last_cycle.json`, but the live cycle writes `framework_last_cycle.json`. It reads `cached` from `tokens.json`, but the key is `cache`. `open_positions` is always null.
-- **L3**: "Stop all trading now" overstates `kill`. Reword to "block new entries". Add a separate flatten command if an emergency close is wanted.
+- **L3** (done): `kill` says "block new entries". A separate flatten command is still open if an emergency close is wanted.
 
 ## Contracts
 - Status commands are read-only.
