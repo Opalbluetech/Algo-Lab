@@ -285,6 +285,25 @@ setInterval(step,700);step();draw();
     if(j.state==='idle'){b.append(note('No validation has been run from this page yet.'));return}
     b.append(el('div',{class:'kv'},[kv('State',j.state,j.state==='done'?'g':(j.state==='failed'?'r':'a')),kv('Started',j.started||'-'),kv('Finished',j.finished||'-'),kv('Exit code',j.returncode==null?'-':j.returncode)]));
     if(j.tail)b.append(el('pre',{class:'tail',text:j.tail}))}]
+  ['settings','Settings',async b=>{const r=await get('settings');
+    const put=async(path,body,label)=>{try{const x=await fetch('api/settings/'+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await x.json().catch(()=>({}));if(!x.ok)throw new Error(j.detail||('HTTP '+x.status));lg('Saved '+label,'a');refresh()}catch(e){lg('Save failed ('+label+'): '+e.message,'r')}};
+    const btn=(text,fn)=>{const x=document.createElement('button');x.className='nav-btn';x.textContent=text;x.onclick=fn;return x};
+    b.append(note('Secrets are encrypted in .env and shown masked (last four characters). Saving needs DASH_ALLOW_WRITES=true. Every save is audited.'));
+    for(const [grp,title] of [['mt5','MT5'],['forex_factory','Forex Factory']]){
+      b.append(el('div',{class:'mon-h',text:title}));
+      for(const f of r[grp]){
+        const inp=document.createElement('input');inp.type='password';inp.placeholder='new value';inp.autocomplete='new-password';
+        b.append(el('div',{class:'kv'},[kv(f.label,f.masked||'not set')]));
+        b.append(inp,btn('Save',()=>put('secret',{key:f.key,value:inp.value},f.label)));
+      }
+    }
+    const ff=r.forex_factory_schedule;
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!ff.scraper_enabled;
+    const tm=document.createElement('input');tm.type='time';tm.value=ff.fetch_time_ist||'';
+    b.append(el('div',{class:'mon-h',text:'Forex Factory schedule'}));
+    b.append(cb,' scraper on  ',tm,btn('Save',()=>put('forex-factory',{scraper_enabled:cb.checked,fetch_time_ist:tm.value},'Forex Factory schedule')));
+    b.append(note('The scraper stays off until a calendar source is confirmed (plan 6.8).'));
+  }],
  ];
  let cur='status';
  function msg(t,cls){const m=$('monmsg');m.textContent=t;m.className='d '+(cls||'')}

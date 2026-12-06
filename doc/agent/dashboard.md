@@ -20,3 +20,11 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 
 ## Tests
 - `tests/test_dashboard_control.py`, `tests/test_panels.py`, `tests/test_prop_edit.py`.
+
+## Settings tab (plan 6.13)
+
+- `dashboard/settings.py`: MT5 password and depth feed key, Forex Factory login and password (encrypted in `.env`, `ops/secrets.py`), and the Forex Factory scraper toggle and fetch time (`news` block of `config/prop.json`, checked by `PropRules.from_dict` before the write).
+- Secrets are shown masked (last four characters at most). No API returns a full secret. A plain-text value is flagged, not shown.
+- Every save appends an audit row to `state/settings_changes.jsonl` (masked for secrets). Trade-setup saves append to `state/setup_changes.jsonl`.
+- Writes need `DASH_ALLOW_WRITES=true` (403 otherwise). Routes: `GET /api/settings`, `PUT /api/settings/secret`, `PUT /api/settings/forex-factory`.
+- Not in this tab yet: the session window and the peg top-up count (edit `config/prop.json` and `config/risk.json`).

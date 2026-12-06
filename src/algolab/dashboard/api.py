@@ -15,7 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from algolab import discovery_promote as dp
-from algolab.dashboard import control, panels, personal_edit, prop_edit, security
+from algolab.dashboard import control, panels, personal_edit, prop_edit, security, settings
 from algolab.framework.personal import PersonalError
 from algolab.dashboard import trade_setup as ts
 from algolab.dashboard.panels import JobBusy
@@ -132,6 +132,32 @@ def personal_put(body: dict = Body(...)):
         return personal_edit.save_settings(ROOT, body.get("rules") or {})
     except PersonalError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.get("/api/settings")
+def settings_get():
+    """MT5 and Forex Factory settings. Secrets come back masked (last four characters at most)."""
+    return settings.status(ROOT)
+
+
+@app.put("/api/settings/secret")
+def settings_secret(body: dict = Body(...)):
+    _require_writes()
+    try:
+        return settings.save_secret(body.get("key"), body.get("value"), root=ROOT, allow_writes=True)
+    except settings.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/api/settings/forex-factory")
+def settings_forex_factory(body: dict = Body(...)):
+    _require_writes()
+    try:
+        return settings.save_forex_factory(scraper_enabled=body.get("scraper_enabled"),
+                                           fetch_time_ist=body.get("fetch_time_ist"),
+                                           root=ROOT, allow_writes=True)
+    except settings.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.get("/api/setup")

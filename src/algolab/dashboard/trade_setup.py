@@ -20,8 +20,10 @@ import math
 import os
 import re
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 
+from algolab.ops import state as st
 from algolab.profile import ROOT
 
 HTF_CHOICES = ("H1", "H4", "D1")
@@ -133,6 +135,19 @@ def _write_json(path: Path, obj: dict) -> None:
     os.replace(tmp, path)
 
 
+def _audit_setup(before: dict, after: dict) -> None:
+    """Plan 6.13: one audit row per changed setup field (state/setup_changes.jsonl). Setup has no secrets."""
+    rows = [(k, before.get(k), after.get(k)) for k in ("htf", "ltf", "risk_pct", "symbols")
+            if before.get(k) != after.get(k)]
+    if not rows:
+        return
+    st.STATE_DIR.mkdir(parents=True, exist_ok=True)
+    ts_now = datetime.now(timezone.utc).isoformat()
+    with (st.STATE_DIR / "setup_changes.jsonl").open("a", encoding="utf-8") as f:
+        for field, old, new in rows:
+            f.write(json.dumps({"ts": ts_now, "field": field, "old": old, "new": new}) + "\n")
+
+
 def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
     """Validate, then write the four config files. Returns {"written": [...], "needs_validate": bool}."""
     if not allow_writes:
@@ -181,5 +196,6 @@ def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
         written.append(profile_path)
 
     after = read_setup(root)
+    _audit_setup(before, after)
     changed = any(before[k] != after[k] for k in ("htf", "ltf", "risk_pct"))
     return {"written": [p.relative_to(root).as_posix() for p in written], "needs_validate": changed}
