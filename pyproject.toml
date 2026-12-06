@@ -38,3 +38,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["demo: owner-run MT5 demo smoke test (plan 6.9); skipped unless ALGOLAB_DEMO=1"]
