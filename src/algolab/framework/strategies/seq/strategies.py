@@ -21,7 +21,7 @@ from algolab.framework.strategies.seq import sequence as Q
 from algolab.framework.strategies.ladder.book import LotSpec
 from algolab.framework.strategies.seq.cycle import mtf_touch
 from algolab.framework.strategies.seq.ladder_feed import newest_orders
-from algolab.framework.strategies.seq.stops import sizing_stop
+from algolab.framework.strategies.seq.stops import broker_stop, sizing_stop
 
 
 @dataclass
@@ -96,7 +96,8 @@ class SeqStrategy(MultiTimeframeStrategy):
                                buffer_room=lc.buffer_room, atr_by_time=atr_by_time,
                                atr_mult=self.sizing_stop_atr_mult, buffer_pct=self.sizing_stop_buffer_pct)
         group_id = f"{self.name}|{self.symbol.name}|{touch_time}"
-        return [{"side": "BUY", "entry": o.price, "lots": o.lots, "sl": o.htf_low, "tp": 0.0,
+        return [{"side": "BUY", "entry": o.price, "lots": o.lots,
+                 "sl": broker_stop(o.price, o.htf_low, self.sizing_stop_buffer_pct), "tp": 0.0,
                  "htf_low": o.htf_low, "sizing_stop": o.stop, "atr": atr_by_time.get(ltf.index[-1]),
                  "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
                  "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}

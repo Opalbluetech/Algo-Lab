@@ -92,7 +92,8 @@ class LadderBook:
         child = round(min(uncapped, cap_lots), 8)
         if child < spec.min_lot - 1e-12:
             return None, "below_min_lot"
-        risk = child * spec.contract_size * (float(price) - self.htf_low) * spec.rate
+        # Planned loss at the sizing stop (>= the broker stop distance, which sits beyond the HTF low).
+        risk = child * spec.contract_size * stop * spec.rate
         if self.htf_planned + risk > self.loss_ceiling * self.equity + _EPS:
             return None, "loss_ceiling"
         blocked = round(uncapped - child, 8)

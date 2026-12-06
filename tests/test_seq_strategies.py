@@ -164,7 +164,9 @@ def test_ladder_path_emits_a_list_of_buys_with_the_htf_low_as_the_broker_stop():
     sigs = ladder_strat("seq_engulfing").signal_frames(frames_)
     assert isinstance(sigs, list)
     for s_ in sigs:
-        assert s_["side"] == "BUY" and s_["sl"] == s_["htf_low"] and s_["tp"] == 0.0
+        assert s_["side"] == "BUY" and s_["tp"] == 0.0
+        # the broker stop sits beyond the HTF low by the sizing buffer (not on it)
+        assert s_["sl"] == pytest.approx(s_["htf_low"] - 0.05 / 100.0 * s_["entry"]) and s_["sl"] < s_["htf_low"]
         assert s_["lots"] >= SPEC.min_lot and s_["order_key"] and s_["group_id"].startswith("seq_engulfing|EURUSD|")
         assert s_["trigger_time"] == str(t)
 
@@ -181,3 +183,13 @@ def test_ladder_path_with_no_mtf_touch_places_nothing():
                         index=pd.date_range("2026-01-01", periods=60, freq="15min"))
     f = {"H1": with_forming(flat.iloc[::4], 60), "M15": with_forming(flat, 15), "M5": with_forming(flat, 5)}
     assert ladder_strat("seq_engulfing").signal_frames(f) == []
+
+
+def test_broker_stop_is_the_sizing_structure_term_so_lots_match_the_stop():
+    from algolab.framework.strategies.seq.stops import broker_stop, sizing_stop
+
+    entry, htf_low, buf = 1.1000, 1.0950, 0.05
+    sl = broker_stop(entry, htf_low, buf)
+    assert sl < htf_low
+    # sizing measures the stop distance as (entry - HTF L) + buffer: the broker stop is exactly that distance
+    assert entry - sl == pytest.approx(sizing_stop(entry, htf_low, 1e-9, 0.0, buf))
