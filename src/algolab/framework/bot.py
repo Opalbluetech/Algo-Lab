@@ -84,6 +84,10 @@ class Bot:
             res = await asyncio.to_thread(self.adapter.market_order, rec["symbol"], rec["side"],
                                           rec["lots"], rec["sl"], rec["tp"],
                                           self.magic, self.deviation)
+        return await self._after_fill(rec, res)
+
+    async def _after_fill(self, rec: dict, res: dict) -> dict:
+        """Books a real fill: the record, the group. Shared by new entries and top-ups (plan 6.10)."""
         filled = {**rec, "executed": True, **res}
         filled["lots"] = float(res.get("volume") or rec["lots"])     # the volume that actually filled
         if self.on_fill:
@@ -93,17 +97,44 @@ class Bot:
                 log.critical("fill %s recorded with error: %s (reconciliation will check it)",
                              res.get("ticket"), e)
                 filled["record_error"] = f"{type(e).__name__}: {e}"
-        if self.group_factory:
-            try:
-                group = self.group_factory(rec)
-                if group is not None:
-                    group = self.groups.setdefault(group.group_id, group)
-                    group.add_fill(ticket=int(res["ticket"]), lots=filled["lots"], price=float(res["price"]))
-                    filled["group_id"] = group.group_id
-            except Exception as e:                  # the position exists: report, the group check catches it
-                log.critical("fill %s not added to its group: %s", res.get("ticket"), e)
-                filled["group_error"] = f"{type(e).__name__}: {e}"
+        try:
+            group = self.group_factory(rec) if self.group_factory else None
+            if group is None and rec.get("group_id") in self.groups:        # a top-up joins its open group
+                group = self.groups[rec["group_id"]]
+            if group is not None:
+                group = self.groups.setdefault(group.group_id, group)
+                group.add_fill(ticket=int(res["ticket"]), lots=filled["lots"], price=float(res["price"]))
+                filled["group_id"] = group.group_id
+        except Exception as e:                  # the position exists: report, the group check catches it
+            log.critical("fill %s not added to its group: %s", res.get("ticket"), e)
+            filled["group_error"] = f"{type(e).__name__}: {e}"
         return filled
+
+    async def place_remainder(self, rec: dict) -> dict:
+        """Plan 6.10 top-up: the unplaced rest of an entry from an earlier cycle. The same gates and entry
+        executor as a new entry, but no sizing: the lots are fixed by the original plan. A ladder remainder
+        is added only to its own group, which must still be open (fail closed)."""
+        if self.gate:
+            ok, why = self.gate(rec)
+            if not ok:
+                return {**rec, "executed": False, "why": why}
+        if self.dry_run:
+            return {**rec, "executed": False, "why": "dry run"}
+        gid = rec.get("group_id")
+        if gid is not None and (gid not in self.groups or self.groups[gid].closed):
+            return {**rec, "executed": False, "why": f"top-up refused: group {gid} is not open"}
+        open_now = await self.adapter.open_positions()
+        if open_now is None:
+            return {**rec, "executed": False, "why": "open positions unknown - failing closed"}
+        if open_now >= self.max_open:
+            return {**rec, "executed": False, "why": "max open positions reached"}
+        if self.entry_executor is None:
+            return {**rec, "executed": False, "why": "top-up refused: no entry executor (fail closed)"}
+        out = await _maybe_await(self.entry_executor(rec))
+        if not out.get("ok"):
+            return {**rec, "executed": False, "why": out["why"]}
+        res = {k: v for k, v in out.items() if k != "ok"}
+        return await self._after_fill(rec, res)
 
     async def manage_group(self, group_id: str, *, high: float, low: float, close: float,
                            atr: float | None) -> str | None:

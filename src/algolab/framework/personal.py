@@ -24,6 +24,7 @@ TYPES: dict[str, type] = {
     "internal_buffer_pct": float, "sizing_stop_atr_mult": float, "sizing_stop_buffer_pct": float,
     "spread_window_bars": int, "spread_limit_mult": float,
     "peg_tick_size_ticks": int, "peg_bid_fraction": float, "peg_max_attempts": int, "peg_wait_seconds": float,
+    "peg_topup_attempts": int,
     "target_rr": float, "max_open_lots_per_instrument": float,
 }
 NULLABLE = {"target_rr", "max_open_lots_per_instrument"}
@@ -49,6 +50,7 @@ class PersonalRules:
     peg_bid_fraction: float
     peg_max_attempts: int
     peg_wait_seconds: float
+    peg_topup_attempts: int
     target_rr: Optional[float]
     max_open_lots_per_instrument: Optional[float]
 

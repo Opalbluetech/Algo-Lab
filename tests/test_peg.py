@@ -50,10 +50,10 @@ def test_child_below_the_broker_minimum_is_refused():
 
 def test_rules_come_from_the_personal_settings():
     p = types.SimpleNamespace(peg_tick_size_ticks=1, peg_bid_fraction=0.5, peg_max_attempts=3,
-                              peg_wait_seconds=5, spread_limit_mult=1.5)
+                              peg_wait_seconds=5, spread_limit_mult=1.5, peg_topup_attempts=2)
     r = peg.PegRules.from_personal(p)
-    assert (r.tick_size_ticks, r.bid_fraction, r.max_attempts, r.wait_seconds, r.spread_limit_mult) == \
-        (1, 0.5, 3, 5.0, 1.5)
+    assert (r.tick_size_ticks, r.bid_fraction, r.max_attempts, r.wait_seconds, r.spread_limit_mult,
+            r.topup_attempts) == (1, 0.5, 3, 5.0, 1.5, 2)
 
 
 # ---- executor against a scripted broker -------------------------------------------------------
@@ -103,7 +103,8 @@ def rec(side="BUY", lots=0.04, ref=1.10010):
     return {"symbol": "EURUSD", "side": side, "lots": lots, "entry": ref, "sl": 1.0990, "tp": 0.0}
 
 
-RULES = peg.PegRules(tick_size_ticks=1, bid_fraction=0.5, max_attempts=3, wait_seconds=0, spread_limit_mult=1.5)
+RULES = peg.PegRules(tick_size_ticks=1, bid_fraction=0.5, max_attempts=3, wait_seconds=0, spread_limit_mult=1.5,
+                     topup_attempts=2)
 
 
 def run(ad, r=None, record=None, rules=RULES):
@@ -233,7 +234,7 @@ def test_build_bot_attaches_the_peg_executor_in_peg_mode_only():
     cfg = {"timeframe": "M5", "max_open": 1, "magic": 1, "deviation_points": 20, "strategies": [],
            "enabled": True}
     personal = types.SimpleNamespace(peg_tick_size_ticks=1, peg_bid_fraction=0.5, peg_max_attempts=3,
-                                     peg_wait_seconds=5, spread_limit_mult=1.5, portfolio_cap_pct=8.0,
+                                     peg_wait_seconds=5, spread_limit_mult=1.5, peg_topup_attempts=2, portfolio_cap_pct=8.0,
                                      target_rr=None, per_symbol_cap_pct=2.5, per_order_max_loss_pct=0.4,
                                      aggressive_share_pct=60.0, aggressive_share_min_pct=50.0,
                                      aggressive_share_max_pct=80.0, internal_buffer_pct=8.0,
@@ -249,3 +250,125 @@ def test_build_bot_attaches_the_peg_executor_in_peg_mode_only():
     with pytest.raises(ValueError):
         FR.build_bot(ad, {"dry_run": False}, [], 10000.0, cfg, "USD", {}, personal=personal,
                      entry_mode="limit")
+
+
+# ---- remainders and top-ups (plan 6.10) ---------------------------------------------------------
+from algolab.framework.bot import Bot  # noqa: E402
+
+
+def stored():
+    return peg.load_remainders()
+
+
+def test_an_unfilled_entry_is_kept_for_the_next_cycle_with_its_full_size():
+    ad = ScriptedAd([("pending", 0), ("pending", 0), ("pending", 0)])
+    run(ad)
+    [it] = stored()
+    assert it["lots"] == pytest.approx(0.04) and it["cycles_left"] == 2 and it["group_id"] is None
+
+
+def test_a_child_fill_leaves_the_rest_as_a_remainder():
+    ad = ScriptedAd([("filled", 0.02)])
+    run(ad)
+    [it] = stored()
+    assert it["lots"] == pytest.approx(0.02)
+
+
+def test_a_full_fill_leaves_nothing_to_send():
+    ad = ScriptedAd([("filled", 0.02)])
+    run(ad, record=rec(lots=0.02))
+    assert stored() == []
+
+
+class TopupBot:
+    """Stand-in for the Bot's remainder path: calls the peg executor directly, records what it was given."""
+
+    def __init__(self, ex, seen_cycles=None):
+        self.ex, self.calls = ex, []
+        self.seen_cycles = seen_cycles
+
+    async def place_remainder(self, rec):
+        self.calls.append(dict(rec))
+        if self.seen_cycles is not None:
+            self.seen_cycles.append([it["cycles_left"] for it in stored()])
+        out = await self.ex(rec)
+        return {**rec, "executed": bool(out.get("ok")), "why": out.get("why")}
+
+
+def test_a_top_up_sends_the_remainder_at_its_own_size_and_fills_it():
+    ad = ScriptedAd([("filled", 0.02), ("filled", 0.01)])
+    run(ad)                                              # parent: 0.02 filled, remainder 0.02 left
+    bot = TopupBot(peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
+    res = asyncio.run(peg.run_topups(bot))
+    assert len(bot.calls) == 1 and bot.calls[0]["lots"] == pytest.approx(0.02)
+    assert ad.placed[-1]["lots"] == pytest.approx(0.01)  # 50 % of the remainder, not re-sized
+    assert res[0]["executed"] is True and stored()[0]["lots"] == pytest.approx(0.01)
+
+
+def test_each_cycle_uses_one_attempt_and_the_attempt_is_written_before_sending():
+    ad = ScriptedAd([("pending", 0)] * 9)                # 3 placements per cycle, 3 cycles
+    run(ad)                                              # remainder with 2 attempts
+    seen = []
+    bot = TopupBot(peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)), seen_cycles=seen)
+    asyncio.run(peg.run_topups(bot))
+    assert seen == [[1]] and stored()[0]["cycles_left"] == 1
+    asyncio.run(peg.run_topups(bot))
+    assert seen[-1] == [0] and stored()[0]["cycles_left"] == 0
+
+
+def test_a_remainder_with_no_attempts_left_is_dropped_and_not_sent():
+    ad = ScriptedAd([("pending", 0)] * 6)
+    run(ad, rules=peg.PegRules(1, 0.5, 3, 0, 1.5, topup_attempts=1))
+    bot = TopupBot(peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
+    asyncio.run(peg.run_topups(bot))                     # uses the one attempt
+    asyncio.run(peg.run_topups(bot))                     # none left: dropped
+    assert len(bot.calls) == 1 and stored() == []
+
+
+def test_remainders_survive_a_restart():
+    ad = ScriptedAd([("filled", 0.02)])
+    run(ad)
+    assert peg.load_remainders() == stored() and stored()[0]["lots"] == pytest.approx(0.02)
+
+
+def test_a_top_up_is_refused_without_an_executor_and_in_dry_run():
+    class Ad(ScriptedAd):
+        async def open_positions(self):
+            return 0
+    ad = Ad([("filled", 0.02)])
+    bot = Bot(adapter=ad, dry_run=False, max_open=5, magic=1, deviation=20)
+    out = asyncio.run(bot.place_remainder(rec()))
+    assert out["executed"] is False and "no entry executor" in out["why"]
+    dry = Bot(adapter=ad, dry_run=True, max_open=5, magic=1, deviation=20)
+    assert asyncio.run(dry.place_remainder(rec()))["why"] == "dry run"
+
+
+def test_a_top_up_for_a_closed_or_missing_group_is_refused():
+    class Ad(ScriptedAd):
+        async def open_positions(self):
+            return 0
+    ad = Ad([("filled", 0.02)])
+    bot = Bot(adapter=ad, dry_run=False, max_open=5, magic=1, deviation=20,
+              entry_executor=peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1"}))
+    assert out["executed"] is False and "group G1 is not open" in out["why"] and ad.placed == []
+
+
+def test_a_top_up_joins_its_open_group():
+    class Grp:
+        def __init__(self):
+            self.group_id, self.closed, self.fills = "G1", False, []
+
+        def add_fill(self, ticket, lots, price):
+            self.fills.append((ticket, lots, price))
+
+    class Ad(ScriptedAd):
+        async def open_positions(self):
+            return 0
+    ad = Ad([("filled", 0.02)])
+    g = Grp()
+    bot = Bot(adapter=ad, dry_run=False, max_open=5, magic=1, deviation=20, groups={"G1": g},
+              entry_executor=peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
+    out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1"}))
+    assert out["executed"] is True and out["group_id"] == "G1"
+    assert g.fills == [(7001, pytest.approx(0.02), pytest.approx(1.10015))]

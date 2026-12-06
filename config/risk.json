@@ -15,6 +15,7 @@
   "peg_bid_fraction": 0.5,
   "peg_max_attempts": 3,
   "peg_wait_seconds": 5,
+  "peg_topup_attempts": 2,
   "target_rr": null,
   "max_open_lots_per_instrument": null
 }

@@ -520,7 +520,9 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     for ev in events:
         journal.record_close(ev)
     if allow_entries:
-        results = await bot.run_once()
+        # Remainders of earlier entries go first (plan 6.10). Nothing is sent when entries are blocked.
+        results = await peg.run_topups(bot) if bot.entry_executor is not None else []
+        results += await bot.run_once()
     else:
         # No new entries this cycle. Signals are not consumed, so nothing is marked as traded.
         results = []

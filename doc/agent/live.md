@@ -15,7 +15,8 @@ The only code path that can place broker orders. Everything here is gated by `DR
 - `manage()` handles each position on its own. One bad record must not stop the others.
 - Prop entry blocks and flatten decisions come from `framework/prop.py`.
 - Entries are bounded pegs (plan 6.10, `live/peg.py`): a LIMIT child at the best price on its side, one tick inside the spread, capped at reference ± spread limit, at most `peg_max_attempts` placements, cancel before reprice, stop at a partial fill. Exits stay MARKET. `run_framework(entry_mode=...)` defaults to `"peg"`; replay passes `"market"` because the simulated broker has no pending orders.
-- Peg interpretation, owner to confirm: one child per signal per cycle, sized planned × `peg_bid_fraction` (capped by best-level depth). The rest of the planned size is not placed, and an unfilled signal key is not retried.
+- Top-ups: anything of an entry not filled is kept in `state/peg_remainders.json` (survives a restart). Each cycle, before new signals, `peg.run_topups` uses one attempt per remainder (`peg_topup_attempts`, default 2, written before sending) and sends it through the Bot's gates and the peg (`Bot.place_remainder`, no re-sizing). A ladder remainder joins only its own open group; a closed or missing group refuses the top-up.
+- Peg child size, owner to confirm: remaining lots × `peg_bid_fraction`, capped by best-level depth. Missing depth keeps the fraction and logs `depth_missing`.
 - Peg is validated on the demo account only (`limit_order`, `cancel_order`, `order_fill` need a demo run).
 - `DRY_RUN=true` must mean no broker order for entries and exits.
 
