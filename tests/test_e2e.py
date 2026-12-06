@@ -9,7 +9,7 @@ import pytest
 from algolab.framework.e2e import run_e2e
 from algolab.framework.prop import PROP_STATE, load_prop_config
 from algolab.framework.replay import SimBroker, run_replay
-from algolab.framework.e2e import build_data, SPREADS
+from algolab.framework.e2e import build_data, cost_model
 from algolab.ops import alerts, state as ops_state
 
 
@@ -19,7 +19,7 @@ def test_injected_drawdown_fails_the_account_and_locks_out_new_orders(monkeypatc
     base = json.loads(Path("config/framework.json").read_text())
     cfg = {**base, "enabled": True, "strategies": [s for s in base["strategies"] if s["type"] == "ocl"]}
     per, idx, _ = build_data(["EURUSD", "USDJPY"], 3200, 7, None)
-    sim = SimBroker(per, idx, {s: SPREADS[s] for s in ("EURUSD", "USDJPY")}, 10000)
+    sim = SimBroker(per, idx, cost_model(["EURUSD", "USDJPY"])[0], 10000)
     # Explicit test rules: the real config has entries blocked until drawdown and instruments are set.
     pc = {**load_prop_config(), "enabled": True, "firm": "test-firm", "drawdown_type": "static",
           "max_drawdown_pct": 10.0, "drawdown_basis": "equity", "allowed_instruments": ["EURUSD", "USDJPY", "XAUUSD"]}

@@ -32,7 +32,13 @@ from algolab.ops import alerts, state as ops_state
 from algolab.profile import ROOT
 
 log = logging.getLogger("algolab.e2e")
-SPREADS = {"EURUSD": 0.00008, "GBPUSD": 0.00010, "USDJPY": 0.008, "EURJPY": 0.010}
+def cost_model(symbols: list[str]) -> tuple[dict[str, float], float]:
+    """Spreads (price units) and commission per lot from config/backtest.json, the same costs the legacy backtest
+    uses (audit M1). The configured spread is for 4-decimal pairs; JPY pairs are scaled by 100 (pip 0.01)."""
+    costs = json.loads((ROOT / "config" / "backtest.json").read_text())["costs"]
+    base = float(costs["spread"])
+    spreads = {s: base * 100 if s.endswith("JPY") else base for s in symbols}
+    return spreads, float(costs["commission_per_lot"])
 START = {"EURUSD": (1.10, 0.0004), "GBPUSD": (1.27, 0.0005), "USDJPY": (150.0, 0.06), "EURJPY": (165.0, 0.07)}
 KNOWN_REASONS = {"SL", "TRAIL", "TP", "DISASTER", "HTF", "PROP", "WEEKEND", "CLOSE", "EOD", "BROKER_CLOSE", "TIME"}
 PANDAS_RULE = {"M5": "5min", "M15": "15min", "M30": "30min", "H1": "1h", "H4": "4h", "D1": "1D"}
@@ -242,7 +248,8 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
     try:
         ops_state.STATE_DIR = tmp / "state"
         alerts.send = lambda text, *a, **k: recorded.append(text) or True
-        sim = SimBroker(per, index, {s: SPREADS.get(s, 0.0002) for s in symbols}, balance, ltf=tfs[0])
+        spreads, commission = cost_model(symbols)
+        sim = SimBroker(per, index, spreads, balance, ltf=tfs[0], commission_per_lot=commission)
         out = asyncio.run(run_replay(sim, symbols, cfg, pcfg, warmup))   # always explicit: never the real config/prop.json
         checks = check_invariants(sim, out["curve"], rules, cfg)
     finally:

@@ -46,6 +46,11 @@ def config_fingerprint() -> str:
         "validation": json.loads((ROOT / "config" / "validation.json").read_text()),
         "personal": json.loads((ROOT / "config" / "risk.json").read_text()),
         "prop": json.loads((ROOT / "config" / "prop.json").read_text()),
+        # Audit L7: these change what the live cycle sends, so they belong in the fingerprint.
+        "ops": json.loads((ROOT / "config" / "ops.json").read_text()),
+        "live": json.loads((ROOT / "config" / "live.json").read_text()),
+        "symbols": (json.loads((ROOT / "config" / "symbols.json").read_text())
+                    if (ROOT / "config" / "symbols.json").exists() else None),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -53,6 +58,7 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0) -> dict:
     """Replay the enabled framework strategies on real data. Returns passed=False with reasons when anything
     enabled cannot be tested, when data is missing, or when results miss the thresholds."""
     from algolab.framework.e2e import run_e2e
+    from algolab.framework.prop import load_prop_config
 
     fw = json.loads(FRAMEWORK_CONFIG.read_text())
     enabled = [e["type"] for e in fw["strategies"] if fw.get("enabled") and _enabled(e)]
@@ -81,7 +87,8 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0) -> dict:
     defaults = {**REPLAY_DEFAULTS, **{k: cfg[k] for k in REPLAY_DEFAULTS if k in cfg}}
     rep = run_e2e(symbols, bars=int(defaults["framework_replay_bars"]),
                   seed=int(defaults["framework_replay_seed"]), data_dir=data,
-                  prop_enabled=False, strategy_types=tuple(enabled), keep_fraction=keep_fraction)
+                  prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
+                  strategy_types=tuple(enabled), keep_fraction=keep_fraction)
     pnls = [float(t["pnl"]) for t in rep["trade_log"]]
     gains, losses = sum(x for x in pnls if x > 0), -sum(x for x in pnls if x <= 0)
     pf = round(gains / losses, 3) if losses > 0 else None

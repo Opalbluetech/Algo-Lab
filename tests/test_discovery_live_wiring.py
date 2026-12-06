@@ -86,7 +86,7 @@ def test_replay_runs_discovered_entry_with_invariants(d, tmp_path, monkeypatch):
     and keep every invariant. Synthetic data: this checks wiring, not performance. State goes to a
     temp folder, never the repo's state/ (the bot dedupes signals through it)."""
     import asyncio
-    from algolab.framework.e2e import SPREADS, build_data, check_invariants
+    from algolab.framework.e2e import build_data, check_invariants, cost_model
     from algolab.framework.replay import SimBroker, run_replay
     from algolab.ops import alerts, state as ops_state
     from algolab.profile import ROOT
@@ -99,7 +99,7 @@ def test_replay_runs_discovered_entry_with_invariants(d, tmp_path, monkeypatch):
         {"type": "discovered", "enabled": True,
          "params": {"timeframe": "M15", "count": 400, "only_symbol": "EURUSD", "genome": g}}]}
     per, index, _ = build_data(["EURUSD"], 2500, 7, None, 1.0)
-    sim = SimBroker(per, index, {"EURUSD": SPREADS.get("EURUSD", 0.0002)}, 10000.0)
+    sim = SimBroker(per, index, cost_model(["EURUSD"])[0], 10000.0)
     out = asyncio.run(run_replay(sim, ["EURUSD"], cfg, {"enabled": False}, 130))
     assert len(sim.trades) > 0
     assert all(c["ok"] for c in check_invariants(sim, out["curve"], None, cfg))
