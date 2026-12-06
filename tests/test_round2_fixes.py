@@ -467,7 +467,8 @@ def test_signal_key_is_persisted_before_the_order_is_sent():
               on_seen=lambda key: order_of_events.append("persist"))
     bot.add(TwoLots(ForexSymbol("EURUSD")))
     asyncio.run(bot.run_once())
-    assert order_of_events[:2] == ["persist", "order"]
+    # every key (strategy key and setup key) is persisted before the order; the order is last
+    assert order_of_events[-1] == "order" and set(order_of_events[:-1]) == {"persist"}
 
 
 def test_unpersistable_signal_is_not_traded():

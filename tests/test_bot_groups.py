@@ -123,4 +123,5 @@ def test_a_list_of_signals_from_one_bar_places_each_order_with_its_own_key():
     bot.add(Strat())
     results = asyncio.run(bot.run_once())
     assert [r["executed"] for r in results] == [True, True]
-    assert len(set(seen)) == 2 and all(k.endswith(("|a|1.1000", "|b|1.1000")) for k in seen)
+    strategy_keys = [k for k in seen if k.startswith("seq_ocl|")]     # setup keys are checked elsewhere
+    assert len(set(strategy_keys)) == 2 and all(k.endswith(("|a|1.1000", "|b|1.1000")) for k in strategy_keys)

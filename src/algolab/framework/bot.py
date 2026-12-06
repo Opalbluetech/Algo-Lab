@@ -196,15 +196,25 @@ class Bot:
                 key = f"{s.name}|{s.symbol.name}|{one['side']}|{bar}"
                 if one.get("order_key"):                # ladder orders: one key per order on the same bar
                     key += f"|{one['order_key']}"
+                # One setup, one order: two strategies on the same symbol, side and bar (and, for a ladder child,
+                # the same order_key) are the same trade. Found by the e2e replay: seq_ocl_sell_fail_top and
+                # _bottom both fired. Distinct ladder children of one strategy have distinct order_keys.
+                setup = f"setup|{s.symbol.name}|{one['side']}|{bar}" + (
+                    f"|{one['order_key']}" if one.get("order_key") else "")
                 if key in self.seen:
                     continue
-                self.seen.add(key)                      # marked before acting: no duplicate orders on retry
+                if setup and setup in self.seen:
+                    log.warning("signal %s skipped: the same setup was already acted on (%s)", key, setup)
+                    continue
+                keys = [key] + ([setup] if setup else [])
+                self.seen.update(keys)                  # marked before acting: no duplicate orders on retry
                 try:
                     if self.on_seen:
-                        await _maybe_await(self.on_seen(key))
+                        for k in keys:
+                            await _maybe_await(self.on_seen(k))
                 except Exception as e:
                     log.critical("signal %s not traded: could not persist its key (%s)", key, e)
-                    self.seen.discard(key)
+                    self.seen.difference_update(keys)
                     results.append({"strategy": s.name, "symbol": s.symbol.name, "executed": False,
                                     "error": f"key not persisted: {type(e).__name__}: {e}"})
                     continue
