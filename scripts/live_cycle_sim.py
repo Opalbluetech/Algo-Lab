@@ -134,6 +134,38 @@ async def loop(sim: PegSim, symbols, cfg, pcfg, warmup: int) -> dict:
     return {"curve": curve, "events": events, "results": results}
 
 
+FRAMEWORK_CLOSE = {"SL", "TRAIL", "TP", "HTF", "TIME", "WEEKEND", "PROP", "EOD", "CLOSE"}
+
+
+def exit_checks(sim: PegSim, events: list[dict]) -> list[dict]:
+    """The broker's trade log cannot say why a close happened: close_position always records CLOSE. So the
+    framework's exit reason is checked against the ticket instead:
+      - every framework exit closes a ticket that the broker closed, exactly once;
+      - a close the broker made itself (BROKER_CLOSE) is a broker stop or target;
+      - every peg-filled ticket is closed exactly once, by the framework or the broker."""
+    closes: dict[int, list[str]] = {}
+    for t in sim.trades:
+        closes.setdefault(int(t["ticket"]), []).append(t["reason"])
+    fw = [e for e in events if e.get("ticket") is not None]
+    bad = []
+    for e in fw:
+        got = closes.get(int(e["ticket"]), [])
+        if len(got) != 1:
+            bad.append(f"ticket {e['ticket']} {e['reason']}: broker closed it {len(got)} times")
+            continue
+        if e["reason"] in FRAMEWORK_CLOSE and got[0] != "CLOSE":
+            bad.append(f"ticket {e['ticket']} framework {e['reason']} but broker recorded {got[0]}")
+        if e["reason"] == "BROKER_CLOSE" and got[0] not in ("DISASTER", "TP", "CLOSE"):
+            bad.append(f"ticket {e['ticket']} BROKER_CLOSE but broker recorded {got[0]}")
+    filled = [int(o["ticket"]) for o in sim.orders]
+    for tk in filled:
+        if len(closes.get(tk, [])) != 1:
+            bad.append(f"peg fill ticket {tk} closed {len(closes.get(tk, []))} times")
+    n_group = sum(1 for e in fw if e["reason"] in ("SL", "TRAIL", "TP"))
+    return [{"name": "framework exits match the broker's close, once per ticket", "ok": not bad,
+             "detail": "; ".join(bad[:3]) or f"{len(fw)} framework exits ({n_group} SL/TRAIL/TP) checked"}]
+
+
 class _Collect(logging.Handler):
     def __init__(self):
         super().__init__(logging.INFO)
@@ -152,6 +184,8 @@ SCENARIOS = {
     "no_depth": {"depth": None},                       # depth unknown: child = whole remainder, logged
     "retry_ladder": {"fail_first": 3},                 # first entry never fills in its cycle, top-up fills
     "partial_big": {"partial_frac": 0.5, "balance": 100000.0},   # larger lots so a half fill is a real split
+    "trail_seed4": {"seed": 4},                        # peg fills then a TRAIL group exit (found by seed scan)
+    "broker_stop_seed3": {"seed": 3},                  # peg fills then broker stops (BROKER_CLOSE)
 }
 
 
@@ -161,7 +195,9 @@ def main():
     opts = dict(SCENARIOS[name])
     balance = opts.pop("balance", 10000.0)
     symbols = ["EURUSD", "GBPUSD"]
-    seed = 7
+    seed = opts.pop("seed", 7)                              # synthetic data seed (scenario or argv[3])
+    if len(sys.argv) > 3:
+        seed = int(sys.argv[3])
 
     base = json.loads((ROOT / "config" / "framework.json").read_text())
     entries = []
@@ -194,12 +230,19 @@ def main():
         ops_state.STATE_DIR, alerts.send = old_state, old_send
         logging.getLogger().removeHandler(collect)
 
+    checks = checks + exit_checks(sim, out["events"])
     why = {}
     for r in out["results"]:
         if not r.get("executed", True):
             key = str(r.get("why", "?"))[:90]
             why[key] = why.get(key, 0) + 1
     pnl = [t["pnl"] for t in sim.trades]
+    fw_reasons: dict[str, int] = {}
+    for e in out["events"]:
+        fw_reasons[e["reason"]] = fw_reasons.get(e["reason"], 0) + 1
+    closed_by = {}
+    for t in sim.trades:
+        closed_by[t["reason"]] = closed_by.get(t["reason"], 0) + 1
     print(f"scenario={name} source={source} bars={len(index)} opts={opts}")
     print(f"placements={len(sim.placements)} cancels={sim.cancels} fills={len(sim.orders)} trades={len(sim.trades)}"
           f" net={round(sum(pnl), 2) if pnl else 0}")
@@ -209,6 +252,8 @@ def main():
         print(f"  {v:4d}  {k}")
     print("remainders left:", remainders)
     print("checks:", [(c["name"], c["ok"]) for c in checks] if checks and "name" in checks[0] else checks)
+    print("framework events:", fw_reasons)
+    print("trade close reasons:", closed_by)
     print("alerts:", len(sent))
     log_counts: dict[str, int] = {}
     for line in collect.lines:
