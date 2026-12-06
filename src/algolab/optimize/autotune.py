@@ -304,23 +304,29 @@ def commit_candidate(strategy_type: str, params: dict, ml_threshold: float, mode
     the model file when the ML filter is off), then run the formal validation. If validation fails, the
     previous framework file and model are put back."""
     model_file = M.MODEL_FILE
+    sums_file = M.checksum_file()
     old_model = model_file.read_bytes() if model_file.exists() else None
+    old_sums = sums_file.read_bytes() if sums_file.exists() else None
     old_fw = FW_CONFIG.read_bytes()
 
     def restore() -> None:
         FW_CONFIG.write_bytes(old_fw)
         if old_model is not None:
             model_file.write_bytes(old_model)
-        elif model_file.exists():
-            model_file.unlink()
+            if old_sums is not None:
+                sums_file.write_bytes(old_sums)
+            else:
+                sums_file.unlink(missing_ok=True)
+        else:
+            M.remove()
 
     try:
         backup = write_strategy(strategy_type, params, ml_threshold,
                                 reason=f"autotune {now_utc().date().isoformat()}")
         if model is not None:
             M.save(model)
-        elif model_file.exists():
-            model_file.unlink()
+        else:
+            M.remove()
         formal = run_validation()
     except Exception as e:
         # Any failure after the first write puts the old framework file and model back (audit M5).
