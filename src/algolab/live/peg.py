@@ -8,8 +8,9 @@ REMAINDER in state/peg_remainders.json. Each later cycle, run_topups() sends the
 and peg as a new entry, until it fills, or its attempts run out (peg_topup_attempts). Remainders survive a restart.
 
 Interpretation (plan 6.10, owner to confirm):
-- child size = remaining lots x peg_bid_fraction, capped by the volume at the best level when depth is known.
-  Missing depth keeps the child at the fraction and logs depth_missing (it does not become zero or a refusal).
+- child size = the remaining lots, capped at peg_bid_fraction (50 %) of the volume at the best level on the
+  side we trade. Missing depth gives a child of the remaining lots and logs depth_missing (it does not become
+  zero or a refusal).
 - the attempts count cycles, not placements: each cycle sends one child (at most peg_max_attempts LIMIT
   placements inside it).
 """
@@ -65,11 +66,10 @@ def peg_price(side: str, bid: float, ask: float, reference: float, spread_limit:
 
 
 def child_lots(remaining: float, fraction: float, step: float, vmin: float, best_depth: float | None) -> float | None:
-    """The child: remaining x fraction, capped by the best level's volume when depth is known, rounded down to the
-    volume step. None when that is below the broker minimum (refuse)."""
-    target = remaining * fraction
-    if best_depth is not None:
-        target = min(target, best_depth)
+    """The child: the remaining lots, capped at fraction x the best level's volume when depth is known (plan 6.10:
+    "at most 50 % of volume at the best price"). Rounded down to the volume step. None when that is below the
+    broker minimum (refuse)."""
+    target = remaining if best_depth is None else min(remaining, fraction * best_depth)
     lots = round(math.floor(target / step + EPS) * step, 8)
     return lots if lots >= vmin - EPS else None
 
@@ -122,7 +122,7 @@ def make_executor(ad, rules: PegRules | None, magic: int, deviation: int,
         except AdapterError as e:
             return _refuse(f"peg: broker data unavailable ({e})"), 0.0
         if depth is None:
-            log.warning("peg %s %s: depth_missing, child at the planned fraction", sym, side)
+            log.warning("peg %s %s: depth_missing, child at the remaining size", sym, side)
         digits = int(spec["digits"])
         tick = rules.tick_size_ticks * 10 ** (-digits)
         lots = child_lots(remaining, rules.bid_fraction, float(spec["volume_step"]), float(spec["volume_min"]),

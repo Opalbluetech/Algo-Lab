@@ -36,16 +36,21 @@ def test_sell_below_reference_minus_spread_limit_is_refused():
     assert peg.peg_price("SELL", 1.09600, 1.09620, 1.10000, 0.0010, 0.00001, 5) is None
 
 
-def test_child_is_the_planned_fraction_rounded_down_to_the_step():
-    assert peg.child_lots(0.07, 0.5, 0.01, 0.01, None) == pytest.approx(0.03)
+def test_without_depth_the_child_is_the_whole_remainder():
+    assert peg.child_lots(0.07, 0.5, 0.01, 0.01, None) == pytest.approx(0.07)
 
 
-def test_child_is_capped_by_the_best_level_volume():
-    assert peg.child_lots(1.0, 0.5, 0.01, 0.01, 0.12) == pytest.approx(0.12)
+def test_with_depth_the_child_is_capped_at_half_the_best_level_volume():
+    assert peg.child_lots(1.0, 0.5, 0.01, 0.01, 0.12) == pytest.approx(0.06)
+    assert peg.child_lots(0.04, 0.5, 0.01, 0.01, 0.50) == pytest.approx(0.04)   # remainder is the smaller
+
+
+def test_child_is_rounded_down_to_the_step():
+    assert peg.child_lots(0.07, 0.5, 0.01, 0.01, 0.075) == pytest.approx(0.03)
 
 
 def test_child_below_the_broker_minimum_is_refused():
-    assert peg.child_lots(0.01, 0.5, 0.01, 0.01, None) is None   # 0.005 rounds to 0.00
+    assert peg.child_lots(0.005, 0.5, 0.01, 0.01, None) is None   # rounds to 0.00
 
 
 def test_rules_come_from_the_personal_settings():
@@ -113,11 +118,11 @@ def run(ad, r=None, record=None, rules=RULES):
 
 
 def test_a_child_fills_at_the_pegged_price_and_the_position_is_the_ticket():
-    ad = ScriptedAd([("filled", 0.02)])
+    ad = ScriptedAd([("filled", 0.04)])
     out = run(ad)
-    assert out["ok"] and out["ticket"] == 7001 and out["volume"] == pytest.approx(0.02)
+    assert out["ok"] and out["ticket"] == 7001 and out["volume"] == pytest.approx(0.04)
     assert out["partial"] is False
-    assert ad.placed == [{"side": "BUY", "lots": pytest.approx(0.02), "price": pytest.approx(1.10001)}]
+    assert ad.placed == [{"side": "BUY", "lots": pytest.approx(0.04), "price": pytest.approx(1.10001)}]
     assert ad.cancelled == []
 
 
@@ -151,10 +156,10 @@ def test_a_failed_cancel_raises_and_places_nothing_else():
     assert len(ad.placed) == 1
 
 
-def test_missing_depth_keeps_the_planned_child_size():
-    ad = ScriptedAd([("filled", 0.02)], depth=None)
+def test_missing_depth_gives_a_child_of_the_remaining_size():
+    ad = ScriptedAd([("filled", 0.04)], depth=None)
     out = run(ad)
-    assert out["ok"] and ad.placed[0]["lots"] == pytest.approx(0.02)
+    assert out["ok"] and ad.placed[0]["lots"] == pytest.approx(0.04) and out["partial"] is False
 
 
 def test_sell_is_the_mirror_and_pegs_below_the_ask():
@@ -295,14 +300,14 @@ class TopupBot:
         return {**rec, "executed": bool(out.get("ok")), "why": out.get("why")}
 
 
-def test_a_top_up_sends_the_remainder_at_its_own_size_and_fills_it():
-    ad = ScriptedAd([("filled", 0.02), ("filled", 0.01)])
+def test_a_top_up_sends_the_whole_remainder_at_its_own_size_and_clears_it():
+    ad = ScriptedAd([("filled", 0.02), ("filled", 0.02)])
     run(ad)                                              # parent: 0.02 filled, remainder 0.02 left
     bot = TopupBot(peg.make_executor(ad, RULES, 1, 20, wait=lambda s: asyncio.sleep(0)))
     res = asyncio.run(peg.run_topups(bot))
     assert len(bot.calls) == 1 and bot.calls[0]["lots"] == pytest.approx(0.02)
-    assert ad.placed[-1]["lots"] == pytest.approx(0.01)  # 50 % of the remainder, not re-sized
-    assert res[0]["executed"] is True and stored()[0]["lots"] == pytest.approx(0.01)
+    assert ad.placed[-1]["lots"] == pytest.approx(0.02)  # the whole remainder, not re-sized
+    assert res[0]["executed"] is True and stored() == []
 
 
 def test_each_cycle_uses_one_attempt_and_the_attempt_is_written_before_sending():
