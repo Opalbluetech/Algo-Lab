@@ -1,5 +1,6 @@
 """Atomic state files, kill switch, cycle lock and ops config. Everything the unattended loop remembers lives in state/."""
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -95,26 +96,66 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _proc_start(pid: int) -> str | None:
+    """A token that is unique to one process run: the OS start time. None when it cannot be read.
+    A PID can be reused after a crash; the start time tells the old owner from a new process."""
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            created, ex, kern, user = (ctypes.c_ulonglong() for _ in range(4))
+            if not k32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(ex),
+                                       ctypes.byref(kern), ctypes.byref(user)):
+                return None
+            return str(created.value)
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        stat = Path(f"/proc/{int(pid)}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[19]                  # field 22: starttime, in clock ticks
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _read_lock(path: Path) -> tuple[int, str | None]:
+    """(pid, start token) from a lock file. The token is None for a lock written before the token existed."""
+    parts = path.read_text().split()
+    if not parts:
+        raise ValueError("empty lock")
+    return int(parts[0]), (parts[1] if len(parts) > 1 else None)
+
+
 @contextmanager
 def cycle_lock(name: str):
-    """Exclusive lock for one trading cycle (audit C2). The lock holds the owner's PID. It is taken over only
-    when that process is gone. Age is never a reason: a slow but live cycle keeps its lock. An unreadable
-    lock fails closed and must be removed by hand after checking that no cycle runs."""
+    """Exclusive lock for one trading cycle (audit C2). The lock holds the owner's PID and start time. It is
+    taken over only when that process is gone, or when its PID now belongs to a different process (the start
+    time differs). Age is never a reason: a slow but live cycle keeps its lock. An unreadable lock fails closed
+    and must be removed by hand after checking that no cycle runs. When a start time cannot be read on either
+    side, the lock counts as held."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path = STATE_DIR / f"{name}.lock"
     if path.exists():
         try:
-            pid = int(path.read_text().strip())
+            pid, start = _read_lock(path)
         except (OSError, ValueError) as e:
             raise LockBusy(f"{name} lock file is unreadable ({path}); check that no cycle runs, then remove it") from e
         if _pid_alive(pid):
-            raise LockBusy(f"{name} cycle already running (pid {pid})")
+            now = _proc_start(pid) if start is not None else None
+            if start is None or now is None or now == start:
+                raise LockBusy(f"{name} cycle already running (pid {pid})")
+            logging.getLogger("algolab.state").warning(
+                "%s lock pid %s now belongs to another process (start time differs); taking over", name, pid)
         path.unlink(missing_ok=True)                               # the owner is gone: left behind by a crash
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError as e:
         raise LockBusy(f"{name} cycle already running") from e
-    os.write(fd, str(os.getpid()).encode())
+    me = os.getpid()
+    start = _proc_start(me)
+    os.write(fd, (f"{me} {start}" if start else str(me)).encode())
     os.close(fd)
     try:
         yield
