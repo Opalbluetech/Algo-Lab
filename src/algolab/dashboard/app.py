@@ -276,7 +276,10 @@ def require_login():
     """Every request, including the Dash callbacks, needs the dashboard password."""
     if not security.configured_password():
         return Response("dashboard locked: set DASH_PASSWORD", 503)
-    if not security.is_authorized(request.headers.get("Authorization")):
+    ok, wait = security.authenticate(request.headers.get("Authorization"))
+    if wait > 0:
+        return Response("too many failed logins: try again later", 429, {"Retry-After": str(int(wait) + 1)})
+    if not ok:
         return Response("login required", 401, {"WWW-Authenticate": security.REALM})
     return None
 

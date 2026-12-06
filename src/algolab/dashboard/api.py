@@ -33,7 +33,11 @@ async def require_login(request: Request, call_next):
     """Every route, including the pages, needs the dashboard password. Refuses everything when none is set."""
     if not security.configured_password():
         return JSONResponse({"detail": "dashboard locked: set DASH_PASSWORD"}, status_code=503)
-    if not security.is_authorized(request.headers.get("authorization")):
+    ok, wait = security.authenticate(request.headers.get("authorization"))
+    if wait > 0:
+        return JSONResponse({"detail": "too many failed logins: try again later"}, status_code=429,
+                            headers={"Retry-After": str(int(wait) + 1)})
+    if not ok:
         return JSONResponse({"detail": "login required"}, status_code=401,
                             headers={"WWW-Authenticate": security.REALM})
     return await call_next(request)

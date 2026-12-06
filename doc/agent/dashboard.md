@@ -28,3 +28,9 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - Every save appends an audit row to `state/settings_changes.jsonl` (masked for secrets). Trade-setup saves append to `state/setup_changes.jsonl`.
 - Writes need `DASH_ALLOW_WRITES=true` (403 otherwise). Routes: `GET /api/settings`, `PUT /api/settings/secret`, `PUT /api/settings/forex-factory`.
 - Session window (`session_window_ist` in `config/prop.json`, IST, both times empty = no window) and peg top-up count (`peg_topup_attempts` in `config/risk.json`) are on the same tab. Routes: `PUT /api/settings/session-window`, `PUT /api/settings/peg-topup`. Each save is validated by the same checks the live cycle uses and is audited.
+
+## Login protection
+- Wrong passwords are counted only when the request carries credentials. A request with none gets the 401 challenge and is not counted.
+- After `max_failed_logins` wrong passwords within `failure_window_seconds`, every login gets 429 with `Retry-After` for `lockout_seconds`. Limits are in `config/dashboard.json`. The lockout is global, not per client, because a reverse proxy makes every request come from one address. It also locks out the owner; a restart clears it.
+- Basic auth sends the password with every request. Run the dashboard behind TLS (the reverse proxy), never over plain HTTP.
+- Tests: `tests/test_dashboard_login_limit.py`.
