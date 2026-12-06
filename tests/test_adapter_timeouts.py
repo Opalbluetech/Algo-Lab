@@ -31,3 +31,25 @@ def test_a_hung_call_does_not_block_later_calls(ad):
     with pytest.raises(A.AdapterError):
         ad._sync(hung)
     assert ad._sync(lambda: "next") == "next"
+
+
+def test_net_deposits_fetches_only_recent_history_after_the_first_call(tmp_path, monkeypatch):
+    """Audit L4: later calls ask the broker from one day before the last call, and keep the totals per ticket."""
+    from types import SimpleNamespace
+
+    from algolab.ops import state as ops_state
+    monkeypatch.setattr(ops_state, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(A, "_limits", lambda: {"mt5_call_timeout_s": 5, "max_tick_age_s": 5,
+                                               "max_server_offset_h": 14})
+    calls = []
+    batches = [[SimpleNamespace(ticket=1, type=2, profit=500.0)],
+               [SimpleNamespace(ticket=1, type=2, profit=500.0), SimpleNamespace(ticket=2, type=2, profit=-100.0)]]
+
+    def history(start, end):
+        calls.append(start)
+        return batches[len(calls) - 1]
+    ad = A.Mt5Adapter()
+    ad.mt5 = SimpleNamespace(history_deals_get=history)
+    assert ad.net_deposits() == pytest.approx(500.0)
+    assert ad.net_deposits() == pytest.approx(400.0)          # ticket 1 counted once
+    assert calls[0] == 0 and calls[1] > 0                     # the second call asked only for recent history

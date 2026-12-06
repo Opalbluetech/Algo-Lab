@@ -29,6 +29,7 @@ from types import ModuleType
 
 import pandas as pd
 
+from algolab.ops.state import read_json, write_json
 from algolab.profile import ROOT
 
 # Functions the project calls on the MetaTrader5 module.
@@ -50,6 +51,7 @@ SYMBOL_FILLING_IOC = 2
 FILLED_RETCODES_NAME = ("TRADE_RETCODE_DONE", "TRADE_RETCODE_DONE_PARTIAL")
 # Deal entry values for closing deals (MT5 DEAL_ENTRY_OUT, DEAL_ENTRY_INOUT).
 CLOSING_ENTRIES = (1, 2, 3)
+DEPOSITS_STATE = "net_deposits.json"
 DEAL_TYPE_BALANCE = 2     # deposits, withdrawals and credits: not trading results
 
 
@@ -291,13 +293,22 @@ class Mt5Adapter:
 
     def net_deposits(self) -> float:
         """Deposits minus withdrawals, from the broker's balance deals. Used so the kill switch measures
-        trading results, not money moved in or out of the account."""
+        trading results, not money moved in or out of the account.
+
+        Balance deals are kept per ticket in state/net_deposits.json. Each call fetches only deals from one day
+        before the last call (to catch late postings), not the whole account history (audit L4)."""
         now = int(datetime.now(timezone.utc).timestamp())
-        deals = self._sync(self.mt5.history_deals_get, 0, now + 86400)
+        cache = read_json(DEPOSITS_STATE, None, strict=True) or {}
+        known = {str(k): float(v) for k, v in (cache.get("deals") or {}).items()}
+        since = max(int(cache.get("through", 0)) - 86400, 0)
+        deals = self._sync(self.mt5.history_deals_get, since, now + 86400)
         if deals is None:
             raise self._err("history_deals_get")
-        return float(sum(float(getattr(d, "profit", 0.0)) for d in deals
-                         if int(getattr(d, "type", -1)) == DEAL_TYPE_BALANCE))
+        for d in deals:
+            if int(getattr(d, "type", -1)) == DEAL_TYPE_BALANCE:
+                known[str(getattr(d, "ticket"))] = float(getattr(d, "profit", 0.0))
+        write_json(DEPOSITS_STATE, {"through": now, "deals": known})
+        return float(sum(known.values()))
 
     def realized_pnl(self, ticket: int) -> float | None:
         """Realised profit of a closed position from the broker's deal history (profit + commission +

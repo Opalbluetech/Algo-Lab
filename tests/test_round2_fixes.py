@@ -343,9 +343,11 @@ def test_partial_close_reports_the_volume_still_open():
     assert e.value.remaining == pytest.approx(0.3)
 
 
-def test_net_deposits_are_balance_deals_only():
-    deals = [SimpleNamespace(type=2, profit=1000.0), SimpleNamespace(type=2, profit=-200.0),
-             SimpleNamespace(type=0, profit=50.0)]
+def test_net_deposits_are_balance_deals_only(tmp_path, monkeypatch):
+    from algolab.ops import state as ops_state
+    monkeypatch.setattr(ops_state, "STATE_DIR", tmp_path)
+    deals = [SimpleNamespace(ticket=1, type=2, profit=1000.0), SimpleNamespace(ticket=2, type=2, profit=-200.0),
+             SimpleNamespace(ticket=3, type=0, profit=50.0)]
     ad = A.Mt5Adapter()
     ad.mt5 = fake_mt5(history_deals_get=lambda *a, **k: deals)
     assert ad.net_deposits() == pytest.approx(800.0)
