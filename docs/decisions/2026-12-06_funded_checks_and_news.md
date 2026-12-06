@@ -27,3 +27,16 @@ Date: 2026-12-06
 - The scraper's HTML parser matches class names and is UNVERIFIED against the live page. Check it once before enabling. Confirm the site's terms allow automated reading and stored credentials are acceptable. The scraper is off by default.
 - The FundingPips config blocks entries until `drawdown_type`, `drawdown_basis` and `allowed_instruments` are set.
 - Replay and e2e tests use explicit prop settings, never the real file.
+
+## Later the same day
+- Funded config: static total drawdown 8 % (`max_drawdown_pct`), `drawdown_basis` equity, and an instrument list of the eight most-traded pairs (EURUSD, USDJPY, GBPUSD, AUDUSD, USDCAD, USDCHF, NZDUSD, EURJPY) plus XAUUSD. The pairs come from published turnover rankings, not from the terminal: confirm the broker's symbol names.
+- Audit M4: entry checks run in order; a prop pass never skips the others.
+- Audit H5: malformed LLM verdicts are skipped and never cached.
+- Audit H4: autotune windows are calendar dates (`window_dates`). Real history refuses to run until the owner pins them.
+- Audit C2: every synchronous MT5 call has a timeout (`mt5_call_timeout_s`). A timed-out order is reported as unknown state.
+
+## Still open
+- Scraper parser: not checked against the live markup (the calendar URL is not reachable from this environment). Send one calendar row's HTML to check it.
+- Plan 6.9 demo run, min-equity table (needs exported history), and broker symbol names: need the terminal.
+- Windows PID check for the cycle lock: needs a VPS run.
+- Owner to decide: `window_dates`, the drawdown interpretations listed above.
