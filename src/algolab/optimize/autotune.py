@@ -306,23 +306,33 @@ def commit_candidate(strategy_type: str, params: dict, ml_threshold: float, mode
     model_file = M.MODEL_FILE
     old_model = model_file.read_bytes() if model_file.exists() else None
     old_fw = FW_CONFIG.read_bytes()
-    backup = write_strategy(strategy_type, params, ml_threshold,
-                            reason=f"autotune {now_utc().date().isoformat()}")
-    if model is not None:
-        M.save(model)
-    elif model_file.exists():
-        model_file.unlink()
 
-    formal = run_validation()
+    def restore() -> None:
+        FW_CONFIG.write_bytes(old_fw)
+        if old_model is not None:
+            model_file.write_bytes(old_model)
+        elif model_file.exists():
+            model_file.unlink()
+
+    try:
+        backup = write_strategy(strategy_type, params, ml_threshold,
+                                reason=f"autotune {now_utc().date().isoformat()}")
+        if model is not None:
+            M.save(model)
+        elif model_file.exists():
+            model_file.unlink()
+        formal = run_validation()
+    except Exception as e:
+        # Any failure after the first write puts the old framework file and model back (audit M5).
+        restore()
+        return {"applied": False, "rolled_back": True, "backup": None,
+                "reasons": [f"apply failed ({type(e).__name__}); previous settings restored"]}
+
     if formal["passed"]:
         return {"applied": True, "rolled_back": False, "backup": str(backup),
                 "reasons": ["candidate applied; formal validation passed"]}
 
-    FW_CONFIG.write_bytes(old_fw)
-    if old_model is not None:
-        model_file.write_bytes(old_model)
-    elif model_file.exists():
-        model_file.unlink()
+    restore()
     return {"applied": False, "rolled_back": True, "backup": str(backup),
             "reasons": ["formal validation failed after update: " + "; ".join(formal["reasons"])]}
 

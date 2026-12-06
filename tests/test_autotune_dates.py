@@ -41,3 +41,22 @@ def test_real_history_without_pinned_dates_is_refused():
     AT._check_pinned({"allow_synthetic": False, "window_dates": {"search_end": "2025-06-30",
                                                                  "holdout_end": "2025-09-30"}})
     AT._check_pinned({"allow_synthetic": True})            # test data may use fractions
+
+
+def test_a_failed_apply_restores_the_framework_file_and_the_model(tmp_path, monkeypatch):
+    """Audit M5: an exception after the first write puts the old framework file and model back."""
+    fw = tmp_path / "framework.json"
+    fw.write_text('{"strategies": []}')
+    model = tmp_path / "model.pkl"
+    model.write_bytes(b"old-model")
+    monkeypatch.setattr(AT, "FW_CONFIG", fw)
+    monkeypatch.setattr(AT.M, "MODEL_FILE", model)
+    monkeypatch.setattr(AT, "write_strategy", lambda *a, **k: (fw.write_text('{"changed": true}') or tmp_path / "b"))
+
+    def boom(_model):
+        raise OSError("disk full")
+    monkeypatch.setattr(AT.M, "save", boom)
+    res = AT.commit_candidate("test_every", {"every": 9}, 0.0, object())
+    assert res["applied"] is False and res["rolled_back"] is True
+    assert "OSError" in res["reasons"][0]
+    assert fw.read_text() == '{"strategies": []}' and model.read_bytes() == b"old-model"
