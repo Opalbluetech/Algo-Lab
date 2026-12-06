@@ -27,6 +27,7 @@
   "max_lots_total": null,
   "max_positions": null,
   "weekend_close_utc": "20:00",
+  "session_window_ist": null,
   "buffer_of_daily_room_pct": 8.0,
   "per_order_max_pct": 0.4,
   "news": {

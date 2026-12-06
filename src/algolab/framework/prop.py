@@ -39,7 +39,7 @@ IST_OFFSET = timedelta(hours=5, minutes=30)           # India has no DST: a fixe
 REQUIRED = ("firm", "phase", "account_size_usd", "max_daily_loss_pct", "daily_reset_ist", "profit_target_pct",
             "min_trading_days", "consistency_limit_pct", "weekend_hold_allowed", "automation_allowed", "news")
 OPTIONAL = ("drawdown_type", "max_drawdown_pct", "drawdown_basis", "allowed_instruments", "max_lots_total",
-            "max_positions")
+            "max_positions", "session_window_ist")
 # Keys the plan states only in prose (8 % buffer, 0.4 % per order, Friday cut-off). Kept in the file, not in code.
 ADDED = ("weekend_close_utc", "buffer_of_daily_room_pct", "per_order_max_pct")
 NEWS_REQUIRED = ("scraper_enabled", "fetch_time_ist", "stale_after_hours", "request_gap_seconds")
@@ -82,6 +82,16 @@ def _hhmm(value: Any, name: str) -> tuple[int, int]:
         raise PropError(f"{name} must be HH:MM, got {value!r}")
     h, m = value.split(":")
     return int(h), int(m)
+
+
+def _window(raw: Any) -> tuple | None:
+    """session_window_ist: null (no window) or {"start": "HH:MM", "end": "HH:MM"} in IST. A start after the end
+    means the window runs past midnight."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"start", "end"}:
+        raise PropError("session_window_ist must be null or {\"start\": \"HH:MM\", \"end\": \"HH:MM\"}")
+    return (str(raw["start"]), str(raw["end"]))
 
 
 def _ist_to_utc(hhmm: str) -> timedelta:
@@ -162,6 +172,7 @@ class PropRules:
     weekend_close_utc: str = "20:00"
     buffer_of_daily_room_pct: float = 8.0
     per_order_max_pct: float = 0.4
+    session_window_ist: tuple | None = None     # (start, end) "HH:MM" IST: no new entries outside it
 
     def __post_init__(self) -> None:
         if self.phase not in ("funded", "challenge"):
@@ -180,6 +191,10 @@ class PropRules:
             raise PropError("per_order_max_pct must be in (0, 5]")
         _hhmm(self.daily_reset_ist, "daily_reset_ist")
         _hhmm(self.weekend_close_utc, "weekend_close_utc")
+        if self.session_window_ist is not None:
+            start, end = self.session_window_ist
+            if _hhmm(start, "session_window_ist.start") == _hhmm(end, "session_window_ist.end"):
+                raise PropError("session_window_ist start and end must differ")
         if self.drawdown_type not in (None, "static", "trailing"):
             raise PropError("drawdown_type accepts only 'static' or 'trailing' (null blocks, fail closed)")
         if self.drawdown_type is not None and (self.max_drawdown_pct is None or not 0 < self.max_drawdown_pct < 100):
@@ -205,8 +220,10 @@ class PropRules:
         missing = missing_fields(d)
         if missing:
             raise PropError(f"prop_incomplete: missing or null {missing}")
-        kw = {k: d[k] for k in TOP_LEVEL if k in d and k not in ("enabled", "news", "allowed_instruments")}
+        kw = {k: d[k] for k in TOP_LEVEL
+              if k in d and k not in ("enabled", "news", "allowed_instruments", "session_window_ist")}
         kw.update(news=NewsRules.from_dict(d["news"]),
+                  session_window_ist=_window(d.get("session_window_ist")),
                   allowed_instruments=tuple(d["allowed_instruments"]) if d.get("allowed_instruments") is not None
                   else None)
         if kw.get("max_positions") is not None:
@@ -348,6 +365,19 @@ class PropGuard:
         t = utc_naive(ts)
         return t.weekday() >= 5 or (t.weekday() == 4 and t - t.normalize() >= self.r.weekend_cut_utc)
 
+    def in_session_window(self, ts) -> bool:
+        """Plan 6.7 rule 4, owner window: True when no window is set, or ts (UTC) falls inside it in IST."""
+        if self.r is None or self.r.session_window_ist is None:
+            return True
+        sh, sm = _hhmm(self.r.session_window_ist[0], "session_window_ist.start")
+        eh, em = _hhmm(self.r.session_window_ist[1], "session_window_ist.end")
+        start, end = timedelta(hours=sh, minutes=sm), timedelta(hours=eh, minutes=em)
+        ist = utc_naive(ts) + IST_OFFSET
+        now = ist - ist.normalize()                       # time since IST midnight
+        if start < end:
+            return start <= now < end
+        return now >= start or now < end                  # the window runs past midnight
+
     def must_flatten(self, ts) -> str | None:
         """Why every open position must close now, or None. Exits keep running on an incomplete config."""
         if self.s.status == FAILED:
@@ -375,6 +405,9 @@ class PropGuard:
                 return False, f"prop: {symbol} is not in allowed_instruments"
         if self.weekend_blocked(ts):                                                 # rule 4
             return False, "prop: no new entries in the weekend window"
+        if not self.in_session_window(ts):                                           # rule 4, owner window
+            return False, (f"prop: outside the session window "
+                           f"{self.r.session_window_ist[0]}-{self.r.session_window_ist[1]} IST")
         daily, total = self.room(equity)
         if daily <= 0:                                                               # rule 5
             return False, "prop: daily loss room is used up"
