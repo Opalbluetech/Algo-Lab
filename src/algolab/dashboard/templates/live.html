@@ -303,6 +303,16 @@ setInterval(step,700);step();draw();
     b.append(el('div',{class:'mon-h',text:'Forex Factory schedule'}));
     b.append(cb,' scraper on  ',tm,btn('Save',()=>put('forex-factory',{scraper_enabled:cb.checked,fetch_time_ist:tm.value},'Forex Factory schedule')));
     b.append(note('The scraper stays off until a calendar source is confirmed (plan 6.8).'));
+    const w=r.session_window||{start:'',end:''};
+    const ws=document.createElement('input');ws.type='time';ws.value=w.start||'';
+    const we=document.createElement('input');we.type='time';we.value=w.end||'';
+    b.append(el('div',{class:'mon-h',text:'Session window (IST)'}));
+    b.append(ws,' to ',we,btn('Save',()=>put('session-window',{start:ws.value||null,end:we.value||null},'session window')));
+    b.append(note('New entries are refused outside this window. Leave both empty for no window. Open positions are not closed by it.'));
+    const pa=document.createElement('input');pa.type='number';pa.min='1';pa.step='1';pa.value=r.peg_topup_attempts;
+    b.append(el('div',{class:'mon-h',text:'Peg top-up attempts'}));
+    b.append(pa,btn('Save',()=>put('peg-topup',{attempts:Number(pa.value)},'peg top-up attempts')));
+    b.append(note('How many cycles an unfilled entry remainder is re-sent before it is dropped.'));
   }],
  ];
  let cur='status';

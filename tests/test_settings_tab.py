@@ -31,6 +31,8 @@ def root(tmp_path, keyfile):
     cfg.mkdir()
     from algolab.framework import prop as P
     (cfg / "prop.json").write_text(json.dumps(json.load(open(P.PROP_CONFIG)), indent=2) + "\n")
+    from algolab.profile import ROOT as REPO
+    (cfg / "risk.json").write_text((REPO / "config" / "risk.json").read_text())
     (tmp_path / ".env").write_text("")
     return tmp_path
 
@@ -182,3 +184,58 @@ def test_api_schedule_write_with_bad_time_is_400(client, monkeypatch):
     res = c.put("/api/settings/forex-factory", json={"scraper_enabled": True, "fetch_time_ist": "99:99"},
                 headers={"Authorization": _basic()})
     assert res.status_code == 400
+
+
+# ---- session window and peg top-up count ----------------------------------------------------------
+def test_the_session_window_saves_and_is_audited(root):
+    out = SET.save_session_window(start="13:30", end="20:00", root=root, allow_writes=True)
+    assert out == {"start": "13:30", "end": "20:00"}
+    assert json.loads((root / "config" / "prop.json").read_text())["session_window_ist"] == {
+        "start": "13:30", "end": "20:00"}
+    assert audit_rows("settings_changes.jsonl")[-1] == {
+        **audit_rows("settings_changes.jsonl")[-1], "field": "session_window_ist", "old": None,
+        "new": {"start": "13:30", "end": "20:00"}}
+
+
+def test_clearing_the_session_window_sets_it_back_to_none(root):
+    SET.save_session_window(start="13:30", end="20:00", root=root, allow_writes=True)
+    assert SET.save_session_window(start=None, end=None, root=root, allow_writes=True) is None
+    assert json.loads((root / "config" / "prop.json").read_text())["session_window_ist"] is None
+
+
+def test_a_half_filled_or_bad_session_window_is_refused(root):
+    with pytest.raises(SET.SettingsError, match="both be HH:MM"):
+        SET.save_session_window(start="13:30", end=None, root=root, allow_writes=True)
+    with pytest.raises(SET.SettingsError, match="both be HH:MM"):
+        SET.save_session_window(start="25:00", end="20:00", root=root, allow_writes=True)
+    assert json.loads((root / "config" / "prop.json").read_text())["session_window_ist"] is None
+
+
+def test_the_session_window_is_refused_when_writes_are_off(root):
+    with pytest.raises(SET.SettingsError, match="DASH_ALLOW_WRITES"):
+        SET.save_session_window(start="13:30", end="20:00", root=root, allow_writes=False)
+
+
+def test_the_peg_top_up_count_saves_and_is_audited(root):
+    (root / "config" / "risk.json").write_text(json.dumps(
+        {"per_cycle_loss_ceiling_pct": 0.5, "per_order_max_loss_pct": 0.4, "portfolio_cap_pct": 8.0,
+         "per_symbol_cap_pct": 2.5, "aggressive_share_pct": 60, "aggressive_share_min_pct": 50,
+         "aggressive_share_max_pct": 80, "internal_buffer_pct": 8.0, "sizing_stop_atr_mult": 1.0,
+         "sizing_stop_buffer_pct": 0.05, "spread_window_bars": 100, "spread_limit_mult": 1.5,
+         "peg_tick_size_ticks": 1, "peg_bid_fraction": 0.5, "peg_max_attempts": 3, "peg_wait_seconds": 5,
+         "peg_topup_attempts": 2, "target_rr": None, "max_open_lots_per_instrument": None}))
+    assert SET.save_peg_topup(attempts=4, root=root, allow_writes=True) == 4
+    assert json.loads((root / "config" / "risk.json").read_text())["peg_topup_attempts"] == 4
+    assert audit_rows("settings_changes.jsonl")[-1]["field"] == "peg_topup_attempts"
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.5, "3", True, None])
+def test_a_bad_top_up_count_is_refused(root, bad):
+    with pytest.raises(SET.SettingsError, match="whole number"):
+        SET.save_peg_topup(attempts=bad, root=root, allow_writes=True)
+
+
+def test_the_status_shows_the_window_and_the_top_up_count(root):
+    s = SET.status(root)
+    assert s["session_window"] is None
+    assert s["peg_topup_attempts"] == 2                     # the shipped value

@@ -149,6 +149,26 @@ def settings_secret(body: dict = Body(...)):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@app.put("/api/settings/session-window")
+def settings_session_window(body: dict = Body(...)):
+    _require_writes()
+    try:
+        return settings.save_session_window(start=body.get("start"), end=body.get("end"), root=ROOT,
+                                            allow_writes=True)
+    except settings.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/api/settings/peg-topup")
+def settings_peg_topup(body: dict = Body(...)):
+    _require_writes()
+    try:
+        return {"peg_topup_attempts": settings.save_peg_topup(attempts=body.get("attempts"), root=ROOT,
+                                                              allow_writes=True)}
+    except settings.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.put("/api/settings/forex-factory")
 def settings_forex_factory(body: dict = Body(...)):
     _require_writes()

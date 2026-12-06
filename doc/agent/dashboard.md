@@ -27,4 +27,4 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - Secrets are shown masked (last four characters at most). No API returns a full secret. A plain-text value is flagged, not shown.
 - Every save appends an audit row to `state/settings_changes.jsonl` (masked for secrets). Trade-setup saves append to `state/setup_changes.jsonl`.
 - Writes need `DASH_ALLOW_WRITES=true` (403 otherwise). Routes: `GET /api/settings`, `PUT /api/settings/secret`, `PUT /api/settings/forex-factory`.
-- Not in this tab yet: the session window and the peg top-up count (edit `config/prop.json` and `config/risk.json`).
+- Session window (`session_window_ist` in `config/prop.json`, IST, both times empty = no window) and peg top-up count (`peg_topup_attempts` in `config/risk.json`) are on the same tab. Routes: `PUT /api/settings/session-window`, `PUT /api/settings/peg-topup`. Each save is validated by the same checks the live cycle uses and is audited.

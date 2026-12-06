@@ -13,6 +13,7 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
+from algolab.framework.personal import PersonalError, PersonalRules
 from algolab.framework.prop import PropError, PropRules
 from algolab.ops import secrets as S
 from algolab.ops import state as st
@@ -63,11 +64,18 @@ def _news(root) -> dict:
     return json.loads(_prop(root).read_text(encoding="utf-8")).get("news", {})
 
 
+def _risk(root) -> Path:
+    return Path(root) / "config" / "risk.json"
+
+
 def status(root=ROOT) -> dict:
     env, news = _env(root), _news(root)
     out = {g: [{**masked(env, k), "label": label} for k, label in fields] for g, fields in GROUPS.items()}
     out["forex_factory_schedule"] = {"scraper_enabled": bool(news.get("scraper_enabled")),
                                      "fetch_time_ist": news.get("fetch_time_ist")}
+    window = json.loads(_prop(root).read_text(encoding="utf-8")).get("session_window_ist")
+    out["session_window"] = ({"start": window["start"], "end": window["end"]} if window else None)
+    out["peg_topup_attempts"] = int(json.loads(_risk(root).read_text(encoding="utf-8"))["peg_topup_attempts"])
     return out
 
 
@@ -117,3 +125,49 @@ def _atomic_write(path: Path, cfg: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+def save_session_window(*, start, end, root=ROOT, allow_writes: bool) -> dict:
+    """Plan 6.7 owner window in IST. Both times null clears it (no window). Refused values save nothing."""
+    if not allow_writes:
+        raise SettingsError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
+    if start is None and end is None:
+        new = None
+    else:
+        if not all(isinstance(t, str) and _HHMM.match(t) for t in (start, end)):
+            raise SettingsError("start and end must both be HH:MM (or both empty to clear the window)")
+        new = {"start": start, "end": end}
+    path = _prop(root)
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    old = cfg.get("session_window_ist")
+    if old == new:
+        return status(root)["session_window"]
+    cfg["session_window_ist"] = new
+    try:
+        PropRules.from_dict(cfg)
+    except PropError as e:
+        raise SettingsError(str(e)) from None
+    _audit("session_window_ist", old, new)
+    _atomic_write(path, cfg)
+    return status(root)["session_window"]
+
+
+def save_peg_topup(*, attempts, root=ROOT, allow_writes: bool) -> int:
+    """Plan 6.10: how many cycles an unfilled entry remainder is re-sent. Whole number, at least 1."""
+    if not allow_writes:
+        raise SettingsError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or attempts < 1:
+        raise SettingsError("peg_topup_attempts must be a whole number of at least 1")
+    path = _risk(root)
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    old = cfg.get("peg_topup_attempts")
+    if old == attempts:
+        return attempts
+    cfg["peg_topup_attempts"] = attempts
+    try:
+        PersonalRules.from_dict(cfg)                # the same checks the live cycle applies
+    except PersonalError as e:
+        raise SettingsError(str(e)) from None
+    _audit("peg_topup_attempts", old, attempts)
+    _atomic_write(path, cfg)
+    return attempts
