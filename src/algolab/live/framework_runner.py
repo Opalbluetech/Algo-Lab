@@ -22,7 +22,7 @@ import math
 from datetime import datetime
 
 from algolab.framework import Bot, ForexSymbol, TimeFrame
-from algolab.framework.prop import FAILED, PROP_CONFIG, PROP_STATE, PropGuard, guard_from_config, utc_naive
+from algolab.framework.prop import FAILED, session_open, PROP_CONFIG, PROP_STATE, PropGuard, guard_from_config, utc_naive
 from algolab.framework.personal import PersonalError, PersonalRules, load_personal
 from algolab.framework.protect import Protection
 from algolab.framework.strategies import MultiTimeframeStrategy
@@ -317,7 +317,18 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
             return guard.check_entry(now, equity, n_open, 0.0, symbol=rec.get("symbol"),
                                      open_risk=open_risk, open_lots=open_lots, news_windows=news)
 
-        checks = [runner_blocks]
+        def session():
+            # Plan 6.7 rule 4 (session part), for every entry in every account mode. Fail closed on an unknown spec.
+            sym = rec.get("symbol")
+            if not sym:
+                return False, "session: signal has no symbol (fail closed)"
+            try:
+                spec = ad.symbol_info(sym)
+            except AdapterError as e:
+                return False, f"session: symbol spec unavailable ({e})"
+            return session_open(spec)
+
+        checks = [runner_blocks, session]
         if prev_gate is not None:
             checks.append(lambda: prev_gate(rec))
         if guard is not None:

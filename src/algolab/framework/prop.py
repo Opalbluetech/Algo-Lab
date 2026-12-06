@@ -50,6 +50,22 @@ TOP_LEVEL = ("enabled",) + REQUIRED + OPTIONAL + ADDED
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
+# MT5 SYMBOL_TRADE_MODE_FULL. The other modes (disabled, long-only, short-only, close-only) block a new entry.
+SYMBOL_TRADE_MODE_FULL = 4
+
+
+def session_open(spec: dict | None) -> tuple[bool, str]:
+    """Plan 6.7 rule 4, session part (fail closed). The MT5 Python API gives the symbol's trade mode but not its
+    session times, so an open session is taken as full trading mode on the symbol. Any other mode, or an unknown
+    spec, blocks the entry. The weekend window is checked separately (weekend_blocked)."""
+    if not spec or spec.get("trade_mode") is None:
+        return False, "session: symbol trade mode unknown (fail closed)"
+    mode = int(spec["trade_mode"])
+    if mode != SYMBOL_TRADE_MODE_FULL:
+        return False, f"session: symbol trade mode {mode} is not full trading (session closed or restricted)"
+    return True, "ok"
+
+
 class PropError(RuntimeError):
     pass
 

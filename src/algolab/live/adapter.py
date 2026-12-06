@@ -263,7 +263,8 @@ class Mt5Adapter:
                 "volume_step": info.volume_step,
                 "volume_max": float(getattr(info, "volume_max", 100.0)),
                 "digits": info.digits,
-                "filling_mode": int(getattr(info, "filling_mode", 0) or 0)}
+                "filling_mode": int(getattr(info, "filling_mode", 0) or 0),
+                "trade_mode": _field(info, "trade_mode", default=None)}
 
     def filling_type(self, symbol: str) -> int:
         """The order filling mode the symbol accepts. Brokers differ; a hard-coded mode is rejected by some."""

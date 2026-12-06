@@ -65,8 +65,9 @@ class SimBroker:
         return {"bid": mid - half, "ask": mid + half}
 
     def symbol_info(self, symbol: str) -> dict:
+        # The replay models an open session on every symbol (4 = full trading). Weekend cut-offs are in prop.py.
         return {"contract_size": CONTRACT, "volume_min": 0.01, "volume_step": 0.01,
-                "digits": 3 if symbol[3:6] == "JPY" else 5}
+                "digits": 3 if symbol[3:6] == "JPY" else 5, "trade_mode": 4}
 
     def account_currency(self) -> str:
         return "USD"
