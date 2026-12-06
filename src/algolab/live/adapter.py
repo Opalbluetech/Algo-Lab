@@ -17,6 +17,7 @@ Check the connection:  python -m algolab.live.adapter
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import importlib
 import importlib.metadata as md
 import json
@@ -50,6 +51,10 @@ FILLED_RETCODES_NAME = ("TRADE_RETCODE_DONE", "TRADE_RETCODE_DONE_PARTIAL")
 # Deal entry values for closing deals (MT5 DEAL_ENTRY_OUT, DEAL_ENTRY_INOUT).
 CLOSING_ENTRIES = (1, 2, 3)
 DEAL_TYPE_BALANCE = 2     # deposits, withdrawals and credits: not trading results
+
+
+# Worker threads for synchronous MT5 calls (see Adapter._sync). A hung call holds one thread, not the others.
+_SYNC_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="mt5-call")
 
 
 class AdapterError(RuntimeError):
@@ -172,6 +177,18 @@ class Mt5Adapter:
             name = getattr(fn, "__name__", str(fn))
             raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed") from e
 
+    def _sync(self, fn, *args, **kwargs):
+        """One synchronous MT5 call with the same timeout as _run (audit C2). The call runs on a worker thread and
+        is abandoned on timeout, not cancelled. For an order the result is unknown: check positions and orders."""
+        timeout = _limits()["mt5_call_timeout_s"]
+        future = _SYNC_POOL.submit(fn, *args, **kwargs)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError as e:
+            name = getattr(fn, "__name__", str(fn))
+            raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed; an order may still "
+                               "have been sent, so check positions and orders") from e
+
     def _err(self, what: str) -> AdapterError:
         return AdapterError(f"{what} failed: {self.mt5.last_error()}")
 
@@ -237,7 +254,7 @@ class Mt5Adapter:
 
     # --- instrument data and orders (synchronous: the pipeline calls them one at a time) ---
     def symbol_info(self, symbol: str) -> dict:
-        info = self.mt5.symbol_info(symbol)
+        info = self._sync(self.mt5.symbol_info, symbol)
         if info is None:
             raise self._err(f"symbol_info({symbol})")
         return {"contract_size": info.trade_contract_size, "volume_min": info.volume_min,
@@ -256,7 +273,7 @@ class Mt5Adapter:
         return int(getattr(self.mt5, "ORDER_FILLING_RETURN", 2))
 
     def free_margin(self) -> float:
-        info = self.mt5.account_info()
+        info = self._sync(self.mt5.account_info)
         if info is None:
             raise self._err("account_info")
         return float(info.margin_free)
@@ -276,7 +293,7 @@ class Mt5Adapter:
         """Deposits minus withdrawals, from the broker's balance deals. Used so the kill switch measures
         trading results, not money moved in or out of the account."""
         now = int(datetime.now(timezone.utc).timestamp())
-        deals = self.mt5.history_deals_get(0, now + 86400)
+        deals = self._sync(self.mt5.history_deals_get, 0, now + 86400)
         if deals is None:
             raise self._err("history_deals_get")
         return float(sum(float(getattr(d, "profit", 0.0)) for d in deals
@@ -286,7 +303,7 @@ class Mt5Adapter:
         """Realised profit of a closed position from the broker's deal history (profit + commission +
         swap + fee). None when the history has no closing deal yet. The journal then records P&L as unknown
         instead of guessing it."""
-        deals = self.mt5.history_deals_get(position=int(ticket))
+        deals = self._sync(self.mt5.history_deals_get, position=int(ticket))
         if deals is None:
             raise self._err(f"history_deals_get(position={ticket})")
         if not any(int(getattr(d, "entry", -1)) in CLOSING_ENTRIES for d in deals):
@@ -296,7 +313,7 @@ class Mt5Adapter:
                          for d in deals))
 
     def tick(self, symbol: str) -> dict:
-        t = self.mt5.symbol_info_tick(symbol)
+        t = self._sync(self.mt5.symbol_info_tick, symbol)
         if t is None:
             raise self._err(f"tick({symbol})")
         return {"bid": t.bid, "ask": t.ask}
@@ -306,7 +323,7 @@ class Mt5Adapter:
         Any order-sending call refuses on a real account (fail closed)."""
         if getattr(self, "_demo_ok", False):
             return
-        info = self.mt5.account_info()
+        info = self._sync(self.mt5.account_info)
         if info is None:
             raise self._err("account_info")
         if int(getattr(info, "trade_mode", -1)) != int(self.mt5.ACCOUNT_TRADE_MODE_DEMO):
@@ -332,7 +349,7 @@ class Mt5Adapter:
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": self.filling_type(symbol),
         }
-        res = mt5.order_send(req)
+        res = self._sync(mt5.order_send, req)
         if res is None:
             # The request may or may not have reached the broker. Do not assume either way: the next
             # cycle's reconciliation looks at real positions before anything else is decided.
@@ -368,7 +385,7 @@ class Mt5Adapter:
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": self.filling_type(symbol),
         }
-        res = mt5.order_send(req)
+        res = self._sync(mt5.order_send, req)
         if res is None:
             raise AdapterError(f"limit order_send({symbol}) returned no result: state unknown, check orders")
         placed = {int(getattr(mt5, "TRADE_RETCODE_PLACED", 10008)), int(mt5.TRADE_RETCODE_DONE)}
@@ -380,7 +397,7 @@ class Mt5Adapter:
         """Remove a pending order. True when the broker confirms; anything else raises (state unknown)."""
         self._require_demo()
         mt5 = self.mt5
-        res = mt5.order_send({"action": mt5.TRADE_ACTION_REMOVE, "order": int(order_ticket)})
+        res = self._sync(mt5.order_send, {"action": mt5.TRADE_ACTION_REMOVE, "order": int(order_ticket)})
         if res is None:
             raise AdapterError(f"cancel order {order_ticket}: no result, state unknown")
         if res.retcode != mt5.TRADE_RETCODE_DONE:
@@ -392,12 +409,12 @@ class Mt5Adapter:
         """PENDING while the broker lists the order, else its history state (FILLED, CANCELED, EXPIRED,
         REJECTED). UNKNOWN when neither lists it. A failed query raises."""
         mt5 = self.mt5
-        live = mt5.orders_get(ticket=int(order_ticket))
+        live = self._sync(mt5.orders_get, ticket=int(order_ticket))
         if live is None:
             raise self._err("orders_get")
         if live:
             return "PENDING"
-        hist = mt5.history_orders_get(ticket=int(order_ticket))
+        hist = self._sync(mt5.history_orders_get, ticket=int(order_ticket))
         if hist is None:
             raise self._err("history_orders_get")
         if hist:
@@ -411,12 +428,12 @@ class Mt5Adapter:
         """Volume at the best level on the side we trade against: the ask for BUY, the bid for SELL.
         None when depth is unavailable or the level is empty. Never zero (plan 6.9: missing is not zero)."""
         mt5 = self.mt5
-        if not mt5.market_book_add(symbol):
+        if not self._sync(mt5.market_book_add, symbol):
             return None
         try:
-            book = mt5.market_book_get(symbol)
+            book = self._sync(mt5.market_book_get, symbol)
         finally:
-            mt5.market_book_release(symbol)
+            self._sync(mt5.market_book_release, symbol)
         if not book:
             return None
         sell_t = int(getattr(mt5, "BOOK_TYPE_SELL", 1))      # sell offers = the ask side
@@ -434,7 +451,7 @@ class Mt5Adapter:
 
     # --- account and framework position management (synchronous, like the other order calls) ---
     def account_currency(self) -> str:
-        info = self.mt5.account_info()
+        info = self._sync(self.mt5.account_info)
         if info is None:
             raise self._err("account_info")
         return str(info.currency)
@@ -442,7 +459,7 @@ class Mt5Adapter:
     def positions_by_magic(self, magic: int) -> list[dict]:
         """Open positions opened by this project (matching magic). Raises on a terminal error so the
         caller fails closed. An error is never reported as an empty list."""
-        raw = self.mt5.positions_get()
+        raw = self._sync(self.mt5.positions_get)
         if raw is None:
             raise self._err("positions_get")
         out = []
@@ -472,7 +489,7 @@ class Mt5Adapter:
             "deviation": deviation, "magic": magic, "comment": "algolab-close",
             "type_time": mt5.ORDER_TIME_GTC, "type_filling": self.filling_type(symbol),
         }
-        res = mt5.order_send(req)
+        res = self._sync(mt5.order_send, req)
         if res is None:
             raise AdapterError(f"close_position({ticket}) returned no result: check positions")
         if res.retcode not in self._filled_codes():
