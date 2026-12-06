@@ -262,8 +262,12 @@ def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, acc
         log.warning("[%s] no %s conversion pair; ladder not run for this symbol", symbol, account_ccy)
         return None
     info = ad.symbol_info(symbol)
+    if not info.get("volume_max"):
+        # A missing maximum would cap every order at zero and drop each entry silently. Fail closed, loudly.
+        log.error("[%s] volume_max unknown; ladder not run for this symbol (fail closed)", symbol)
+        return None
     spec = LotSpec(contract_size=float(info["contract_size"]), lot_step=float(info.get("volume_step") or 0.01),
-                   min_lot=float(info["volume_min"]), max_lots=float(info.get("volume_max") or 0.0), rate=rate)
+                   min_lot=float(info["volume_min"]), max_lots=float(info["volume_max"]), rate=rate)
     return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct,
                          aggressive_share=personal.aggressive_share_pct / 100.0,
                          loss_ceiling=personal.per_cycle_loss_ceiling_pct / 100.0,

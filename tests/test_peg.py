@@ -377,3 +377,36 @@ def test_a_top_up_joins_its_open_group():
     out = asyncio.run(bot.place_remainder({**rec(), "group_id": "G1"}))
     assert out["executed"] is True and out["group_id"] == "G1"
     assert g.fills == [(7001, pytest.approx(0.02), pytest.approx(1.10015))]
+
+
+def test_a_market_fill_joins_its_group_using_the_broker_fill_price():
+    """Regression: market_order returns fill_price; a fill without a group is unmanaged (found in the replay)."""
+    from algolab.framework.bot import Bot as _Bot
+
+    class Grp:
+        group_id, closed = "G9", False
+
+        def __init__(self):
+            self.fills = []
+
+        def add_fill(self, ticket, lots, price):
+            self.fills.append((ticket, lots, price))
+
+    class Ad:
+        async def open_positions(self):
+            return 0
+
+        def market_order(self, symbol, side, lots, sl, tp, magic, deviation):
+            return {"ticket": 42, "fill_price": 1.2345}
+
+    g = Grp()
+    bot = _Bot(adapter=Ad(), dry_run=False, max_open=5, magic=1, deviation=20, groups={"G9": g})
+    bot.entry_executor = None
+    rec = {**rec_for_market(), "group_id": "G9"}
+    out = asyncio.run(bot._after_fill(rec, {"ticket": 42, "fill_price": 1.2345, "volume": 0.02}))
+    assert out.get("group_error") is None and g.fills == [(42, 0.02, 1.2345)]
+
+
+def rec_for_market():
+    return {"symbol": "EURUSD", "side": "BUY", "lots": 0.02, "entry": 1.2340, "sl": 1.22, "tp": 0.0,
+            "strategy": "seq_engulfing", "bar": None}
