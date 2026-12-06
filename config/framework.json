@@ -2,6 +2,7 @@
   "enabled": false,
   "reason": "Framework is OFF until validated. Run the e2e replay and a backtest with the same settings, then set enabled to true. Prop rules are in config/prop.json and are separately enabled.",
   "timeframe": "M5",
+  "cycle_interval_minutes": 5,
   "max_open": 3,
   "risk_per_trade": 0.005,
   "max_lots": 0.5,

@@ -1,0 +1,16 @@
+[Unit]
+Description=AlgoLab framework cycle (runs at the LTF length, plan 6.11)
+After=network-online.target
+Wants=network-online.target
+OnFailure=algolab-notify@%n.service
+
+[Service]
+Type=oneshot
+User=algo
+WorkingDirectory=/opt/algolab
+EnvironmentFile=/opt/algolab/.env
+Environment=ALGOLAB_PROFILE=vps
+# Must equal cycle_interval_minutes in config/framework.json and the timer below (interval_ltf_mismatch).
+Environment=ALGOLAB_CYCLE_MINUTES=5
+ExecStart=/opt/algolab/.venv/bin/python -m algolab.live.pipeline
+TimeoutStartSec=600

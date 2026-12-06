@@ -18,7 +18,8 @@ import sys
 
 from algolab.backtest.validate import validation_gate
 from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
-from algolab.live.framework_runner import run_framework
+from algolab.framework.schedule import check_interval
+from algolab.live.framework_runner import load_config, run_framework
 from algolab.ops import alerts
 from algolab.ops.risk import adjusted_equity, check_limits
 from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage_kill, kill_switch_on,
@@ -65,6 +66,7 @@ async def framework_cycle() -> dict:
     """Framework cycle (every 5 minutes). Open positions are always managed. The guard only decides whether
     new entries may be placed, so a halt never leaves managed exits (trailing stops, close-based stops, prop
     flatten) switched off."""
+    check_interval(load_config())           # plan 6.11: refuses before MT5 is touched
     p = load_profile()
     ops = ops_config()
     symbols = load_symbols(ops)

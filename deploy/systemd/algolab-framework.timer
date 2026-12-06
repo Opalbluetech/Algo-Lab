@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the AlgoLab framework cycle every 5 minutes (LTF M5), 30 s after the bar closes
+
+[Timer]
+OnCalendar=*:0/5:30
+Persistent=false
+
+[Install]
+WantedBy=timers.target
