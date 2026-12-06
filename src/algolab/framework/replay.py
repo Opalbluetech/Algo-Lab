@@ -203,8 +203,9 @@ async def run_replay(sim: SimBroker, symbols: list[str], cfg: dict, prop_cfg: di
         if on_bar is not None:
             on_bar(sim, i)
         eq = sim.equity_mark()
+        # Market fills: the simulated broker has no pending orders. Peg entries are checked on the demo account.
         fw = await run_framework(sim, {"dry_run": False}, symbols, eq, now=sim.now,
-                                 cfg=cfg, prop_cfg=prop_cfg)
+                                 cfg=cfg, prop_cfg=prop_cfg, entry_mode="market")
         status = None
         if fw is not None:
             events.extend(fw["events"])

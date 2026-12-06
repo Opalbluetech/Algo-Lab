@@ -33,6 +33,7 @@ from algolab.framework.strategies.ladder.tree import symbol_allocation_pct
 from algolab.framework.strategies.seq.strategies import LadderContext, SeqStrategy
 from algolab.live import groups as groupstore
 from algolab.live import positions
+from algolab.live import peg
 from algolab.live.adapter import AdapterError
 from algolab.live.sizing import lots_for_stop, quote_to_account_rate
 from algolab.ops import alerts, journal, news_scraper
@@ -288,7 +289,9 @@ def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
 def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account_ccy: str,
               tracked: dict, guard: PropGuard | None = None, now: datetime | None = None,
               block_reason: str | None = None, personal: PersonalRules | None = None,
-              groups: dict | None = None, news=()) -> tuple[Bot, dict]:
+              groups: dict | None = None, news=(), entry_mode: str = "peg") -> tuple[Bot, dict]:
+    if entry_mode not in ("peg", "market"):
+        raise ValueError(f"entry_mode must be 'peg' or 'market', got {entry_mode!r}")
     tf = TimeFrame(cfg["timeframe"])
     groups = {} if groups is None else groups
     # Recomputed on every call, so an order placed earlier in the cycle counts against the next one.
@@ -297,6 +300,9 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
               magic=cfg["magic"], deviation=cfg["deviation_points"],
               sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, exposure, news),
               group_factory=make_group_factory(cfg, personal, groups), groups=groups)
+    if entry_mode == "peg":                     # plan 6.10: live entries are bounded pegs; exits stay market
+        rules = peg.PegRules.from_personal(personal) if personal is not None else None
+        bot.entry_executor = peg.make_executor(ad, rules, cfg["magic"], cfg["deviation_points"])
     buffer_room = None
     if personal is not None:
         buffer_room = personal_buffer_room(equity, open_planned_risk(ad, groups, account_ccy),
@@ -446,7 +452,7 @@ def _apply_events(objs: dict, events: list[dict]) -> None:
 async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: datetime | None = None,
                         cfg: dict | None = None, prop_cfg: dict | None = None, *,
                         allow_entries: bool = True, entry_block_reason: str | None = None,
-                        personal: PersonalRules | None = None) -> dict | None:
+                        personal: PersonalRules | None = None, entry_mode: str = "peg") -> dict | None:
     """Returns {"results", "events", "prop", "orphans", "entries_blocked"}, or None when the framework is disabled.
     cfg and prop_cfg default to the config files; tests and the e2e replay pass their own.
 
@@ -509,7 +515,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         if news_status in ("stale", "none"):
             log.warning("news calendar %s: manual blackout list only", news_status)
     bot, objs = build_bot(ad, p, symbols, equity, cfg, account_ccy, tracked, guard, now, block_reason,
-                          personal=personal, groups=group_book, news=news)
+                          personal=personal, groups=group_book, news=news, entry_mode=entry_mode)
     _apply_events(objs, events)
     for ev in events:
         journal.record_close(ev)

@@ -43,6 +43,7 @@ class Bot:
     sizer: Callable[[dict], Any] | None = None      # signal -> {"lots", "sl", "tp"} | {"skip": why} | None
     gate: Callable[[dict], tuple[bool, str]] | None = None
     on_fill: Callable[[dict], Any] | None = None    # called right after a real fill; may be async
+    entry_executor: Callable[[dict], Any] | None = None   # plan 6.10: places the entry (peg); None = market
     on_seen: Callable[[str], Any] | None = None     # persists a signal key before its order; may be async
     seen: set = field(default_factory=set, repr=False)
     group_factory: Callable[[dict], PositionGroup | None] | None = None   # rec -> the MTF cycle's group, or None
@@ -74,9 +75,15 @@ class Bot:
             return {**rec, "executed": False, "why": "open positions unknown - failing closed"}
         if open_now >= self.max_open:
             return {**rec, "executed": False, "why": "max open positions reached"}
-        res = await asyncio.to_thread(self.adapter.market_order, rec["symbol"], rec["side"],
-                                      rec["lots"], rec["sl"], rec["tp"],
-                                      self.magic, self.deviation)
+        if self.entry_executor is not None:
+            out = await _maybe_await(self.entry_executor(rec))
+            if not out.get("ok"):
+                return {**rec, "executed": False, "why": out["why"]}
+            res = {k: v for k, v in out.items() if k != "ok"}
+        else:
+            res = await asyncio.to_thread(self.adapter.market_order, rec["symbol"], rec["side"],
+                                          rec["lots"], rec["sl"], rec["tp"],
+                                          self.magic, self.deviation)
         filled = {**rec, "executed": True, **res}
         filled["lots"] = float(res.get("volume") or rec["lots"])     # the volume that actually filled
         if self.on_fill:

@@ -14,6 +14,9 @@ The only code path that can place broker orders. Everything here is gated by `DR
 - Bar times are server time. The offset from `server_utc_offset()` must be a whole number of 30-minute steps within ±14 h.
 - `manage()` handles each position on its own. One bad record must not stop the others.
 - Prop entry blocks and flatten decisions come from `framework/prop.py`.
+- Entries are bounded pegs (plan 6.10, `live/peg.py`): a LIMIT child at the best price on its side, one tick inside the spread, capped at reference ± spread limit, at most `peg_max_attempts` placements, cancel before reprice, stop at a partial fill. Exits stay MARKET. `run_framework(entry_mode=...)` defaults to `"peg"`; replay passes `"market"` because the simulated broker has no pending orders.
+- Peg interpretation, owner to confirm: one child per signal per cycle, sized planned × `peg_bid_fraction` (capped by best-level depth). The rest of the planned size is not placed, and an unfilled signal key is not retried.
+- Peg is validated on the demo account only (`limit_order`, `cancel_order`, `order_fill` need a demo run).
 - `DRY_RUN=true` must mean no broker order for entries and exits.
 
 ## Open audit items (not re-verified against the code)

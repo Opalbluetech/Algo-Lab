@@ -436,6 +436,43 @@ class Mt5Adapter:
                     return name
         return "UNKNOWN"
 
+    def order_fill(self, order_ticket: int) -> dict:
+        """Fill of one order (plan 6.9/6.10): {"state", "filled", "volume", "position", "price"}. `filled` is the
+        volume done so far (zero while nothing filled), `position` the position id once filled (None before),
+        `price` the average entry deal price. A failed query raises."""
+        mt5 = self.mt5
+        live = self._sync(mt5.orders_get, ticket=int(order_ticket))
+        if live is None:
+            raise self._err("orders_get")
+        if live:
+            o = live[0]
+            vi, vc = float(o.volume_initial), float(o.volume_current)
+            return {"state": "PENDING", "filled": vi - vc, "volume": vi, "position": None, "price": None}
+        hist = self._sync(mt5.history_orders_get, ticket=int(order_ticket))
+        if hist is None:
+            raise self._err("history_orders_get")
+        if not hist:
+            return {"state": "UNKNOWN", "filled": 0.0, "volume": 0.0, "position": None, "price": None}
+        h = hist[0]
+        state = "UNKNOWN"
+        for name in ("PLACED", "FILLED", "CANCELED", "EXPIRED", "REJECTED"):
+            if int(h.state) == int(getattr(mt5, f"ORDER_STATE_{name}", -999)):
+                state = name
+                break
+        vi, vc = float(h.volume_initial), float(h.volume_current)
+        filled = vi - vc
+        position = int(getattr(h, "position_id", 0) or 0) or None
+        price = None
+        if filled > 0 and position is not None:
+            deals = self._sync(mt5.history_deals_get, position=position)
+            if deals is None:
+                raise self._err("history_deals_get")
+            entries = [d for d in deals if int(getattr(d, "entry", 0)) == int(getattr(mt5, "DEAL_ENTRY_IN", 0))]
+            vol = sum(float(d.volume) for d in entries)
+            if vol > 0:
+                price = sum(float(d.price) * float(d.volume) for d in entries) / vol
+        return {"state": state, "filled": filled, "volume": vi, "position": position, "price": price}
+
     def best_level_volume(self, symbol: str, side: str) -> float | None:
         """Volume at the best level on the side we trade against: the ask for BUY, the bid for SELL.
         None when depth is unavailable or the level is empty. Never zero (plan 6.9: missing is not zero)."""
