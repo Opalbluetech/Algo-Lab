@@ -40,3 +40,8 @@ Date: 2026-12-06
 - Plan 6.9 demo run, min-equity table (needs exported history), and broker symbol names: need the terminal.
 - Windows PID check for the cycle lock: needs a VPS run.
 - Owner to decide: `window_dates`, the drawdown interpretations listed above.
+
+## Audit items fixed the same day (status: claude/Algo-Lab-audit-status.md)
+- M1: validation replays with the live prop setting; costs from config/backtest.json. M2: per-symbol staleness. M3: unvalidated alerts are labelled. M5: a failed apply restores the old files.
+- L1: status reads the live cycle file. L2: an alert is sent only when every channel delivered. L3: kill wording. L4: deposits cached per ticket. L5: ops lock. L6: future timestamps stale. L7: fingerprint covers ops, live and symbols.
+- Operator action: run `algolab validate` (the fingerprint changed) and pin `window_dates` before any autotune run.
