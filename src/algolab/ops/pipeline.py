@@ -10,7 +10,7 @@ import sys
 from algolab.agent.multi_agent import Orchestrator
 from algolab.ops import alerts, news_scraper
 from algolab.ops.risk import adjusted_equity, check_limits
-from algolab.ops.state import (ROOT, engage_kill, kill_switch_on, minutes_since,
+from algolab.ops.state import (ROOT, LockBusy, cycle_lock, engage_kill, kill_switch_on, minutes_since,
                                now_utc, ops_config, read_json, write_json)
 from algolab.profile import load_profile
 
@@ -18,12 +18,31 @@ log = logging.getLogger("algolab.pipeline")
 REPORT_DIR = ROOT / "reports"
 
 
-def data_age_minutes(p: dict) -> float | None:
-    files = list((ROOT / p["data_dir"]).glob(f"*_{p['scanner']['htf']}.csv"))
-    if not files:
-        return None
-    newest = max(f.stat().st_mtime for f in files)
-    return (now_utc().timestamp() - newest) / 60
+def _symbols(ops: dict) -> list[str]:
+    exported = ROOT / "config" / "symbols.json"
+    if exported.exists():
+        return json.loads(exported.read_text())["forex"]
+    return ops["symbols"]
+
+
+def stale_symbols(p: dict, symbols: list[str], max_age_minutes: float) -> list[str]:
+    """Symbols whose HTF file is missing, older than the limit, or dated in the future (clock skew). Each symbol
+    is checked on its own, so one frozen feed cannot hide behind fresh ones (audit M2). An empty list fails."""
+    if not symbols:
+        return ["(no symbols configured)"]
+    out = []
+    htf = p["scanner"]["htf"]
+    for s in symbols:
+        f = ROOT / p["data_dir"] / f"{s}_{htf}.csv"
+        if not f.exists():
+            out.append(s)
+            continue
+        age = (now_utc().timestamp() - f.stat().st_mtime) / 60
+        if age < 0:
+            log.error("data file %s is dated in the future (clock skew): treated as stale", f.name)
+        if age < 0 or age > max_age_minutes:
+            out.append(s)
+    return out
 
 
 def guard(p: dict, ops: dict) -> tuple[bool, str, dict]:
@@ -34,12 +53,18 @@ def guard(p: dict, ops: dict) -> tuple[bool, str, dict]:
     acct = read_json("account.json")
     if not acct:
         return False, "no account state from the Windows sync", {}
-    if minutes_since(acct["ts"]) > ops["pipeline"]["max_account_age_minutes"]:
+    age = minutes_since(acct["ts"])
+    if age < 0:
+        # A timestamp in the future means the Windows clock is ahead. A negative age would pass the freshness
+        # check forever, so it counts as stale (audit L6).
+        log.error("account timestamp is %.1f min in the future (clock skew)", -age)
+        return False, "account timestamp is in the future (clock skew): treated as stale", acct
+    if age > ops["pipeline"]["max_account_age_minutes"]:
         return False, "account state is stale", acct
 
-    age = data_age_minutes(p)
-    if age is None or age > ops["pipeline"]["max_data_age_minutes"]:
-        return False, "market data missing or stale", acct
+    stale = stale_symbols(p, _symbols(ops), ops["pipeline"]["max_data_age_minutes"])
+    if stale:
+        return False, "market data missing or stale for " + ", ".join(stale), acct
 
     equity = adjusted_equity(float(acct["equity"]), float(acct.get("net_deposits", 0.0)))
     ok_r, why_r, breach = check_limits(equity, ops["risk"])
@@ -80,6 +105,11 @@ def run_cycle() -> dict:
         result = Orchestrator(p).run(int(acct.get("open_positions", 0)))
         seen = read_json("seen_signals.json", {}, strict=True)
         mode = "DRY RUN" if p["dry_run"] else "LIVE"
+        # Alerts are labelled, not blocked, when the strategy is not validated (audit M3).
+        from algolab.backtest.validate import validation_gate
+        validated, vwhy = validation_gate()
+        if not validated:
+            mode += f" | UNVALIDATED: {vwhy}"
         for d in result["take"]:
             key = f'{d["symbol"]}|{d["side"]}|{d["time"]}'
             if key in seen:
@@ -108,7 +138,11 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
-        run_cycle()
+        with cycle_lock("ops"):                  # two overlapping timer runs cannot both alert (audit L5)
+            run_cycle()
+        return 0
+    except LockBusy:
+        log.warning("another ops cycle is running: this run is skipped")
         return 0
     except Exception as e:
         log.exception("pipeline cycle failed")
