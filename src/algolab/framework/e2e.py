@@ -287,10 +287,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-prop", action="store_true", help="run without prop rules")
     ap.add_argument("--balance", type=float, default=10000.0)
     ap.add_argument("--out", default=str(ROOT / "reports" / "e2e"))
+    ap.add_argument("--types", default="",
+                    help="comma list of strategy types to replay (default: the five seq_* types). They are "
+                         "replayed as enabled for this run only; config/framework.json is not changed.")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
+    from algolab.backtest.validate import SEQ_TYPES            # local import: validate imports this module
+    types = tuple(t.strip() for t in args.types.split(",") if t.strip()) or tuple(SEQ_TYPES)
     rep = run_e2e([s.strip() for s in args.symbols.split(",") if s.strip()], bars=args.bars,
-                  seed=args.seed, data_dir=Path(args.data_dir),
+                  seed=args.seed, data_dir=Path(args.data_dir), strategy_types=types,
                   prop_enabled=not args.no_prop, balance=args.balance, out_dir=Path(args.out))
     print(f"data: {rep['data']}  bars: {rep['bars']}  symbols: {', '.join(rep['symbols'])}")
     print(f"profile: {rep['profile']}  prop final: {rep['prop_final']}")
