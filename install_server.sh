@@ -80,9 +80,12 @@ fi
 ufw --force enable
 
 echo "==> [8/9] Python 3.13 and AlgoLab environment, then Windows Python + MT5 in Wine"
-if [[ ! -d "$APP_DIR" ]]; then
-  echo "Copy the AlgoLab project to $APP_DIR first, then re-run this script."
-  exit 1
+# Run from a clone (or from $APP_DIR itself): the project is copied to $APP_DIR. An existing .env there is kept.
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ "$SRC_DIR" != "$APP_DIR" ]]; then
+  echo "Copying the project from $SRC_DIR to $APP_DIR"
+  mkdir -p "$APP_DIR"
+  cp -a "$SRC_DIR/." "$APP_DIR/"
 fi
 mkdir -p "$APP_DIR"/{data,reports,logs}
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
@@ -114,23 +117,18 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
   echo "Created $APP_DIR/.env. Fill in credentials and OLLAMA_URL."
 fi
 
-echo "==> [9/9] Services"
-if [[ -f "$APP_DIR/deploy/algolab-dashboard.service" ]]; then
-  install -m 644 "$APP_DIR/deploy/algolab-dashboard.service" /etc/systemd/system/algolab-dashboard.service
-  sed -i "s/^User=.*/User=${APP_USER}/" /etc/systemd/system/algolab-dashboard.service
-  systemctl daemon-reload
-  systemctl enable --now algolab-dashboard
-fi
+echo "==> [9/9] Timers, headless MT5 service, Docker images (deploy/install_ops.sh)"
+bash "$APP_DIR/deploy/install_ops.sh"
 if [[ -f "$APP_DIR/docker-compose.yml" ]]; then
-  sudo -u "$APP_USER" bash -c "cd '$APP_DIR' && docker compose up -d --build"
+  sudo -u "$APP_USER" bash -c "cd '$APP_DIR' && docker compose build" \
+    || echo "WARNING: Docker images did not build. Fix the error, then run: sudo bash $APP_DIR/deploy/ctl.sh start"
 fi
 
 echo
-echo "Installation finished."
-echo "  Desktop GUI : RDP to <server-ip>:3389 (trusted IP), then run: mt5-gui (first login only)"
-echo "  Set a login password for the desktop user:  sudo passwd ${APP_USER}"
-echo "  Dashboard   : http://<server-ip>:8050 (trusted IP only)"
-echo "  MCP server  : ssh -L 8765:127.0.0.1:8765 <user>@<server-ip>  (then http://127.0.0.1:8765)"
-echo "  Next step   : edit $APP_DIR/.env (OLLAMA_URL, credentials), keep DRY_RUN=true"
-echo "  Then        : sudo bash deploy/install_ops.sh   (timers + the headless MT5 service)"
-echo "  Firewall    : sudo ufw status verbose"
+echo "Installation finished. Next, in this order:"
+echo "  1. Edit $APP_DIR/.env: MT5 login, DASH_PASSWORD (required for the dashboard), alert channel. Keep DRY_RUN=true."
+echo "  2. Set a desktop password and log in to MT5 once over RDP (<server-ip>:3389, trusted IP only):"
+echo "       sudo passwd ${APP_USER}   then, in the desktop: mt5-gui"
+echo "  3. Start everything: sudo bash $APP_DIR/deploy/ctl.sh start"
+echo "  Status: sudo bash $APP_DIR/deploy/ctl.sh status    Stop: sudo bash $APP_DIR/deploy/ctl.sh stop"
+echo "  Full run and stop guide: $APP_DIR/doc/agent/runit.md"

@@ -41,6 +41,8 @@ function Install-Python {
   & py -3.13 --version *> $null
   if ($LASTEXITCODE -eq 0) { Write-Host "Python 3.13 found."; return }
   winget install --id Python.Python.3.13 -e --silent --accept-package-agreements --accept-source-agreements
+  # winget does not update this session's PATH: reload it so the install does not need a second run.
+  $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
   & py -3.13 --version *> $null
   if ($LASTEXITCODE -ne 0) {
     throw "Python 3.13 installed. Open a NEW PowerShell window and run this installer again."
