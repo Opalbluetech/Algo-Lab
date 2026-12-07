@@ -14,7 +14,7 @@
     "MT5_WINEPREFIX": "/workspaces/.mt5_wine"
   },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
-  "postStartCommand": "bash .devcontainer/startup.sh",
+  "postStartCommand": "bash scripts/codespace.sh start",
   "customizations": {
     "vscode": { "extensions": ["ms-python.python"] }
   }
