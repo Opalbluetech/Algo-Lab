@@ -177,10 +177,35 @@ def cmd_secret(args) -> int:
     return 0
 
 
+def cmd_owner(args) -> int:
+    """`algolab owner status` shows the owner account. `algolab owner reset-password` sets a new password
+    from this machine (the way back in when no recovery code is left)."""
+    import getpass
+    from algolab.dashboard import owner
+    action = args.rest[0] if args.rest else "status"
+    if action == "status":
+        print(owner.status())
+        return 0
+    if action == "reset-password":
+        first = getpass.getpass("New owner password (12+ characters): ")
+        if first != getpass.getpass("Repeat it: "):
+            print("The two entries differ. Nothing changed.")
+            return 1
+        try:
+            owner.set_password_on_this_machine(first)
+        except owner.OwnerError as e:
+            print(f"Nothing changed: {e}")
+            return 1
+        print("Owner password changed. Restart the dashboard to sign out any open browsers.")
+        return 0
+    print("usage: algolab owner status | reset-password")
+    return 2
+
+
 COMMANDS = {"doctor": cmd_doctor, "validate": cmd_validate, "dashboard": cmd_dashboard, "status": cmd_status,
             "kill": cmd_kill, "resume": cmd_resume, "select": cmd_select,
             "promote": cmd_promote, "optimize": cmd_optimize, "sealed": cmd_sealed,
-            "secret": cmd_secret}
+            "secret": cmd_secret, "owner": cmd_owner}
 
 
 def main(argv: list[str] | None = None) -> int:

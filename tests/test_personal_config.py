@@ -175,27 +175,26 @@ def test_writes_are_off_unless_dash_allow_writes_is_true(monkeypatch):
 
 # ---- HTTP: the write route is refused without DASH_ALLOW_WRITES, and accepted with it ----
 
-def _client(monkeypatch, root, writes: str):
+def _client(monkeypatch, root, writes: str, owner_account):
     from fastapi.testclient import TestClient
     from algolab.dashboard import api
     monkeypatch.setattr(api, "ROOT", root)
-    monkeypatch.setenv("DASH_PASSWORD", "pw")
     monkeypatch.setenv("DASH_ALLOW_WRITES", writes)
     import base64
-    auth = {"Authorization": "Basic " + base64.b64encode(b"user:pw").decode()}
+    auth = {"Authorization": "Basic " + base64.b64encode(f"owner:{owner_account}".encode()).decode()}
     return TestClient(api.app), auth
 
 
-def test_put_personal_is_refused_when_writes_are_off(root, monkeypatch):
-    client, auth = _client(monkeypatch, root, "false")
+def test_put_personal_is_refused_when_writes_are_off(root, monkeypatch, owner_account):
+    client, auth = _client(monkeypatch, root, "false", owner_account)
     before = (root / "config" / "risk.json").read_text()
     r = client.put("/api/personal", json={"rules": {"portfolio_cap_pct": 7}}, headers=auth)
     assert r.status_code == 403
     assert (root / "config" / "risk.json").read_text() == before
 
 
-def test_put_personal_saves_when_writes_are_on_and_refuses_bad_values(root, monkeypatch):
-    client, auth = _client(monkeypatch, root, "true")
+def test_put_personal_saves_when_writes_are_on_and_refuses_bad_values(root, monkeypatch, owner_account):
+    client, auth = _client(monkeypatch, root, "true", owner_account)
     ok = client.put("/api/personal", json={"rules": {"portfolio_cap_pct": 7}}, headers=auth)
     assert ok.status_code == 200 and ok.json()["changes"]["portfolio_cap_pct"]["to"] == 7
     bad = client.put("/api/personal", json={"rules": {"aggressive_share_pct": 81}}, headers=auth)

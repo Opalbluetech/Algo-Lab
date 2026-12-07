@@ -77,30 +77,37 @@ def test_candles_fail_closed_without_server_time(monkeypatch):
         asyncio.run(ad.candles("EURUSD", "M5", 1))
 
 
-# --- fix 4: dashboard password and write gate ----------------------------------------------------
+# --- fix 4: owner login and write gate -----------------------------------------------------------
 
-def _basic(user="ops", pw="s3cret"):
+def _basic(user="owner", pw="correct-horse"):
     import base64
     return "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
 
 
-def test_no_password_configured_refuses_everything(monkeypatch):
-    monkeypatch.delenv("DASH_PASSWORD", raising=False)
-    assert security.is_authorized(_basic()) is False
-    with pytest.raises(security.DashboardSecurityError):
-        security.require_password_for_start()
+def test_no_owner_account_refuses_basic_auth(tmp_path, monkeypatch):
+    from algolab.ops import state as st
+    monkeypatch.setattr(st, "STATE_DIR", tmp_path)
+    assert security._basic_ok(_basic()) is False
+    assert security.owner_missing_notice() is not None
 
 
-def test_correct_password_is_accepted_and_username_ignored(monkeypatch):
-    monkeypatch.setenv("DASH_PASSWORD", "s3cret")
-    assert security.is_authorized(_basic(user="anyone")) is True
-    assert security.is_authorized(_basic(pw="wrong")) is False
+def test_correct_owner_login_is_accepted_and_username_must_match(owner_account):
+    assert security._basic_ok(_basic()) is True
+    assert security._basic_ok(_basic(user="someone-else")) is False
+    assert security._basic_ok(_basic(pw="wrong-wrong-wrong")) is False
 
 
-@pytest.mark.parametrize("header", [None, "", "Bearer s3cret", "Basic", "Basic !!notbase64", "Basic " + "eA=="])
-def test_malformed_or_missing_auth_fails_closed(monkeypatch, header):
-    monkeypatch.setenv("DASH_PASSWORD", "s3cret")
-    assert security.is_authorized(header) is False
+@pytest.mark.parametrize("header", [None, "", "Bearer correct-horse", "Basic", "Basic !!notbase64", "Basic " + "eA=="])
+def test_malformed_or_missing_auth_fails_closed(owner_account, header):
+    assert security._basic_ok(header) is False
+
+
+def test_basic_auth_is_refused_once_2fa_is_on(owner_account):
+    import pyotp
+    from algolab.dashboard import owner
+    setup = owner.totp_setup(owner_account)
+    owner.totp_confirm(pyotp.TOTP(setup["secret"]).now())
+    assert security._basic_ok(_basic()) is False
 
 
 def test_writes_are_off_unless_explicitly_enabled(monkeypatch):
@@ -112,21 +119,21 @@ def test_writes_are_off_unless_explicitly_enabled(monkeypatch):
     assert security.writes_enabled() is False
 
 
-def test_api_refuses_requests_without_login(monkeypatch):
+def test_api_refuses_requests_without_login(owner_account):
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     from algolab.dashboard import api
-    monkeypatch.setenv("DASH_PASSWORD", "s3cret")
     client = TestClient(api.app)
-    assert client.get("/").status_code == 401
-    assert client.get("/", headers={"Authorization": _basic(pw="nope")}).status_code == 401
+    assert client.get("/api/status").status_code == 401
+    assert client.get("/api/status", headers={"Authorization": _basic(pw="nope")}).status_code == 401
+    page = client.get("/", follow_redirects=False)
+    assert page.status_code == 303 and page.headers["location"] == "/login"
 
 
-def test_api_start_is_blocked_without_write_permission(monkeypatch):
+def test_api_start_is_blocked_without_write_permission(owner_account, monkeypatch):
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     from algolab.dashboard import api
-    monkeypatch.setenv("DASH_PASSWORD", "s3cret")
     monkeypatch.delenv("DASH_ALLOW_WRITES", raising=False)
     client = TestClient(api.app)
     res = client.post("/api/algo/start", headers={"Authorization": _basic()})

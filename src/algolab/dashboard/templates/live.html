@@ -86,7 +86,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
  <span class="chip on">DRY_RUN</span><span class="chip warn">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip on" id="kchip">KILL SWITCH OFF</span><span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="propbtn">Prop rules</button><button class="nav-btn" id="persbtn">Personal risk</button><button class="nav-btn" id="cyclebtn">Cycle</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span>
+ <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="propbtn">Prop rules</button><button class="nav-btn" id="persbtn">Personal risk</button><button class="nav-btn" id="cyclebtn">Cycle</button><button class="nav-btn" id="connbtn">Sign in</button><button class="nav-btn" id="acctbtn">Account</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -629,6 +629,176 @@ const closeSet=()=>{q('setmodal').style.display='none'};
 q('setcancel').addEventListener('click',closeSet);
 q('setsave').addEventListener('click',saveSettings);
 q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet()});
+})();
+</script>
+
+<div id="connmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Sign in to MT5 and Forex Factory</b><span class="d">checks only, nothing trades</span></div>
+  <div class="note" id="connbody">Loading...</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button class="nav-btn" id="connrun">Sign in now</button>
+    <button class="nav-btn" id="connclose">Close</button>
+  </div>
+  <div class="note">Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site's terms and any change to its page can stop it working. Passwords are never shown or saved.</div>
+  </div>
+</div>
+<div id="acctmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Account</b><span class="d" id="acctinfo">owner</span></div>
+  <div class="note" id="acctmsg"></div>
+
+  <b class="c">Password</b>
+  <div class="note">Changing the password signs out other browsers.</div>
+  <label class="d">Current password</label><input type="password" id="acct-old" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <label class="d">New password (12+ characters)</label><input type="password" id="acct-new" autocomplete="new-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <button class="nav-btn" id="acct-pwbtn">Change password</button>
+
+  <div style="margin-top:14px"><b class="c">Recovery codes</b> <span class="d" id="acct-codesleft"></span></div>
+  <div class="note">Each code resets the password once. Making new codes voids the old ones. Shown once.</div>
+  <label class="d">Password</label><input type="password" id="acct-pw1" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <button class="nav-btn" id="acct-codesbtn">Make new recovery codes</button>
+  <div id="acct-codes" class="note" style="font-family:ui-monospace,monospace;columns:2"></div>
+
+  <div style="margin-top:14px"><b class="c">Two-factor sign-in (2FA)</b> <span class="d" id="acct-2fa"></span></div>
+  <div id="acct-2fa-off">
+    <div class="note">Optional. After you turn it on, sign-in also asks for a 6-digit code from an authenticator app. Scripts that use Basic auth stop working while it is on.</div>
+    <label class="d">Password</label><input type="password" id="acct-pw2" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <button class="nav-btn" id="acct-totpstart">Set up 2FA</button>
+    <div id="acct-totpsetup" style="display:none;margin-top:8px">
+      <div class="note">Scan this QR code with your authenticator app, then enter the first code it shows.</div>
+      <img id="acct-qr" alt="QR code for the authenticator app" style="background:#fff;padding:8px;width:220px;height:220px">
+      <div class="note">Or type this key: <span id="acct-secret" style="font-family:ui-monospace,monospace"></span></div>
+      <label class="d">6-digit code</label><input id="acct-code1" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+      <button class="nav-btn" id="acct-totpconfirm">Turn on 2FA</button>
+    </div>
+  </div>
+  <div id="acct-2fa-on" style="display:none">
+    <div class="note">2FA is on. To turn it off, enter your password and a current code.</div>
+    <label class="d">Password</label><input type="password" id="acct-pw3" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <label class="d">6-digit code</label><input id="acct-code2" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <button class="nav-btn" id="acct-totpoff">Turn off 2FA</button>
+  </div>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+    <button class="nav-btn" id="acct-logout">Sign out</button>
+    <button class="nav-btn" id="acct-close">Close</button>
+  </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  async function api(method, url, body) {
+    var r = await fetch(url, { method: method, headers: { "Content-Type": "application/json" },
+                              body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+    if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+    var data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      var d = data.detail;
+      throw new Error(typeof d === "string" ? d : "request failed (" + r.status + ")");
+    }
+    return data;
+  }
+
+  // ---- Sign in
+  function line(parent, text) {
+    var p = document.createElement("div");
+    p.textContent = text;
+    parent.appendChild(p);
+  }
+  function renderConnect(res) {
+    var box = $("connbody");
+    box.replaceChildren();
+    if (!res) { line(box, "No sign-in check has run yet. Press \"Sign in now\"."); return; }
+    var m = res.mt5 || {}, f = res.forex_factory || {};
+    if (m.ok) line(box, "MT5: signed in to account " + m.login + " on " + m.server + " (balance " + m.balance + " " + m.currency + ", equity " + m.equity + ")");
+    else line(box, "MT5: not signed in. " + (m.error || ""));
+    if (f.ok) line(box, "Forex Factory: signed in");
+    else line(box, "Forex Factory: not signed in. " + (f.error || ""));
+    if (res.ts) line(box, "Checked " + new Date(res.ts).toLocaleString());
+  }
+  $("connbtn").addEventListener("click", async function () {
+    $("connmodal").style.display = "flex";
+    try { renderConnect((await api("GET", "/api/connect")).result); }
+    catch (e) { $("connbody").textContent = e.message; }
+  });
+  $("connrun").addEventListener("click", async function () {
+    $("connbody").textContent = "Checking MT5 and Forex Factory. This can take up to two minutes...";
+    try { renderConnect((await api("POST", "/api/connect")).result); }
+    catch (e) { $("connbody").textContent = e.message; }
+  });
+  $("connclose").addEventListener("click", function () { $("connmodal").style.display = "none"; });
+  $("connmodal").addEventListener("click", function (e) { if (e.target.id === "connmodal") $("connmodal").style.display = "none"; });
+
+  // ---- Account
+  function msg(text) { $("acctmsg").textContent = text || ""; }
+  async function openAccount() {
+    $("acctmodal").style.display = "flex";
+    msg("");
+    try {
+      var st = await api("GET", "/api/auth/state");
+      $("acctinfo").textContent = st.username ? "signed in as " + st.username : "owner";
+      $("acct-codesleft").textContent = "(" + st.recovery_left + " left)";
+      $("acct-2fa").textContent = st.totp_enabled ? "on" : "off";
+      $("acct-2fa-off").style.display = st.totp_enabled ? "none" : "block";
+      $("acct-2fa-on").style.display = st.totp_enabled ? "block" : "none";
+    } catch (e) { msg(e.message); }
+  }
+  function closeAccount() { $("acctmodal").style.display = "none"; }
+  $("acctbtn").addEventListener("click", openAccount);
+  $("acct-close").addEventListener("click", closeAccount);
+  $("acctmodal").addEventListener("click", function (e) { if (e.target.id === "acctmodal") closeAccount(); });
+  $("acct-logout").addEventListener("click", async function () {
+    try { await api("POST", "/api/auth/logout"); } catch (e) {}
+    location.href = "/login";
+  });
+  $("acct-pwbtn").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/password", { old_password: $("acct-old").value, new_password: $("acct-new").value });
+      $("acct-old").value = ""; $("acct-new").value = "";
+      msg("Password changed. Other browsers were signed out.");
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-codesbtn").addEventListener("click", async function () {
+    try {
+      var res = await api("POST", "/api/account/recovery-codes", { password: $("acct-pw1").value });
+      var box = $("acct-codes");
+      box.replaceChildren();
+      res.recovery_codes.forEach(function (c) { var s = document.createElement("div"); s.textContent = c; box.appendChild(s); });
+      $("acct-codesleft").textContent = "(10 left)";
+      $("acct-pw1").value = "";
+      msg("Save these codes now. They are not shown again.");
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpstart").addEventListener("click", async function () {
+    try {
+      var res = await api("POST", "/api/account/totp/setup", { password: $("acct-pw2").value });
+      $("acct-qr").src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(res.qr_svg)));
+      $("acct-secret").textContent = res.secret;
+      $("acct-totpsetup").style.display = "block";
+      $("acct-pw2").value = "";
+      msg("Scan the code, then enter the first 6-digit code to turn 2FA on.");
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpconfirm").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/totp/confirm", { code: $("acct-code1").value });
+      msg("2FA is on. You will be asked for a code at the next sign-in.");
+      openAccount();
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpoff").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/totp/disable", { password: $("acct-pw3").value, code: $("acct-code2").value });
+      $("acct-pw3").value = ""; $("acct-code2").value = "";
+      msg("2FA is off.");
+      openAccount();
+    } catch (e) { msg(e.message); }
+  });
 })();
 </script>
 </body></html>

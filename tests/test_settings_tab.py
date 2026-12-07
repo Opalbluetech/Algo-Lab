@@ -145,19 +145,21 @@ def test_an_unchanged_trade_setup_writes_no_audit_row(setup_root):
 
 
 # ---- the API: write gate and masking ----------------------------------------------------------------
-def _basic(user="ops", pw="s3cret"):
+def _basic(user="owner", pw="correct-horse"):
     return "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
 
 
 @pytest.fixture
-def client(monkeypatch, root):
+def client(monkeypatch, root, owner_account):
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
     from algolab.dashboard import api
-    monkeypatch.setenv("DASH_PASSWORD", "s3cret")
+    import base64
     monkeypatch.setattr(api, "ROOT", root)
     monkeypatch.setattr(SET, "ROOT", root)
-    return TestClient(api.app), root
+    client = TestClient(api.app)
+    client.headers.update({"Authorization": "Basic " + base64.b64encode(f"owner:{owner_account}".encode()).decode()})
+    return client, root
 
 
 def test_api_secret_write_is_blocked_without_the_flag(client, monkeypatch):

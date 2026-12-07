@@ -6,11 +6,11 @@ code (made automatically at sign-up), or on the machine itself: `algolab owner r
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import io
 import secrets as pysecrets
+import threading
 from pathlib import Path
 
 from algolab.ops import secrets as S
@@ -19,6 +19,7 @@ from algolab.ops import state as st
 FILE = "owner.json"
 MIN_PASSWORD = 12
 RECOVERY_COUNT = 10
+_create_lock = threading.Lock()
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
 
 
@@ -88,15 +89,16 @@ def _recovery_records(codes: list[str]) -> list[dict]:
 
 def create(username: str, password: str) -> list[str]:
     """Creates the owner account and returns the recovery codes. They are shown once, so the caller must show them."""
-    if exists():
-        raise OwnerError("the owner account already exists")
     username = (username or "").strip()
     if not username or len(username) > 64:
         raise OwnerError("choose a username (1 to 64 characters)")
     _validate_password(password)
-    codes = _new_codes()
-    _save({"username": username, "pw": _hash(password), "recovery": _recovery_records(codes),
-           "totp": {"enabled": False}})
+    with _create_lock:
+        if exists():
+            raise OwnerError("the owner account already exists")
+        codes = _new_codes()
+        _save({"username": username, "pw": _hash(password), "recovery": _recovery_records(codes),
+               "totp": {"enabled": False}})
     return codes
 
 
@@ -115,6 +117,15 @@ def change_password(old_password: str, new_password: str) -> None:
     data = _load()
     if not _check(old_password or "", data["pw"]):
         raise OwnerError("the current password is wrong")
+    _validate_password(new_password)
+    data["pw"] = _hash(new_password)
+    _save(data)
+
+
+def set_password_on_this_machine(new_password: str) -> None:
+    """For `algolab owner reset-password`: whoever can run it already has the machine, so no old password or
+    recovery code is asked for. Open browser sessions end when the dashboard restarts."""
+    data = _load()
     _validate_password(new_password)
     data["pw"] = _hash(new_password)
     _save(data)

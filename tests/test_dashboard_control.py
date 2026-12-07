@@ -10,12 +10,11 @@ from algolab.ops import state as st
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, owner_account):
     state = tmp_path / "state"
-    state.mkdir()
+    state.mkdir(exist_ok=True)
     monkeypatch.setattr(st, "STATE_DIR", state)
     monkeypatch.setattr(control, "ROOT", tmp_path)
-    monkeypatch.setenv("DASH_PASSWORD", "correct-horse")
     monkeypatch.delenv("DASH_ALLOW_WRITES", raising=False)
     launched = []
 

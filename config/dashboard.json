@@ -1,5 +1,6 @@
 {
   "max_failed_logins": 5,
   "failure_window_seconds": 300,
-  "lockout_seconds": 900
+  "lockout_seconds": 900,
+  "session_hours": 12
 }

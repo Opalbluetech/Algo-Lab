@@ -2,7 +2,7 @@
 Promote button, which needs DASH_ALLOW_WRITES=true.
 
 Run:  algolab dashboard        (then open http://127.0.0.1:8050)
-Env:  DASH_PASSWORD (required: every request needs it), DASH_HOST (default 127.0.0.1), DASH_PORT (default 8050),
+Env:  (the owner account is created on the FastAPI dashboard's /signup page), DASH_HOST (default 127.0.0.1), DASH_PORT (default 8050),
       DASH_ALLOW_WRITES (default false)"""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import plotly.graph_objects as go
 from dash import ALL, Dash, Input, Output, ctx, dcc, html, no_update
 from flask import Response, request
 
-from algolab.dashboard import security
+from algolab.dashboard import owner, security, sessions
 
 from algolab.memory import store as memory
 from algolab.ops import journal
@@ -273,10 +273,10 @@ app = Dash(__name__, title="AlgoLab")
 
 @app.server.before_request
 def require_login():
-    """Every request, including the Dash callbacks, needs the dashboard password."""
-    if not security.configured_password():
-        return Response("dashboard locked: set DASH_PASSWORD", 503)
-    ok, wait = security.authenticate(request.headers.get("Authorization"))
+    """Every request, including the Dash callbacks, needs the owner's login (Basic auth while 2FA is off)."""
+    if not owner.exists():
+        return Response("no owner account yet: sign up on the FastAPI dashboard first", 503)
+    ok, wait = security.authenticate(request.headers.get("Authorization"), request.cookies.get(sessions.COOKIE))
     if wait > 0:
         return Response("too many failed logins: try again later", 429, {"Retry-After": str(int(wait) + 1)})
     if not ok:
@@ -349,7 +349,9 @@ def render_tab(tab: str, _):
 
 
 def main() -> None:
-    security.require_password_for_start()   # refuse to start unlocked, even on localhost
+    notice = security.owner_missing_notice()
+    if notice:
+        print(notice, flush=True)
     app.run(host=os.getenv("DASH_HOST", "127.0.0.1"), port=int(os.getenv("DASH_PORT", "8050")))
 
 

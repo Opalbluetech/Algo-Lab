@@ -133,3 +133,12 @@ def test_unreadable_file_fails_closed(state_dir):
     assert owner.status()["unreadable"] is True
     with pytest.raises(owner.OwnerError):
         owner.create("alice", PW)
+
+
+def test_reset_on_this_machine_needs_no_old_password():
+    owner.create("alice", PW)
+    owner.set_password_on_this_machine("machine set 1234")
+    assert owner.verify_password("alice", "machine set 1234")
+    with pytest.raises(owner.OwnerError):
+        owner.set_password_on_this_machine("short")
+    assert owner.verify_password("alice", "machine set 1234")

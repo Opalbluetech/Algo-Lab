@@ -1,7 +1,8 @@
 """FastAPI server for the AlgoLab dashboard: the live page, the discovery page, and a small JSON API.
 
-Run:  DASH_PASSWORD=... uvicorn algolab.dashboard.api:app --host 127.0.0.1 --port 8050
-Every route needs the DASH_PASSWORD (HTTP Basic). Without it, every request is refused (see security.py).
+Run:  python -m algolab.dashboard.api   (then open http://127.0.0.1:8050 and sign up as owner)
+Every route needs a signed-in session (the owner signs in at /login) or, for scripts, HTTP Basic with the owner's
+username and password while 2FA is off. Until the owner account exists, pages go to /signup (see security.py).
 Writes are limited to three actions: start (needs DASH_ALLOW_WRITES=true), stop (always allowed), promote, which
 adds a DISABLED entry to framework.json, and prop, which edits the active prop-firm rules (validated and audited;
 applies from the next cycle). Start, promote and prop need DASH_ALLOW_WRITES=true. Nothing here enables a
@@ -11,11 +12,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
 from algolab import discovery_promote as dp
-from algolab.dashboard import control, panels, personal_edit, prop_edit, security, settings
+from algolab.dashboard import control, owner, panels, personal_edit, prop_edit, security, sessions, settings
 from algolab.framework.personal import PersonalError
 from algolab.dashboard import trade_setup as ts
 from algolab.dashboard.panels import JobBusy
@@ -28,19 +30,187 @@ REPORTS = ROOT / "reports"
 app = FastAPI(title="AlgoLab dashboard")
 
 
+PAGES = ("/", "/live.html", "/discovery", "/discovery.html")
+SIGN_IN_PAGES = ("/login", "/signup", "/forgot")
+
+
 @app.middleware("http")
 async def require_login(request: Request, call_next):
-    """Every route, including the pages, needs the dashboard password. Refuses everything when none is set."""
-    if not security.configured_password():
-        return JSONResponse({"detail": "dashboard locked: set DASH_PASSWORD"}, status_code=503)
-    ok, wait = security.authenticate(request.headers.get("authorization"))
+    """Every route needs a signed-in session, except the sign-in pages and their /api/auth/ calls. Before the
+    owner exists, pages go to /signup and the API answers 503."""
+    path = request.url.path
+    if path in SIGN_IN_PAGES or path.startswith("/api/auth/"):
+        return await call_next(request)
+    is_page = path in PAGES
+    if not owner.exists():
+        if is_page:
+            return RedirectResponse("/signup", status_code=303)
+        return JSONResponse({"detail": "no owner account yet: open /signup"}, status_code=503)
+    ok, wait = security.authenticate(request.headers.get("authorization"), request.cookies.get(sessions.COOKIE))
     if wait > 0:
-        return JSONResponse({"detail": "too many failed logins: try again later"}, status_code=429,
+        return JSONResponse({"detail": "too many failed attempts: try again later"}, status_code=429,
                             headers={"Retry-After": str(int(wait) + 1)})
     if not ok:
-        return JSONResponse({"detail": "login required"}, status_code=401,
-                            headers={"WWW-Authenticate": security.REALM})
+        if is_page:
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail": "login required"}, status_code=401)
     return await call_next(request)
+
+
+class Credentials(BaseModel):
+    username: str = ""
+    password: str = ""
+    code: str = ""
+
+
+class Recovery(BaseModel):
+    recovery_code: str = ""
+    new_password: str = ""
+    code: str = ""
+
+
+class PasswordChange(BaseModel):
+    old_password: str = ""
+    new_password: str = ""
+
+
+class PasswordOnly(BaseModel):
+    password: str = ""
+
+
+class PasswordAndCode(BaseModel):
+    password: str = ""
+    code: str = ""
+
+
+class CodeOnly(BaseModel):
+    code: str = ""
+
+
+def _set_session(request: Request, response: Response, token: str) -> None:
+    response.set_cookie(sessions.COOKIE, token, max_age=int(security.session_seconds()), httponly=True,
+                        samesite="strict", secure=request.url.scheme == "https", path="/")
+
+
+def _owner_error(e: owner.OwnerError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/login", response_class=HTMLResponse)
+@app.get("/signup", response_class=HTMLResponse)
+@app.get("/forgot", response_class=HTMLResponse)
+def sign_in_page():
+    return _page("auth.html")
+
+
+@app.get("/api/auth/state")
+def auth_state(request: Request):
+    return {**owner.status(), "signed_in": sessions.store.valid(request.cookies.get(sessions.COOKIE))}
+
+
+@app.post("/api/auth/signup")
+def auth_signup(body: Credentials, request: Request, response: Response):
+    try:
+        codes = owner.create(body.username, body.password)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+    _set_session(request, response, sessions.store.create(security.session_seconds()))
+    return {"recovery_codes": codes}
+
+
+@app.post("/api/auth/login")
+def auth_login(body: Credentials, request: Request, response: Response):
+    token, wait = security.login(body.username, body.password, body.code)
+    if wait > 0:
+        raise HTTPException(status_code=429, detail="too many failed attempts: try again later",
+                            headers={"Retry-After": str(int(wait) + 1)})
+    if token is None:
+        raise HTTPException(status_code=401, detail=security.WRONG)
+    _set_session(request, response, token)
+    return {"ok": True}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(request: Request, response: Response):
+    sessions.store.drop(request.cookies.get(sessions.COOKIE))
+    response.delete_cookie(sessions.COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.post("/api/auth/recover")
+def auth_recover(body: Recovery):
+    """Recovery: a one-time recovery code and a new password. Every session is signed out afterwards."""
+    try:
+        ok, wait = security.recover(body.recovery_code, body.new_password, body.code)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+    if wait > 0:
+        raise HTTPException(status_code=429, detail="too many failed attempts: try again later",
+                            headers={"Retry-After": str(int(wait) + 1)})
+    if not ok:
+        raise HTTPException(status_code=401, detail="the recovery code or 2FA code is not right")
+    return {"ok": True}
+
+
+@app.get("/api/connect")
+def connect_last():
+    from algolab.live import connect
+    return {"result": connect.last_result(), "running": False}
+
+
+@app.post("/api/connect")
+def connect_run():
+    """The Sign in button: checks the MT5 account and the Forex Factory login. Nothing here trades."""
+    from algolab.live import connect
+    try:
+        return {"result": connect.run_checks(), "running": False}
+    except connect.ConnectError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/account/password")
+def account_password(body: PasswordChange, request: Request, response: Response):
+    try:
+        owner.change_password(body.old_password, body.new_password)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+    sessions.store.drop_all()
+    _set_session(request, response, sessions.store.create(security.session_seconds()))
+    return {"ok": True}
+
+
+@app.post("/api/account/recovery-codes")
+def account_recovery_codes(body: PasswordOnly):
+    try:
+        return {"recovery_codes": owner.regenerate_recovery_codes(body.password)}
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+
+
+@app.post("/api/account/totp/setup")
+def account_totp_setup(body: PasswordOnly):
+    try:
+        return owner.totp_setup(body.password)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+
+
+@app.post("/api/account/totp/confirm")
+def account_totp_confirm(body: CodeOnly):
+    try:
+        owner.totp_confirm(body.code)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+    return {"ok": True}
+
+
+@app.post("/api/account/totp/disable")
+def account_totp_disable(body: PasswordAndCode):
+    try:
+        owner.totp_disable(body.password, body.code)
+    except owner.OwnerError as e:
+        raise _owner_error(e)
+    return {"ok": True}
 
 
 def _require_writes() -> None:
@@ -304,12 +474,14 @@ def validate_start():
 
 
 def main() -> None:
-    """Starts the dashboard (used by `algolab dashboard` and the Docker service). Refuses to start without
-    DASH_PASSWORD. Host and port come from DASH_HOST (default 127.0.0.1) and DASH_PORT (default 8050)."""
+    """Starts the dashboard (used by `algolab dashboard` and the service units). Host and port come from DASH_HOST
+    (default 127.0.0.1) and DASH_PORT (default 8050). Starts even before the owner exists: the first visit
+    goes to /signup."""
     import os
     import uvicorn
-    from algolab.dashboard import security as sec
-    sec.require_password_for_start()
+    notice = security.owner_missing_notice()
+    if notice:
+        print(notice, flush=True)
     uvicorn.run(app, host=os.getenv("DASH_HOST", "127.0.0.1"), port=int(os.getenv("DASH_PORT", "8050")))
 
 
