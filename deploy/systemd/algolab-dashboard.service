@@ -1,0 +1,20 @@
+[Unit]
+Description=AlgoLab dashboard (control panel: cycle start/stop/reset, settings). Runs on the host so cycles can use Wine.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=algo
+WorkingDirectory=/opt/algolab
+EnvironmentFile=/opt/algolab/.env
+Environment=ALGOLAB_PROFILE=vps
+Environment=DASH_HOST=127.0.0.1
+Environment=DASH_PORT=8050
+Environment=MT5_WINEPREFIX=/home/algo/.mt5
+ExecStart=/opt/algolab/.venv/bin/python -m algolab.dashboard.api
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

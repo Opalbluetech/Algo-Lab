@@ -22,7 +22,7 @@ sed -i "s#/home/algo/#/home/${APP_USER}/#g" /etc/systemd/system/algolab-*.servic
 sed -i "s/^Environment=ALGOLAB_APP_USER=.*/Environment=ALGOLAB_APP_USER=${APP_USER}/" /etc/systemd/system/algolab-app.service
 
 systemctl daemon-reload
-systemctl enable --now algolab-mt5.service
+systemctl enable --now algolab-mt5.service algolab-dashboard.service
 systemctl enable --now algolab-pipeline.timer algolab-health.timer \
   algolab-backup.timer algolab-framework.timer
 systemctl enable algolab-app.service

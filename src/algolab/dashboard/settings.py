@@ -22,8 +22,18 @@ from algolab.profile import ROOT
 GROUPS = {
     "mt5": (("MT5_PASSWORD", "MT5 password"), ("DEPTH_FEED_KEY", "Depth feed key")),
     "forex_factory": (("FF_LOGIN", "Forex Factory login"), ("FF_PASSWORD", "Forex Factory password")),
+    "telegram": (("TELEGRAM_BOT_TOKEN", "Telegram bot token"),),
+    "anthropic": (("ANTHROPIC_API_KEY", "Anthropic API key"),),
+    "ollama": (("OLLAMA_API_KEY", "Ollama API key"),),
 }
 SETTABLE = {k for group in GROUPS.values() for k, _ in group}
+# Not secret, saved as plain text in .env and shown in full.
+PLAIN_GROUPS = {
+    "mt5": (("MT5_LOGIN", "MT5 login"), ("MT5_SERVER", "MT5 server")),
+    "telegram": (("TELEGRAM_CHAT_ID", "Telegram chat ID"),),
+    "ollama": (("OLLAMA_URL", "Ollama URL"), ("OLLAMA_MODEL", "Ollama model")),
+}
+PLAIN_SETTABLE = {k for group in PLAIN_GROUPS.values() for k, _ in group}
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -76,6 +86,9 @@ def status(root=ROOT) -> dict:
     window = json.loads(_prop(root).read_text(encoding="utf-8")).get("session_window_ist")
     out["session_window"] = ({"start": window["start"], "end": window["end"]} if window else None)
     out["peg_topup_attempts"] = int(json.loads(_risk(root).read_text(encoding="utf-8"))["peg_topup_attempts"])
+    raw = S._parse(env) if env.exists() else {}
+    out["plain_values"] = {k: raw.get(k, "") for k in PLAIN_SETTABLE}
+    out["plain_groups"] = {g: [{"key": k, "label": label} for k, label in fields] for g, fields in PLAIN_GROUPS.items()}
     return out
 
 
@@ -92,6 +105,24 @@ def save_secret(key: str, value: str, *, root=ROOT, allow_writes: bool) -> dict:
     new = masked(env, key)
     _audit(key, old, new["masked"])
     return new
+
+
+def save_plain(key: str, value: str, *, root=ROOT, allow_writes: bool) -> dict:
+    """Saves one non-secret setting (MT5 login or server, Telegram chat ID, Ollama URL or model) to .env."""
+    if not allow_writes:
+        raise SettingsError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
+    if key not in PLAIN_SETTABLE:
+        raise SettingsError(f"{key} is not a plain settings field")
+    if not isinstance(value, str) or not value.strip():
+        raise SettingsError(f"{key}: value is empty")
+    env = _env(root)
+    old = S._parse(env).get(key, "") if env.exists() else ""
+    try:
+        S.write_plain(env, {key: value.strip()})
+    except S.SecretsError as e:
+        raise SettingsError(str(e)) from e
+    _audit(key, old, value.strip())
+    return {"key": key, "value": value.strip()}
 
 
 def save_forex_factory(*, scraper_enabled, fetch_time_ist, root=ROOT, allow_writes: bool) -> dict:

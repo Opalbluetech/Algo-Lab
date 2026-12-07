@@ -71,7 +71,7 @@ Then, once:
 sudo bash /opt/algolab/deploy/ctl.sh start
 ```
 
-This starts the headless MT5 service, the pipeline, health and backup timers, and the Docker services (MCP server and dashboard). Start does not enable trading.
+This starts the dashboard, the headless MT5 service, the framework, pipeline, health and backup timers, and the MCP server. Start does not enable trading.
 
 Dashboard: it listens on `127.0.0.1:8050` on the server only. Open it from your PC through an SSH tunnel: `ssh -L 8050:127.0.0.1:8050 <user>@<server-ip>`, then http://127.0.0.1:8050. (The firewall rule for port 8050 does not expose it, because Docker binds it to localhost.)
 
@@ -83,7 +83,7 @@ Dashboard: it listens on `127.0.0.1:8050` on the server only. Open it from your 
 sudo bash /opt/algolab/deploy/ctl.sh stop
 ```
 
-This turns the kill switch on first, then stops the timers, the MT5 service and the Docker services. To allow trading again later, after `start`: `sudo -u <app user> /opt/algolab/.venv/bin/algolab resume`.
+This turns the kill switch on first, then stops the timers, the MT5 service and the MCP server. The dashboard stays up, so you can still press Start from the browser. To allow trading again later, after `start`: `sudo -u <app user> /opt/algolab/.venv/bin/algolab resume`.
 
 ---
 
@@ -113,12 +113,26 @@ To run one live cycle by hand (it still obeys the kill switch and `DRY_RUN`): `b
 
 ---
 
+## Dashboard controls (all environments)
+
+Open the dashboard (see the environment sections for the address), then use the top bar:
+
+- **Cycle:** Start cycle clears the kill switch and runs one cycle now through every gate. Stop cycle engages the kill switch. Reset cycle archives the last-cycle reports (to `state/archive/`) and clears a stale lock. Reset is refused while a cycle is running. It never touches the kill switch, the journal, open positions or settings.
+- **Settings:** MT5 login and server, MT5 password, depth feed key, Forex Factory login and password, Telegram chat ID and bot token, Anthropic key, Ollama URL, model and key. Secrets are encrypted in `.env` (`ALGOLAB_KEY_FILE` points at the key file, outside the repo). A saved secret is never shown again. Cycles read `.env` when they start, so new values apply from the next cycle.
+- **Start, reset and save need `DASH_ALLOW_WRITES=true`** in `.env` (or the environment). Stop is always allowed. Without it the buttons are disabled and say why.
+
+Start can place orders. It runs a real cycle, so with `DRY_RUN=false` and the gates passed it trades. Leave `DRY_RUN=true` until the validation and demo checks below are done.
+
+Plain HTTP sends the dashboard password on every request. Keep the dashboard on localhost, behind an SSH tunnel or a private VPN, not on the open internet.
+
+---
+
 ## Automatic operation (what starts by itself)
 
 | | Dashboard | Live cycle (every 5 min) | Starts when |
 |---|---|---|---|
 | Windows | `AlgoLab-Dashboard` task, http://127.0.0.1:8050 | `AlgoLab-Framework` task (existing) | you log in |
-| Ubuntu VPS | Docker dashboard, restarted by `algolab-app.service` | `algolab-framework.timer` + `algolab-mt5.service` | the server boots |
+| Ubuntu VPS | `algolab-dashboard.service` (host, port 8050) | `algolab-framework.timer` + `algolab-mt5.service` | the server boots |
 | Codespaces | `scripts/codespace.sh` (needs `DASH_PASSWORD`) | `scripts/codespace_scheduler.sh` | the codespace starts or resumes |
 
 Starting these does not place orders by itself. Each cycle still passes every gate:

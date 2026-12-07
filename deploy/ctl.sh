@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts, stops and checks AlgoLab on the Ubuntu VPS. Run with sudo.
 #
-#   sudo bash deploy/ctl.sh start     MT5 terminal, timers, Docker services (MCP, dashboard)
-#   sudo bash deploy/ctl.sh stop      kill switch ON, timers off, MT5 and Docker services stopped
+#   sudo bash deploy/ctl.sh start     dashboard, MT5 terminal, timers, MCP server
+#   sudo bash deploy/ctl.sh stop      kill switch ON, timers off, MT5 and MCP stopped (dashboard stays up)
 #   sudo bash deploy/ctl.sh status    kill switch, services, timers, Docker services
 #
 # start does NOT clear the kill switch. After a stop, trading stays off until you run:
@@ -31,26 +31,28 @@ kill_state() { [[ -f "$APP_DIR/state/KILL" ]] && echo "ON" || echo "off"; }
 
 case "${1:-}" in
   start)
+    systemctl start algolab-dashboard.service
     systemctl start algolab-mt5.service
     systemctl start "${TIMERS[@]}"
-    docker_compose "up -d"
+    docker_compose "up -d mcp"
     echo "Started. Kill switch: $(kill_state)."
     if [[ "$(kill_state)" == "ON" ]]; then
       echo "Trading is OFF. To allow trading: sudo -u $APP_USER $ALGOLAB resume"
     fi
-    echo "Dashboard: http://127.0.0.1:8050 on the server (use an SSH tunnel, see doc/agent/runit.md)."
+    echo "Dashboard: http://127.0.0.1:8050 on the server (SSH tunnel, see doc/agent/runit.md). It stays up after stop."
     ;;
   stop)
     # Kill switch first, so a cycle that starts during the stop cannot trade.
     sudo -u "$APP_USER" "$ALGOLAB" kill || echo "WARNING: could not engage the kill switch"
     systemctl stop "${TIMERS[@]}"
     systemctl stop algolab-mt5.service
-    docker_compose "stop"
+    docker_compose "stop mcp"
     echo "Stopped. Kill switch: $(kill_state)."
     ;;
   status)
     echo "Kill switch: $(kill_state)"
     echo "MT5 service: $(systemctl is-active algolab-mt5.service)"
+    echo "Dashboard service: $(systemctl is-active algolab-dashboard.service)"
     systemctl --no-pager list-timers 'algolab-*'
     docker_compose "ps"
     ;;

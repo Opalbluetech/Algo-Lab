@@ -255,6 +255,44 @@ def validate_job_panel():
     return panels.validate_job()
 
 
+@app.get("/api/cycle")
+def cycle_get():
+    """Kill switch, whether a cycle is running, the last cycle report, and whether writes are enabled."""
+    return control.cycle_status()
+
+
+@app.post("/api/cycle/start")
+def cycle_start():
+    """Clears the kill switch and starts one cycle now, through every gate. Needs DASH_ALLOW_WRITES=true."""
+    _require_writes()
+    return control.start_cycle()
+
+
+@app.post("/api/cycle/stop")
+def cycle_stop():
+    """Engages the kill switch: no new orders from the next cycle. Always allowed."""
+    return control.stop_algo("cycle stopped from dashboard")
+
+
+@app.post("/api/cycle/reset")
+def cycle_reset():
+    """Archives the last-cycle reports and clears a stale lock. Refused while a cycle runs. Needs writes."""
+    _require_writes()
+    try:
+        return control.reset_cycle()
+    except control.CycleError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.put("/api/settings/plain")
+def settings_plain(body: dict = Body(...)):
+    _require_writes()
+    try:
+        return settings.save_plain(body.get("key"), body.get("value"), root=ROOT, allow_writes=True)
+    except settings.SettingsError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @app.post("/api/validate")
 def validate_start():
     """Runs `algolab validate` in the background. Needs DASH_ALLOW_WRITES=true. One run at a time."""

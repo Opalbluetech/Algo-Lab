@@ -86,7 +86,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
  <span class="chip on">DRY_RUN</span><span class="chip warn">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip on" id="kchip">KILL SWITCH OFF</span><span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="propbtn">Prop rules</button><button class="nav-btn" id="persbtn">Personal risk</button><button id="kbtn">STOP</button><span class="c" id="clk"></span>
+ <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="propbtn">Prop rules</button><button class="nav-btn" id="persbtn">Personal risk</button><button class="nav-btn" id="cyclebtn">Cycle</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -502,6 +502,132 @@ setInterval(step,700);step();draw();
  $('setupbtn').addEventListener('click',open);$('setupcancel').addEventListener('click',close);$('setupsave').addEventListener('click',save);
  $('setupadd').addEventListener('click',addSym);$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
  $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
+})();
+</script>
+<div id="cyclemodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Cycle control</b><span class="d">live framework cycle</span></div>
+  <div class="note" id="cycstatus">Loading...</div>
+  <div class="note" id="cycmsg"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button class="nav-btn" id="cycstart">Start cycle</button>
+    <button class="nav-btn" id="cycstop">Stop cycle</button>
+    <button class="nav-btn" id="cycreset">Reset cycle</button>
+    <button class="nav-btn" id="cycclose">Close</button>
+  </div>
+  <div class="note">Start clears the kill switch and runs one cycle now through every gate. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.</div>
+  </div>
+</div>
+<div id="setmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Settings and credentials</b><span class="d">.env, secrets encrypted</span></div>
+  <div class="note">A saved secret is never shown again: the box stays empty, and the status shows its last four characters. Leave a box empty to keep the current value. New values apply from the next cycle.</div>
+  <div id="setfields" style="display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px"></div>
+  <div class="note" id="setmsg"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setcancel">Cancel</button><button class="nav-btn" id="setsave">Save</button></div>
+  </div>
+</div>
+<script>
+(()=>{
+const q=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let cycTimer=null,setState={secret:{},plain:{}};
+const note=(id,msg,cls)=>{const m=q(id);m.textContent=msg;m.className='note '+(cls||'')};
+async function call(method,path,body){
+  const opt={method,headers:{}};
+  if(body!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+  const r=await fetch('api/'+path,opt);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
+  return j;
+}
+
+/* ---- Cycle control ---- */
+function renderCycle(j){
+  const last=j.last_cycle||{};
+  const lastTxt=last.ts?(last.ts+(last.error?' - error: '+last.error:'')):'none yet';
+  q('cycstatus').innerHTML=`Kill switch: <b>${j.kill?'ON (no new orders)':'off'}</b><br>Cycle running: <b>${j.cycle_running?'yes':'no'}</b><br>Last cycle: ${esc(lastTxt)}`;
+  q('cycstart').disabled=!j.writes_enabled;
+  q('cycreset').disabled=!j.writes_enabled;
+  if(!j.writes_enabled)note('cycmsg','Start and reset are disabled: set DASH_ALLOW_WRITES=true in .env and restart the dashboard. Stop is always available.','r');
+}
+async function loadCycle(){
+  try{renderCycle(await call('GET','cycle'))}catch(e){note('cycmsg','Could not read cycle status: '+e.message,'r')}
+}
+async function cycAct(path,label,ask){
+  if(ask&&!confirm(ask))return;
+  note('cycmsg',label+'...');
+  try{
+    const j=await call('POST','cycle/'+path);
+    let msg=label+' done.';
+    if(j.started===false)msg=label+' not started: '+j.why+'.';
+    if(j.started===true)msg=label+' started (pid '+j.pid+'). Check the log in logs/cycle_run.log.';
+    if(j.archived)msg=label+' done. Archived: '+(j.archived.length?j.archived.join(', '):'nothing to archive')+'.';
+    note('cycmsg',msg,'a');
+  }catch(e){note('cycmsg',label+' failed: '+e.message,'r')}
+  loadCycle();
+}
+q('cyclebtn').addEventListener('click',()=>{q('cyclemodal').style.display='flex';loadCycle();cycTimer=setInterval(loadCycle,5000)});
+const closeCycle=()=>{q('cyclemodal').style.display='none';clearInterval(cycTimer);cycTimer=null};
+q('cycclose').addEventListener('click',closeCycle);
+q('cyclemodal').addEventListener('click',e=>{if(e.target.id==='cyclemodal')closeCycle()});
+q('cycstart').addEventListener('click',()=>cycAct('start','Start cycle','Start one cycle now? It places orders only if DRY_RUN=false and every gate allows it.'));
+q('cycstop').addEventListener('click',()=>cycAct('stop','Stop cycle'));
+q('cycreset').addEventListener('click',()=>cycAct('reset','Reset cycle','Archive the last-cycle reports and clear a stale lock? The journal, open positions and settings are not touched.'));
+
+/* ---- Settings and credentials ---- */
+const FIELDS=[
+  ['MT5_LOGIN','MT5 login (account number)',false],['MT5_SERVER','MT5 server',false],['MT5_PASSWORD','MT5 password',true],
+  ['DEPTH_FEED_KEY','Depth feed key',true],
+  ['FF_LOGIN','Forex Factory login',true],['FF_PASSWORD','Forex Factory password',true],
+  ['TELEGRAM_CHAT_ID','Telegram chat ID',false],['TELEGRAM_BOT_TOKEN','Telegram bot token',true],
+  ['ANTHROPIC_API_KEY','Anthropic API key',true],
+  ['OLLAMA_URL','Ollama URL',false],['OLLAMA_MODEL','Ollama model',false],['OLLAMA_API_KEY','Ollama API key',true]];
+async function loadSettings(){
+  try{
+    const j=await call('GET','settings');
+    const secret={};
+    Object.values(j).forEach(v=>{if(Array.isArray(v))v.forEach(x=>{if(x&&x.key)secret[x.key]=x})});
+    setState={secret,plain:j.plain_values||{}};
+    const box=q('setfields');box.innerHTML='';
+    FIELDS.forEach(([k,label,isSecret])=>{
+      const lab=document.createElement('span');lab.textContent=label;
+      const inp=document.createElement('input');
+      inp.id='set_'+k;inp.autocomplete='off';
+      inp.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:3px;width:100%';
+      if(isSecret){
+        const st=secret[k];
+        inp.type='password';
+        inp.placeholder=(st&&st.set)?('set: '+st.masked+' (type to replace)'):'not set';
+      }else{
+        inp.type='text';inp.value=setState.plain[k]||'';
+      }
+      box.append(lab,inp);
+    });
+    note('setmsg','');
+  }catch(e){note('setmsg','Could not load settings: '+e.message,'r')}
+}
+async function saveSettings(){
+  const jobs=[];
+  FIELDS.forEach(([k,label,isSecret])=>{
+    const v=q('set_'+k).value.trim();
+    if(!v)return;
+    if(isSecret)jobs.push(['settings/secret',k,v]);
+    else if(v!==(setState.plain[k]||''))jobs.push(['settings/plain',k,v]);
+  });
+  if(!jobs.length){note('setmsg','Nothing to save.');return}
+  let done=0;const errs=[];
+  for(const [path,k,v] of jobs){
+    try{await call('PUT',path,{key:k,value:v});done++}catch(e){errs.push(k+': '+e.message)}
+  }
+  note('setmsg',`Saved ${done} of ${jobs.length}.`+(errs.length?' Refused: '+errs.join('; '):' Secrets are encrypted in .env.'),errs.length?'r':'a');
+  loadSettings();
+}
+q('setbtn').addEventListener('click',()=>{q('setmodal').style.display='flex';loadSettings()});
+const closeSet=()=>{q('setmodal').style.display='none'};
+q('setcancel').addEventListener('click',closeSet);
+q('setsave').addEventListener('click',saveSettings);
+q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet()});
 })();
 </script>
 </body></html>

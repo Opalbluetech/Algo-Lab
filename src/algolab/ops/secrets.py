@@ -27,7 +27,8 @@ from typing import Mapping
 log = logging.getLogger("algolab.secrets")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SECRET_KEYS = ("MT5_PASSWORD", "FF_LOGIN", "FF_PASSWORD", "DEPTH_FEED_KEY")
+SECRET_KEYS = ("MT5_PASSWORD", "FF_LOGIN", "FF_PASSWORD", "DEPTH_FEED_KEY",
+               "TELEGRAM_BOT_TOKEN", "ANTHROPIC_API_KEY", "OLLAMA_API_KEY")
 PREFIX = "ENC:"
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MAX_VALUE_LEN = 4096

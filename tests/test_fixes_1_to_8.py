@@ -135,10 +135,14 @@ def test_api_start_is_blocked_without_write_permission(monkeypatch):
 
 # --- fix 5: compose wiring -----------------------------------------------------------------------
 
-def test_compose_dashboard_state_mount_is_writable():
-    text = (ROOT / "docker-compose.yml").read_text()
-    assert "./state:/app/state" in text
-    assert "./state:/app/state:ro" not in text    # Stop must be able to write state/KILL
+def test_dashboard_can_always_write_the_kill_switch():
+    """Stop must be able to write state/KILL. The dashboard runs as a host service now (it was a container
+    with a state mount before): no read-only state mount in compose, and no systemd sandboxing that hides state/."""
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert "./state:/app/state:ro" not in compose
+    unit = (ROOT / "deploy" / "systemd" / "algolab-dashboard.service").read_text()
+    for blocked in ("ProtectSystem", "ReadOnlyPaths", "InaccessiblePaths", "ProtectHome"):
+        assert blocked not in unit
 
 
 # --- fix 6: lot sizing float edge ----------------------------------------------------------------
