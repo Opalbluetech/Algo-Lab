@@ -11,6 +11,8 @@ dependencies = [
   "numpy>=2.0,<3",
   "plotly>=5.22,<7",
   "dash>=2.17,<4",
+  "flask>=3.0,<4",
+  "cryptography==50.0.1",
   "fastapi>=0.110,<1",
   "uvicorn>=0.29,<1",
   "scikit-learn>=1.5,<2",

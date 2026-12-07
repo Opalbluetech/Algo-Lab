@@ -73,6 +73,7 @@ function Install-Python-Deps {
   Run $Py -m pip install -r (Join-Path $Root "requirements.txt")
   Run $Py -m pip install -r (Join-Path $Root "requirements-live.txt")
   Run $Py -m pip install -e $Root
+  Run $Py (Join-Path $Root "scripts\check_deps.py")
 }
 
 function Prepare-Folders-And-Env {

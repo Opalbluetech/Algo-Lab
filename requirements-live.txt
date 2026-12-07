@@ -3,5 +3,3 @@
 # Pin the exact version you tested (run `pip show MetaTrader5`) so upgrades are deliberate:
 # MetaTrader5==X.Y.Z
 MetaTrader5>=5.0.45; sys_platform == "win32"
-# Encrypted secrets in .env (src/algolab/ops/secrets.py). Pinned: upgrades are deliberate.
-cryptography==50.0.1

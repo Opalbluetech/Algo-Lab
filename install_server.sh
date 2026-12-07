@@ -103,7 +103,9 @@ sudo -u "$APP_USER" bash -lc "
   uv python install 3.13
   uv venv -p 3.13 .venv
   . .venv/bin/activate
+  uv pip install -r requirements.txt
   uv pip install -e .
+  python scripts/check_deps.py
 "
 
 if [[ ! -f "$APP_DIR/.env" ]]; then

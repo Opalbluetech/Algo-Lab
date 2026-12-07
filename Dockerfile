@@ -8,6 +8,10 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
+# Pinned dependencies first, so this layer is reused when only code changes.
+COPY requirements.txt ./
+RUN pip install -r requirements.txt
+
 COPY pyproject.toml ./
 COPY src ./src
 COPY config ./config

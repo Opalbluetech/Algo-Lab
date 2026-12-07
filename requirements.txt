@@ -1,10 +1,11 @@
-# AlgoLab core dependencies. Works on Windows and Ubuntu (VPS).
+# AlgoLab core dependencies. Installed on Windows, Ubuntu (VPS), the Dockerfile and Codespaces.
 # Each line has a floor and a cap at the next major version, so an upgrade never jumps a breaking major release
 # silently. Windows-only packages are installed by requirements-live.txt (marker-guarded).
 pandas>=2.2,<3
 numpy>=2.0,<3
 plotly>=5.22,<7
 dash>=2.17,<4
+flask>=3.0,<4                # dashboard/app.py imports flask directly (dash needs it too)
 scikit-learn>=1.5,<2
 joblib>=1.4,<2
 optuna>=3.6,<5
@@ -12,6 +13,11 @@ python-dotenv>=1.0,<2
 httpx>=0.27,<1
 mcp>=1.2,<2
 anthropic>=0.40,<1
-MetaTrader5>=5.0.45,<6; sys_platform == "win32"
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
+# Encrypted secrets in .env (src/algolab/ops/secrets.py). Pinned: upgrades are deliberate.
+cryptography==50.0.1
+MetaTrader5>=5.0.45,<6; sys_platform == "win32"
+
+# Optional, not installed by default: numba makes the discovery tool ~10-20x faster. Its import is guarded.
+# numba>=0.60,<1
