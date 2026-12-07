@@ -5,13 +5,18 @@ FROM mcr.microsoft.com/devcontainers/python:1-3.13-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# Separate RUN steps: a failed build names the step that failed. Downloads and apt retry on transient network errors.
 RUN dpkg --add-architecture i386 \
- && mkdir -pm755 /etc/apt/keyrings \
- && wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
- && wget -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/debian/dists/bookworm/winehq-bookworm.sources \
- && apt-get update \
- && apt-get install -y --install-recommends winehq-stable \
- && apt-get install -y --no-install-recommends \
+ && mkdir -pm755 /etc/apt/keyrings
+
+RUN wget --tries=5 --retry-connrefused -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
+ && wget --tries=5 --retry-connrefused -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/debian/dists/bookworm/winehq-bookworm.sources
+
+RUN apt-get -o Acquire::Retries=5 update
+
+RUN apt-get -o Acquire::Retries=5 install -y --install-recommends winehq-stable
+
+RUN apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
       winetricks cabextract p7zip-full winbind \
       xvfb x11vnc novnc websockify procps \
       chromium \
