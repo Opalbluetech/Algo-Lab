@@ -12,7 +12,10 @@ RUN dpkg --add-architecture i386 \
 RUN wget --tries=5 --retry-connrefused -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key \
  && wget --tries=5 --retry-connrefused -qNP /etc/apt/sources.list.d/ https://dl.winehq.org/wine-builds/debian/dists/bookworm/winehq-bookworm.sources
 
-RUN apt-get -o Acquire::Retries=5 update
+# The base image ships a Yarn apt source (dl.yarnpkg.com) whose signing key is not installed, so apt
+# refuses the whole update (exit 100). Yarn is not used here, so drop that source before updating.
+RUN grep -rl 'dl.yarnpkg.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f \
+ && apt-get -o Acquire::Retries=5 update
 
 RUN apt-get -o Acquire::Retries=5 install -y --install-recommends winehq-stable
 
