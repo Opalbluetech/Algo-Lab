@@ -48,6 +48,8 @@ Setup:
 - Ubuntu: `sudo bash install_server.sh <TRUSTED_IP>`, then `sudo bash deploy/install_ops.sh`. The first MT5 login is in the xRDP desktop (`mt5-gui`); after that the headless service keeps the terminal running.
 - Codespaces: create a Codespaces secret `VNC_PASSWORD`, then create the codespace. Open port 6080 (noVNC), log in to MT5 once, keep `DRY_RUN=true`.
 
+Run, stop and status commands for each environment: [doc/agent/runit.md](doc/agent/runit.md).
+
 Notes: the project requires Python 3.13 (`pyproject.toml`). The MT5 terminal must be running and logged in for the live cycle to connect; if it is not, the cycle fails closed. Codespaces stops when idle, so MT5 has to be started again after a resume (`startup.sh` does this).
 
 ## Schedule
