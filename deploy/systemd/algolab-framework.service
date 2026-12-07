@@ -12,5 +12,7 @@ EnvironmentFile=/opt/algolab/.env
 Environment=ALGOLAB_PROFILE=vps
 # Must equal cycle_interval_minutes in config/framework.json and the timer below (interval_ltf_mismatch).
 Environment=ALGOLAB_CYCLE_MINUTES=5
-ExecStart=/opt/algolab/.venv/bin/python -m algolab.live.pipeline
+# The live adapter imports MetaTrader5 (Windows-only), so the cycle runs on the Windows Python in the Wine prefix.
+Environment=MT5_WINEPREFIX=/home/algo/.mt5
+ExecStart=/opt/algolab/scripts/wine/wine_python.sh -m algolab.live.pipeline
 TimeoutStartSec=600

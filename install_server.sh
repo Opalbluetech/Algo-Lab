@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # install_server.sh - one-command AlgoLab server installer (Ubuntu 22.04 / 24.04)
-# Installs: Chrome, WineHQ + MetaTrader 5, desktop GUI (xRDP), Docker, firewall, Python env.
+# Installs: Chrome, WineHQ + winetricks, desktop GUI (xRDP), Docker, firewall, Python 3.13 env, and in a Wine
+# prefix: Windows Python 3.13 with the project requirements, plus MetaTrader 5.
+# The terminal runs headless under Xvfb (deploy/systemd/algolab-mt5.service, installed by deploy/install_ops.sh).
 # Usage: sudo bash install_server.sh [TRUSTED_IP]
 set -euo pipefail
 
@@ -16,11 +18,11 @@ MT5_PREFIX="/home/${APP_USER}/.mt5"
 MT5_EXE="${MT5_PREFIX}/drive_c/Program Files/MetaTrader 5/terminal64.exe"
 CODENAME="$(lsb_release -cs)"
 
-echo "==> [1/9] Base packages"
+echo "==> [1/9] Base packages (Wine helpers: winetricks, cabextract, 7z; Xvfb for headless Wine)"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
   git curl wget ca-certificates gnupg software-properties-common \
-  build-essential ufw cabextract unzip xvfb winbind
+  build-essential ufw cabextract p7zip-full unzip winbind xvfb winetricks
 
 echo "==> [2/9] Desktop GUI (XFCE + xRDP) for MT5 setup"
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -36,7 +38,7 @@ wget -qO /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable
 DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/chrome.deb
 rm -f /tmp/chrome.deb
 
-echo "==> [4/9] WineHQ (runs MetaTrader 5)"
+echo "==> [4/9] WineHQ (runs Windows Python and MetaTrader 5)"
 dpkg --add-architecture i386
 mkdir -pm755 /etc/apt/keyrings
 wget -qO /etc/apt/keyrings/winehq-archive.key https://dl.winehq.org/wine-builds/winehq.key
@@ -45,26 +47,16 @@ wget -qNP /etc/apt/sources.list.d/ \
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --install-recommends winehq-stable
 
-echo "==> [5/9] MetaTrader 5 into ${MT5_PREFIX}"
-sudo -u "$APP_USER" env WINEPREFIX="$MT5_PREFIX" WINEARCH=win64 \
-  xvfb-run -a bash -c 'wineboot -i; wineserver -w' || true
-sudo -u "$APP_USER" bash -c "
-  cd /tmp
-  wget -qO mt5setup.exe https://download.mql5.com/cdn/web/metaquotes.ltd/mt5/mt5setup.exe
-  WINEPREFIX='$MT5_PREFIX' timeout 900 xvfb-run -a wine mt5setup.exe /auto
-  WINEPREFIX='$MT5_PREFIX' wineserver -w
-" || echo "WARNING: MT5 silent install did not finish. Finish it from the desktop (step 2) with the mt5-gui launcher."
-
-# GUI launcher for MT5 (run from the xRDP desktop)
-cat > /usr/local/bin/mt5-gui <<EOF
+echo "==> [5/9] MT5 desktop launcher (the install itself runs in step 8, after the project is in place)"
+cat > /usr/local/bin/mt5-gui <<EOT
 #!/usr/bin/env bash
 export WINEPREFIX="${MT5_PREFIX}"
 if [[ ! -f "${MT5_EXE}" ]]; then
-  echo "MT5 not found. Run the installer from the desktop or reinstall."
+  echo "MT5 not found. Run scripts/wine/setup_wine_mt5.sh or reinstall."
   exit 1
 fi
 exec wine "${MT5_EXE}"
-EOF
+EOT
 chmod 755 /usr/local/bin/mt5-gui
 
 echo "==> [6/9] Docker (for the MCP server and scanner containers)"
@@ -87,7 +79,7 @@ fi
 # MCP (8765) stays bound to 127.0.0.1 in Docker. Reach it through an SSH tunnel.
 ufw --force enable
 
-echo "==> [8/9] Python 3.13 and AlgoLab environment"
+echo "==> [8/9] Python 3.13 and AlgoLab environment, then Windows Python + MT5 in Wine"
 if [[ ! -d "$APP_DIR" ]]; then
   echo "Copy the AlgoLab project to $APP_DIR first, then re-run this script."
   exit 1
@@ -107,6 +99,13 @@ sudo -u "$APP_USER" bash -lc "
   uv pip install -e .
   python scripts/check_deps.py
 "
+
+if sudo -u "$APP_USER" env MT5_WINEPREFIX="$MT5_PREFIX" bash "$APP_DIR/scripts/wine/setup_wine_mt5.sh"; then
+  echo "Windows Python and MetaTrader 5 are ready in $MT5_PREFIX."
+else
+  echo "WARNING: the Wine setup did not finish. The live cycle will fail closed until it does."
+  echo "Re-run: sudo -u $APP_USER env MT5_WINEPREFIX=$MT5_PREFIX bash $APP_DIR/scripts/wine/setup_wine_mt5.sh"
+fi
 
 if [[ ! -f "$APP_DIR/.env" ]]; then
   cp "$APP_DIR/.env.example" "$APP_DIR/.env"
@@ -128,9 +127,10 @@ fi
 
 echo
 echo "Installation finished."
-echo "  Desktop GUI : RDP to <server-ip>:3389 (trusted IP), then run: mt5-gui"
+echo "  Desktop GUI : RDP to <server-ip>:3389 (trusted IP), then run: mt5-gui (first login only)"
 echo "  Set a login password for the desktop user:  sudo passwd ${APP_USER}"
 echo "  Dashboard   : http://<server-ip>:8050 (trusted IP only)"
 echo "  MCP server  : ssh -L 8765:127.0.0.1:8765 <user>@<server-ip>  (then http://127.0.0.1:8765)"
 echo "  Next step   : edit $APP_DIR/.env (OLLAMA_URL, credentials), keep DRY_RUN=true"
+echo "  Then        : sudo bash deploy/install_ops.sh   (timers + the headless MT5 service)"
 echo "  Firewall    : sudo ufw status verbose"
