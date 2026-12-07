@@ -5,6 +5,7 @@ Stop engages the kill switch (state/KILL), which the bot already checks every cy
 Neither changes DRY_RUN, config, or places orders."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -136,6 +137,16 @@ def ensure_mt5() -> str:
     return "started"
 
 
+def cycle_pause_seconds() -> int:
+    """Seconds between cycles while Start runs them (config/dashboard.json cycle_pause_seconds, at least 60)."""
+    try:
+        cfg = json.loads((ROOT / "config" / "dashboard.json").read_text(encoding="utf-8"))
+        value = int(cfg.get("cycle_pause_seconds", 300))
+    except (OSError, ValueError, TypeError):
+        value = 300
+    return max(60, value)
+
+
 def start_cycle() -> dict:
     """Start: automation on, kill switch cleared, MT5 running, one cycle now. The cycle passes every gate of a
     scheduled one (DRY_RUN, enabled strategies, validation, prop rules), so it places orders only when they all
@@ -146,7 +157,7 @@ def start_cycle() -> dict:
         return {**out, "started": False, "why": "a cycle is already running", "mt5": mt5}
     log_dir = ROOT / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    cmd = cycle_command()
+    cmd = [*cycle_command(), "--loop", "--pause", str(cycle_pause_seconds())]
     with (log_dir / "cycle_run.log").open("ab") as log:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)

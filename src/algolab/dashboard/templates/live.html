@@ -87,7 +87,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run one cycle now">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
+ <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles until the kill switch triggers or Stop is pressed">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -304,7 +304,7 @@ setInterval(step,700);step();draw();
     b.append(note('Runs algolab validate on the real history CSVs. It can take a while. Stop trading first if settings are being changed.'));
     if(j.state==='idle'){b.append(note('No validation has been run from this page yet.'));return}
     b.append(el('div',{class:'kv'},[kv('State',j.state,j.state==='done'?'g':(j.state==='failed'?'r':'a')),kv('Started',j.started||'-'),kv('Finished',j.finished||'-'),kv('Exit code',j.returncode==null?'-':j.returncode)]));
-    if(j.tail)b.append(el('pre',{class:'tail',text:j.tail}))}]
+    if(j.tail)b.append(el('pre',{class:'tail',text:j.tail}))}],
   ['settings','Settings',async b=>{const r=await get('settings');
     const put=async(path,body,label)=>{try{const x=await fetch('api/settings/'+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await x.json().catch(()=>({}));if(!x.ok)throw new Error(j.detail||('HTTP '+x.status));lg('Saved '+label,'a');refresh()}catch(e){lg('Save failed ('+label+'): '+e.message,'r')}};
     const btn=(text,fn)=>{const x=document.createElement('button');x.className='nav-btn';x.textContent=text;x.onclick=fn;return x};
@@ -518,7 +518,7 @@ setInterval(step,700);step();draw();
     <button class="nav-btn" id="cycreset">Reset cycle</button>
     <button class="nav-btn" id="cycclose">Close</button>
   </div>
-  <div class="note">Start clears the kill switch and runs one cycle now through every gate. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.</div>
+  <div class="note">Start clears the kill switch and runs cycles through every gate, one after another, until the kill switch comes on or Stop is pressed. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.</div>
   </div>
 </div>
 <div id="setmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">

@@ -11,10 +11,12 @@ moment they happen, not at the end of the cycle.
 
 Run with:  ALGOLAB_PROFILE=local DRY_RUN=true python -m algolab.live.pipeline --framework
 """
+import argparse
 import asyncio
 import json
 import logging
 import sys
+import time
 
 from algolab.backtest.validate import validation_gate
 from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
@@ -94,12 +96,12 @@ async def framework_cycle() -> dict:
     return report
 
 
-def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    if not automation.is_enabled():                # checked first: off means no lock, no MT5, nothing
-        log.info("automation is off: the live cycle does not run (press Start in the dashboard)")
-        return 0
+CYCLE_CHECK_SECONDS = 5   # how often the pause checks the kill switch and automation flag
+DEFAULT_PAUSE_SECONDS = 300
+
+
+def run_once() -> int:
+    """One framework cycle under the cycle lock. 0 when it ran or was skipped, 1 when it failed (alerted)."""
     try:
         with cycle_lock("framework"):
             asyncio.run(framework_cycle())
@@ -114,6 +116,49 @@ def main(argv: list[str] | None = None) -> int:
         alerts.send(f"framework cycle failed: {type(e).__name__}: {e}",
                     "CRITICAL", key="live-error", cooldown_min=60)
         return 1
+
+
+def _running() -> bool:
+    return automation.is_enabled() and not kill_switch_on()
+
+
+def _pause(seconds: float, sleep=time.sleep) -> None:
+    """Waits between cycles, stopping early when the kill switch comes on or automation is turned off."""
+    left = float(seconds)
+    while left > 0 and _running():
+        step = min(CYCLE_CHECK_SECONDS, left)
+        sleep(step)
+        left -= step
+
+
+def run_loop(pause_seconds: float, sleep=time.sleep) -> int:
+    """Runs cycles back to back until the kill switch is on, automation is off, or a cycle fails.
+    A failed cycle ends the loop (it is alerted); press Start again to resume."""
+    while _running():
+        if run_once() != 0:
+            log.error("cycle loop stopped after a failed cycle; press Start in the dashboard to resume")
+            return 1
+        _pause(pause_seconds, sleep)
+    log.info("cycle loop ended (kill switch %s, automation %s)",
+             "on" if kill_switch_on() else "off", "on" if automation.is_enabled() else "off")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    ap = argparse.ArgumentParser(prog="algolab.live.pipeline")
+    ap.add_argument("--loop", action="store_true",
+                    help="run cycles until the kill switch is on or automation is off (the dashboard's Start)")
+    ap.add_argument("--pause", type=float, default=DEFAULT_PAUSE_SECONDS,
+                    help="seconds between cycles in --loop mode")
+    args = ap.parse_args(argv)
+    if not automation.is_enabled():                # checked first: off means no lock, no MT5, nothing
+        log.info("automation is off: the live cycle does not run (press Start in the dashboard)")
+        return 0
+    if args.loop:
+        return run_loop(args.pause)
+    return run_once()
 
 
 if __name__ == "__main__":
