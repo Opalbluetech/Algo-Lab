@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 # Codespaces setup, run once when the codespace is created. The system packages are in the image
-# (.devcontainer/Dockerfile). This installs the Python packages, then Windows Python and MetaTrader 5 into the
-# Wine prefix in /workspaces (it survives rebuilds). DRY_RUN stays true; this script does not touch .env.
+# (.devcontainer/Dockerfile: Debian bookworm, Python 3.13, WineHQ, winetricks, Xvfb, Chromium).
+# Install steps are fatal: a broken environment must stop here. The checks at the end (doctor, pytest) report
+# and never abort, so the codespace stays usable while you fix what they name.
+# DRY_RUN stays true; this script does not change .env values, it only creates the file when missing.
 set -euo pipefail
 
+echo "==> Python packages"
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 python -m pip install -e .
 python -m playwright install chromium   # browser for the Sign in check (Forex Factory)
 python scripts/check_deps.py --dev
 
-# Creates .env and the encryption key. The owner account is created in the browser at first visit.
+echo "==> Setup files (.env and encryption key; the owner account is created in the browser at first visit)"
 python scripts/bootstrap.py --profile local
 
+echo "==> Windows Python and MetaTrader 5 in the Wine prefix (fatal if it fails; the message names the step)"
 bash scripts/wine/setup_wine_mt5.sh
-chromium --version
+
+echo "==> Chromium"
+chromium --version || echo "WARNING: chromium --version failed (informational only; setup continues)."
+
+echo "==> algolab doctor (expected to FAIL until strategies are validated and .env is filled in)"
+PYTHONPATH=src python -m algolab.cli doctor || echo "NOTE: doctor reported FAIL lines above. Fix them before live use."
+
+echo "==> pytest (never writes to the real state/ folder)"
+PYTHONPATH=src python -m pytest -q || echo "WARNING: pytest reported failures above."

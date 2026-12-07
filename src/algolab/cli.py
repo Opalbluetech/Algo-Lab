@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 from algolab.ops.state import STATE_DIR, engage_kill, kill_switch_on, read_json
 from algolab.profile import ROOT, load_profile
@@ -20,6 +21,19 @@ from algolab.profile import ROOT, load_profile
 REQUIRED_CONFIG = ["config/backtest.json",
                    "config/validation.json", "config/live.json", "config/llm.json",
                    "config/ops.json"]
+
+
+def platform_rows(plat: str, wineprefix: str | None) -> list[tuple[bool, str, str]]:
+    """Platform rows for doctor. Windows runs MT5 natively. Linux (VPS, Codespaces) runs it through the Wine
+    prefix, so the live cycle needs the Windows Python inside that prefix."""
+    if plat == "win32":
+        return [(True, "operating system", "Windows (native MT5 Python)")]
+    prefix = Path(wineprefix or Path.home() / ".mt5_wine")
+    wine_py = prefix / "drive_c" / "Python313" / "python.exe"
+    return [
+        (True, "operating system", plat),
+        (wine_py.exists(), "Windows Python in Wine (live)", str(wine_py) if wine_py.exists() else "missing: run scripts/wine/setup_wine_mt5.sh"),
+    ]
 
 
 def cmd_doctor(_) -> int:
@@ -30,6 +44,7 @@ def cmd_doctor(_) -> int:
     p = load_profile()
     rows: list[tuple[bool, str, str]] = []
     rows.append((sys.version_info >= (3, 13), "python >= 3.13", sys.version.split()[0]))
+    rows.extend(platform_rows(sys.platform, os.getenv("MT5_WINEPREFIX")))
     if sys.platform == "win32":
         ver = _installed_version()
         rows.append((ver != "not installed", "MetaTrader5 package (Windows)", ver))

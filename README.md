@@ -8,19 +8,32 @@ Dependencies come from PyPI packages only. The broker connection uses the offici
 
 ## Install
 
-**Windows (this PC)**
+Pick the environment. Each one needs Python 3.13.
+
+**Windows (native, Windows 10/11 or Server 2019/2022)**
 ```powershell
+# Python 3.13 and the packages only (no Wine, no Xvfb, no scheduled tasks):
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\setup.ps1
+
+# Full standalone install (adds the MT5 terminal and the scheduled tasks):
 powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone
 ```
-Use `-Mode Vps` to also sync data and account state to a VPS.
+Use `-Mode Vps` with `install_windows.ps1` to also sync data and account state to a VPS.
 
-**Ubuntu VPS**
+**Ubuntu 22.04/24.04 VPS**
 ```bash
 sudo bash install_server.sh <YOUR_TRUSTED_IP>
 sudo bash deploy/install_ops.sh
 ```
+`install_server.sh` installs WineHQ, winetricks, Xvfb and Docker, then runs `scripts/wine/setup_wine_mt5.sh`
+for Windows Python and MT5 inside a Wine prefix.
 
-Then, on either machine:
+**GitHub Codespaces**
+Create the codespace (or choose **Codespaces: Rebuild Container**). `.devcontainer/post-create.sh` runs once and
+installs the packages, the Wine prefix with Windows Python and MT5, then runs `algolab doctor` and `pytest`
+and reports their results. Port 6080 is the MT5 screen (noVNC) for the one-time login. Keep `DRY_RUN=true`.
+
+Then, on any machine:
 1. Edit `.env` (MT5 login, Ollama URL, Telegram token or webhook). Keep `DRY_RUN=true`.
 2. `algolab doctor` (every line should say OK, except possibly the DRY_RUN line)
 3. `algolab validate` (every enabled strategy must pass the replay before the live cycle trades; with none enabled it fails on purpose)

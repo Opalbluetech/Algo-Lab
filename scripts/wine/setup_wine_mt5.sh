@@ -24,9 +24,12 @@ run() {   # Wine needs a display: use the current one, or a temporary virtual on
   if [[ -n "${DISPLAY:-}" ]]; then "$@"; else xvfb-run -a "$@"; fi
 }
 
-for tool in wine winetricks cabextract 7z wget xvfb-run; do
-  command -v "$tool" >/dev/null || { echo "Missing $tool. install_server.sh or the devcontainer installs it." >&2; exit 1; }
+# Same commands on Debian bookworm (devcontainer) and Ubuntu 22.04/24.04 (VPS): WineHQ provides wine and winepath,
+# winetricks/cabextract/p7zip-full/xvfb/wget come from apt. Ubuntu's chromium is a snap, which this script does not use.
+for tool in wine winepath winetricks cabextract 7z wget xvfb-run; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool. install_server.sh or the devcontainer installs it (WineHQ stable + winetricks + p7zip-full + xvfb)." >&2; exit 1; }
 done
+echo "==> Wine: $(wine --version 2>/dev/null || echo unknown)"
 mkdir -p "$CACHE"
 
 echo "==> Wine prefix: $WINEPREFIX"
@@ -38,7 +41,12 @@ fi
 echo "==> Windows components (winetricks, each once)"
 for comp in win10 corefonts vcrun2019 vcrun2022; do
   if ! grep -qx "$comp" "$COMPONENTS" 2>/dev/null; then
-    run winetricks -q "$comp"
+    rc=0
+    run winetricks -q "$comp" || rc=$?
+    if [[ $rc -ne 0 ]]; then
+      echo "ERROR: winetricks failed on component '$comp' (exit $rc). Re-run this script to retry; finished components are skipped." >&2
+      exit 1
+    fi
     echo "$comp" >> "$COMPONENTS"
   fi
 done
