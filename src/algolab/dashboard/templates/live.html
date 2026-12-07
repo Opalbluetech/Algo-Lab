@@ -546,7 +546,7 @@ async function call(method,path,body){
 function renderCycle(j){
   const last=j.last_cycle||{};
   const lastTxt=last.ts?(last.ts+(last.error?' - error: '+last.error:'')):'none yet';
-  q('cycstatus').innerHTML=`Kill switch: <b>${j.kill?'ON (no new orders)':'off'}</b><br>Cycle running: <b>${j.cycle_running?'yes':'no'}</b><br>Last cycle: ${esc(lastTxt)}`;
+  q('cycstatus').innerHTML=`Automation: <b>${j.automation?'ON (cycle every 5 min)':'OFF (no cycles run)'}</b><br>Kill switch: <b>${j.kill?'ON (no new orders)':'off'}</b><br>Cycle running: <b>${j.cycle_running?'yes':'no'}</b><br>Last cycle: ${esc(lastTxt)}`;
   q('cycstart').disabled=!j.writes_enabled;
   q('cycreset').disabled=!j.writes_enabled;
   if(!j.writes_enabled)note('cycmsg','Start and reset are disabled: set DASH_ALLOW_WRITES=true in .env and restart the dashboard. Stop is always available.','r');
@@ -561,7 +561,8 @@ async function cycAct(path,label,ask){
     const j=await call('POST','cycle/'+path);
     let msg=label+' done.';
     if(j.started===false)msg=label+' not started: '+j.why+'.';
-    if(j.started===true)msg=label+' started (pid '+j.pid+'). Check the log in logs/cycle_run.log.';
+    if(j.started===true)msg=label+' done: automation on, cycle started (pid '+j.pid+'). MT5: '+j.mt5+'.';
+    if(j.started===false&&j.mt5)msg=label+': automation on, but no cycle started ('+j.why+'). MT5: '+j.mt5+'.';
     if(j.archived)msg=label+' done. Archived: '+(j.archived.length?j.archived.join(', '):'nothing to archive')+'.';
     note('cycmsg',msg,'a');
   }catch(e){note('cycmsg',label+' failed: '+e.message,'r')}
@@ -571,8 +572,8 @@ q('cyclebtn').addEventListener('click',()=>{q('cyclemodal').style.display='flex'
 const closeCycle=()=>{q('cyclemodal').style.display='none';clearInterval(cycTimer);cycTimer=null};
 q('cycclose').addEventListener('click',closeCycle);
 q('cyclemodal').addEventListener('click',e=>{if(e.target.id==='cyclemodal')closeCycle()});
-q('cycstart').addEventListener('click',()=>cycAct('start','Start cycle','Start one cycle now? It places orders only if DRY_RUN=false and every gate allows it.'));
-q('cycstop').addEventListener('click',()=>cycAct('stop','Stop cycle'));
+q('cycstart').addEventListener('click',()=>cycAct('start','Start','Start automation? Cycles run every 5 minutes and start MT5 if it is not running. They place orders only if DRY_RUN=false and every gate allows it.'));
+q('cycstop').addEventListener('click',()=>cycAct('stop','Stop'));
 q('cycreset').addEventListener('click',()=>cycAct('reset','Reset cycle','Archive the last-cycle reports and clear a stale lock? The journal, open positions and settings are not touched.'));
 
 /* ---- Settings and credentials ---- */

@@ -1,25 +1,68 @@
-# Run it: install, run, stop
+# Run it: install, start, stop
 
 How to install, start, stop and check AlgoLab in each environment. For what the system is and its safety rules, read [agent.md](../../agent.md) and the [README](../../README.md).
 
-**Safe defaults in every environment:** `DRY_RUN=true` in `.env`, `config/framework.json` `"enabled": false`. Nothing places an order. Trading is also gated by the kill switch (below).
+**Safe defaults:** `DRY_RUN=true` (setup never changes it), `config/framework.json` `"enabled": false`, and automation off until you press Start. Nothing places an order until you turn on live trading yourself (see "Turning on live trading").
 
 ## At a glance
 
-| | Install (one command) | Start | Stop | Status |
+| | One command (install / create) | Then | Start | Stop |
 |---|---|---|---|---|
-| Windows PC or Windows VPS | `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone` | `-Action start` | `-Action stop` | `-Action status` |
-| Ubuntu VPS | `sudo bash install_server.sh <TRUSTED_IP>` (from a clone) | `sudo bash deploy/ctl.sh start` | `sudo bash deploy/ctl.sh stop` | `sudo bash deploy/ctl.sh status` |
-| Codespaces | Create the codespace (setup runs by itself) | `bash scripts/codespace.sh start` (also runs on resume) | `bash scripts/codespace.sh stop` | `bash scripts/codespace.sh status` |
+| Windows PC or VPS | `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone` | open http://127.0.0.1:8050, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
+| Ubuntu VPS | `sudo bash install_server.sh <TRUSTED_IP>` (from a clone) | SSH tunnel to the dashboard, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
+| Codespaces | create the codespace (setup runs by itself) | open port 8050, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
 
-## Trading on and off (all environments)
+The dashboard is the control panel everywhere. The command-line `status` and `stop` below are for when the dashboard itself is down.
 
-- **Stop trading:** `algolab kill`. The next cycle places no orders. Windows: `.\.venv\Scripts\algolab.exe kill`. Ubuntu: `sudo -u <app user> /opt/algolab/.venv/bin/algolab kill`. Codespaces: `python -m algolab.cli kill`.
-- **Allow trading again:** `algolab resume` (same path). `start` does not clear the kill switch on purpose: a restart must not resume trading by itself.
-- **Check it:** `algolab status` shows `kill_switch`, and the last cycle.
-- The dashboard's Stop button also engages the kill switch and is always allowed.
+## Owner login and credentials (every environment)
 
-Stopping the services (below) does not turn trading back on. The kill switch is the safety net; the service stop is the operational one.
+Setup creates `.env` from the template, the encryption key outside the repo, and the owner dashboard password. The password is the only thing you type during setup: the installer asks for it (at least 12 characters) and never shows it again. On Codespaces it comes from the `DASH_PASSWORD` secret.
+
+Then, in the dashboard, under **Settings**, enter everything else:
+- MT5 login and server, and the MT5 password (encrypted).
+- Depth feed key, Forex Factory login and password, Telegram chat ID and bot token, Anthropic key, Ollama URL, model and key.
+
+A saved secret is never shown again. New values apply from the next cycle: each cycle reads `.env` when it starts, so no restart is needed.
+
+Start, Reset and saving need `DASH_ALLOW_WRITES=true`. Setup sets it when it creates the owner password; set it to `false` in `.env` to make the dashboard read-only.
+
+---
+
+## Dashboard controls
+
+- **Cycle → Start:** automation on, kill switch cleared, MT5 started if it is not running, one cycle now. From then on a cycle runs every 5 minutes, automatically, until you press Stop.
+- **Cycle → Stop:** automation off (no more cycles) and kill switch on (no orders). It works even when writes are disabled.
+- **Cycle → Reset:** archives the last-cycle reports into `state/archive/` and clears a stale lock. Refused while a cycle is running. It never touches the kill switch, the journal, open positions or settings.
+- **Settings:** the credentials listed above.
+- The top-bar STOP button does the same as Cycle → Stop.
+
+Start can place orders. With `DRY_RUN=true` a cycle only reports. Place orders only after the validation and demo checks below.
+
+Plain HTTP sends the dashboard password on every request. Keep the dashboard on localhost, behind an SSH tunnel or a private VPN, never open to the internet.
+
+---
+
+## Automatic operation (what runs by itself)
+
+Each environment's scheduler runs the pipeline every 5 minutes. The pipeline first checks the automation switch and exits at once when it is off, so the schedulers do nothing until you press Start, and they keep running after a restart once it is on.
+
+| | Dashboard | Scheduler | MT5 terminal |
+|---|---|---|---|
+| Windows | `AlgoLab-Dashboard` task, at logon, restarts on failure | `AlgoLab-Framework` task | Start opens it if it is not running (`ALGOLAB_MT5_EXE` if it is installed elsewhere) |
+| Ubuntu VPS | `algolab-dashboard.service` (host, port 8050) | `algolab-framework.timer`; `algolab-app.service` starts the services at boot | `algolab-mt5.service` (headless, always on) |
+| Codespaces | `scripts/codespace.sh start`, on every start and resume | `scripts/codespace_scheduler.sh` | started by `codespace.sh start` |
+
+Each cycle still passes every gate: the automation switch, the kill switch, `DRY_RUN`, the enabled strategies, the validation gate, and the prop and risk rules.
+
+## Turning on live trading (your decisions, not automatic)
+
+The installer does not enable trading, and the project does not enable it for you:
+
+1. Put real history CSVs in `data/` and run `algolab validate` until it passes.
+2. Enable the validated strategies in `config/framework.json`. Run a demo account first.
+3. Set `DRY_RUN=false` in `.env`.
+
+Check the state any time: the Cycle panel, or `algolab status`.
 
 ---
 
@@ -31,21 +74,15 @@ Stopping the services (below) does not turn trading back on. The kill switch is 
 powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone
 ```
 
-Use `-Mode Vps` on a PC that also syncs data and account state to a VPS. The installer installs Python 3.13, the MT5 terminal, the packages (`requirements.txt`, `requirements-live.txt`), creates `.env`, registers three scheduled tasks and starts them.
+Use `-Mode Vps` on a PC that also syncs data and account state to a VPS. The installer installs Python 3.13, the MT5 terminal and the packages, creates `.env`, the key and the owner password (it asks for the password), registers the scheduled tasks and starts them, dashboard included.
 
-Then:
-1. Edit `.env`: `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`. Keep `DRY_RUN=true`.
-2. Open the MT5 terminal window once and log in to your broker account.
+Then open http://127.0.0.1:8050, log in as owner, enter the MT5 login and password under Settings, and press Cycle → Start.
 
-**Run.** The scheduled tasks run while you are logged in: the sync (every 5 min), the framework cycle (every 5 min, 2 min after the sync) and the strategy selection (daily 03:00). To start them again after a stop: `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Action start`.
+**Status:** `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Action status`.
 
-Dashboard: double-click `scripts\windows\run_dashboard.bat`, then open http://127.0.0.1:8050. It needs `DASH_PASSWORD` in `.env`.
+**Stop without the dashboard:** `... -Action stop` disables the tasks. `.\.venv\Scripts\algolab.exe kill` blocks trading. `... -Action start` starts the tasks again (the kill switch stays on until you press Start in the dashboard or run `algolab resume`).
 
-**Status:** `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Action status`. It also prints the last live cycle.
-
-**Stop.** `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Action stop` disables the three scheduled tasks. Also run `.\.venv\Scripts\algolab.exe kill` to block trading. Close the dashboard window (Ctrl+C) and the MT5 terminal yourself.
-
-**Remove** the scheduled tasks (keeps the project files and `.env`): `... -Action uninstall`.
+**Remove** the tasks, keeping the project files and `.env`: `... -Action uninstall`.
 
 ---
 
@@ -59,106 +96,45 @@ cd algo-lab
 sudo bash install_server.sh <TRUSTED_IP>
 ```
 
-The installer copies the project to `/opt/algolab`, installs Chrome, WineHQ, winetricks, the desktop (xRDP), Docker, the firewall, the Python 3.13 venv, and in the Wine prefix `~/.mt5` the Windows Python 3.13 with the requirements and the MT5 terminal. It then installs the timers and the headless MT5 service (`deploy/install_ops.sh`). It does not start trading.
+The installer copies the project to `/opt/algolab`, installs Chrome, WineHQ, winetricks, the desktop, Docker, the firewall, the Python venv, Windows Python and MT5 in the Wine prefix, the timers and the services, and runs the setup (asks for the owner password). Set `ALGOLAB_OWNER_PASSWORD` before running to skip the prompt on a scripted install.
 
-Then, once:
-1. Edit `/opt/algolab/.env`: MT5 login, `DASH_PASSWORD`, the alert channel. Keep `DRY_RUN=true`.
-2. Set a desktop password and log in to MT5 over RDP (port 3389, from the trusted IP): `sudo passwd <app user>`, then in the desktop run `mt5-gui` and log in to your broker. The headless MT5 service restarts every 30 seconds until you do this.
-
-**Run.**
+Then open the dashboard through an SSH tunnel, log in as owner, enter the MT5 credentials under Settings, and press Cycle → Start:
 
 ```bash
-sudo bash /opt/algolab/deploy/ctl.sh start
+ssh -L 8050:127.0.0.1:8050 <user>@<server-ip>      # then open http://127.0.0.1:8050
 ```
 
-This starts the dashboard, the headless MT5 service, the framework, pipeline, health and backup timers, and the MCP server. Start does not enable trading.
+The dashboard listens on the server's localhost only; the firewall rule for port 8050 does not expose it.
 
-Dashboard: it listens on `127.0.0.1:8050` on the server only. Open it from your PC through an SSH tunnel: `ssh -L 8050:127.0.0.1:8050 <user>@<server-ip>`, then http://127.0.0.1:8050. (The firewall rule for port 8050 does not expose it, because Docker binds it to localhost.)
+**Status:** `sudo bash /opt/algolab/deploy/ctl.sh status`. Logs: `journalctl -u algolab-mt5 -f`, `journalctl -u algolab-dashboard -n 50`, `journalctl -u algolab-pipeline -n 50`.
 
-**Status:** `sudo bash /opt/algolab/deploy/ctl.sh status`. Logs: `journalctl -u algolab-mt5 -f` and `journalctl -u algolab-pipeline -n 50`.
+**Stop without the dashboard:** `sudo bash /opt/algolab/deploy/ctl.sh stop`. It turns the kill switch on, stops the timers, MT5 and the MCP server, and leaves the dashboard up. The reboot service (`algolab-app`) starts the services again, but it does not turn automation back on: press Start in the dashboard.
 
-**Stop.**
-
-```bash
-sudo bash /opt/algolab/deploy/ctl.sh stop
-```
-
-This turns the kill switch on first, then stops the timers, the MT5 service and the MCP server. The dashboard stays up, so you can still press Start from the browser. To allow trading again later, after `start`: `sudo -u <app user> /opt/algolab/.venv/bin/algolab resume`.
+**Start without the dashboard:** `sudo bash /opt/algolab/deploy/ctl.sh start`.
 
 ---
 
 ## Codespaces
 
-**Install, once.**
-1. Add the Codespaces secrets (repository settings, Codespaces secrets): `VNC_PASSWORD` (the noVNC login) and `DASH_PASSWORD` (the dashboard). Without `VNC_PASSWORD` the MT5 screen is not started; without `DASH_PASSWORD` the dashboard is not started.
-2. Create the codespace on the repo, with at least 4 cores and 16 GB. From the command line: `gh codespace create --repo Ravindhu/algo-lab --machine basicLinux32gb`. Or use the Code → Codespaces button.
+**Create, once.**
+1. Add the Codespaces secret `DASH_PASSWORD` (the owner password, at least 12 characters). Optional: `VNC_PASSWORD` for the noVNC screen; without it the owner password is used.
+2. Create the codespace: `gh codespace create --repo Ravindhu/algo-lab --machine basicLinux32gb`, or use the Code → Codespaces button. Use at least 4 cores and 16 GB.
 
-The setup runs by itself on creation: the Python packages, then Windows Python 3.13 and MT5 in the Wine prefix `/workspaces/.mt5_wine`. This takes a long time the first time.
+Setup runs by itself: the Python packages, the encryption key (under `/workspaces/.algolab`, so it survives rebuilds), `.env`, Windows Python and MT5 in the Wine prefix. The first setup takes a long time.
 
-Then, once: open the **Ports** tab, open port **6080** (noVNC), log in to MT5 with your broker account.
+Then, once: open the **Ports** tab, open port **8050** (dashboard) and **6080** (the MT5 screen), log in to the dashboard as owner, enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
 
-**Run.** In the codespace terminal:
-
-```bash
-bash scripts/codespace.sh start
-```
-
-It starts the virtual screen, VNC/noVNC, the MT5 terminal and, if `DASH_PASSWORD` is set, the dashboard on port **8050** (Ports tab). It also runs on every resume.
-
-To run one live cycle by hand (it still obeys the kill switch and `DRY_RUN`): `bash scripts/wine/wine_python.sh -m algolab.live.pipeline`.
+**Start without the dashboard:** `bash scripts/codespace.sh start`. It runs on every start and resume.
 
 **Status:** `bash scripts/codespace.sh status`.
 
-**Stop.** `bash scripts/codespace.sh stop`. It turns the kill switch on, then stops the dashboard, the MT5 terminal, VNC and the virtual screen. Codespaces also suspends after an idle timeout; the next start runs `codespace.sh start` again.
-
----
-
-## Dashboard controls (all environments)
-
-Open the dashboard (see the environment sections for the address), then use the top bar:
-
-- **Cycle:** Start cycle clears the kill switch and runs one cycle now through every gate. Stop cycle engages the kill switch. Reset cycle archives the last-cycle reports (to `state/archive/`) and clears a stale lock. Reset is refused while a cycle is running. It never touches the kill switch, the journal, open positions or settings.
-- **Settings:** MT5 login and server, MT5 password, depth feed key, Forex Factory login and password, Telegram chat ID and bot token, Anthropic key, Ollama URL, model and key. Secrets are encrypted in `.env` (`ALGOLAB_KEY_FILE` points at the key file, outside the repo). A saved secret is never shown again. Cycles read `.env` when they start, so new values apply from the next cycle.
-- **Start, reset and save need `DASH_ALLOW_WRITES=true`** in `.env` (or the environment). Stop is always allowed. Without it the buttons are disabled and say why.
-
-Start can place orders. It runs a real cycle, so with `DRY_RUN=false` and the gates passed it trades. Leave `DRY_RUN=true` until the validation and demo checks below are done.
-
-Plain HTTP sends the dashboard password on every request. Keep the dashboard on localhost, behind an SSH tunnel or a private VPN, not on the open internet.
-
----
-
-## Automatic operation (what starts by itself)
-
-| | Dashboard | Live cycle (every 5 min) | Starts when |
-|---|---|---|---|
-| Windows | `AlgoLab-Dashboard` task, http://127.0.0.1:8050 | `AlgoLab-Framework` task (existing) | you log in |
-| Ubuntu VPS | `algolab-dashboard.service` (host, port 8050) | `algolab-framework.timer` + `algolab-mt5.service` | the server boots |
-| Codespaces | `scripts/codespace.sh` (needs `DASH_PASSWORD`) | `scripts/codespace_scheduler.sh` | the codespace starts or resumes |
-
-Starting these does not place orders by itself. Each cycle still passes every gate:
-
-1. **Kill switch** off (`algolab resume`).
-2. **`DRY_RUN=false`** in `.env`. The default `true` only alerts.
-3. **Enabled strategies** in `config/framework.json`. The default is off.
-4. **Validation gate:** `validation_gate()` blocks new entries on parameters that have not passed the replay on real history.
-5. **Prop and risk rules** (`config/prop.json`, `config/risk.json`).
-
-### Turning on live trading (your decisions, not automatic)
-
-Live trading cannot be switched on by the installer, and the project does not switch it on for you:
-
-1. Put real history CSVs in `data/` and run `algolab validate` until it passes.
-2. Enable the validated strategies in `config/framework.json`. Run a demo account first.
-3. Set `DRY_RUN=false` in `.env`.
-
-Check the state at any time: `algolab status` (kill switch, last cycle, blockers).
+**Stop without the dashboard:** `bash scripts/codespace.sh stop`. Codespaces also suspends after an idle timeout.
 
 ---
 
 ## Known gaps
 
-- Not run end to end on any environment yet: the Wine and MT5 download hosts were not reachable from the build sandbox. Run the install once on each environment and check `status` before relying on it.
-- The MT5 login is manual in every environment, by design: broker credentials stay out of code and config.
+- Not run end to end on any environment yet: the Wine and MT5 download hosts were not reachable from the build sandbox. Run each install once and check Cycle → Start before relying on it.
+- The MT5 terminal must be able to log in with the credentials you enter. If your broker requires a manual step (2FA, a terminal update), the terminal window asks for it once.
+- The owner password cannot be changed from the dashboard yet. Change it by editing `DASH_PASSWORD` in `.env`.
 - The strategy selection and optimization timers are not enabled on Ubuntu. Windows runs the selection task daily, which writes `framework.json`; review it before relying on it.
-- The Codespaces live cycle runs only while the codespace is awake.
-- The Ubuntu dashboard is reachable only through an SSH tunnel. There is no TLS proxy in the installer.

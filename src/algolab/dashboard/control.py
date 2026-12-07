@@ -10,7 +10,10 @@ import shutil
 import subprocess
 import sys
 
+from pathlib import Path
+
 from algolab.dashboard import security
+from algolab.ops import automation
 from algolab.ops import state as st
 from algolab.profile import ROOT
 
@@ -47,15 +50,19 @@ def trading_enabled() -> bool:
 
 def algo_status() -> dict:
     kill = st.kill_switch_on()
-    return {"trading_enabled": not kill, "kill": kill}
+    return {"trading_enabled": not kill, "kill": kill, "automation": automation.is_enabled()}
 
 
 def stop_algo(reason: str = "stopped from dashboard") -> dict:
+    """Turns automation off (no more scheduled cycles) and engages the kill switch (no orders)."""
+    automation.set_enabled(False, "dashboard stop")
     st.engage_kill(reason)
     return algo_status()
 
 
 def start_algo() -> dict:
+    """Turns automation on and clears the kill switch. The scheduled cycle then runs every 5 minutes."""
+    automation.set_enabled(True, "dashboard start")
     f = st.STATE_DIR / "KILL"
     if f.exists():
         f.unlink()
@@ -87,20 +94,55 @@ def cycle_command() -> list[str]:
     return [sys.executable, *module]
 
 
+def mt5_running() -> bool:
+    """True when the MT5 terminal process is up. If the check itself fails, it reports False and the start
+    attempt is made (starting a second terminal is refused by MT5 itself)."""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq terminal64.exe"], capture_output=True,
+                                 text=True, timeout=15).stdout
+            return "terminal64.exe" in out.lower()
+        return subprocess.run(["pgrep", "-f", "terminal64.exe"], capture_output=True,
+                              timeout=15).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def ensure_mt5() -> str:
+    """Starts the MT5 terminal when it is not running. Windows: the terminal at ALGOLAB_MT5_EXE (default: the
+    standard install path). Linux: scripts/wine/start_mt5.sh, under a virtual screen when there is none."""
+    if mt5_running():
+        return "running"
+    if sys.platform == "win32":
+        exe = os.getenv("ALGOLAB_MT5_EXE", r"C:\Program Files\MetaTrader 5\terminal64.exe")
+        if not Path(exe).is_file():
+            return f"not installed at {exe}: install MetaTrader 5 or set ALGOLAB_MT5_EXE"
+        subprocess.Popen([exe, "/portable"], close_fds=True)
+        return "started"
+    script = ROOT / "scripts" / "wine" / "start_mt5.sh"
+    if not script.is_file():
+        return "not installed: run scripts/wine/setup_wine_mt5.sh"
+    cmd = [str(script)] if os.getenv("DISPLAY") else ["xvfb-run", "-a", str(script)]
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    return "started"
+
+
 def start_cycle() -> dict:
-    """Clears the kill switch and starts one live cycle now. The cycle passes every gate of a scheduled one
-    (DRY_RUN, enabled strategies, validation, prop rules), so it places orders only when they all allow it.
-    A cycle that is already running is not started twice."""
-    start_algo()
+    """Start: automation on, kill switch cleared, MT5 running, one cycle now. The cycle passes every gate of a
+    scheduled one (DRY_RUN, enabled strategies, validation, prop rules), so it places orders only when they all
+    allow it. A cycle that is already running is not started twice."""
+    out = start_algo()
+    mt5 = ensure_mt5()
     if cycle_running():
-        return {**algo_status(), "started": False, "why": "a cycle is already running"}
+        return {**out, "started": False, "why": "a cycle is already running", "mt5": mt5}
     log_dir = ROOT / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     cmd = cycle_command()
     with (log_dir / "cycle_run.log").open("ab") as log:
         proc = subprocess.Popen(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=log,
                                 stderr=subprocess.STDOUT, start_new_session=True)
-    return {**algo_status(), "started": True, "pid": proc.pid, "command": " ".join(cmd)}
+    return {**algo_status(), "started": True, "pid": proc.pid, "command": " ".join(cmd), "mt5": mt5}
 
 
 def reset_cycle() -> dict:

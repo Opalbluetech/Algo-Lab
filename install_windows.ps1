@@ -80,19 +80,13 @@ function Install-Python-Deps {
 }
 
 function Prepare-Folders-And-Env {
-  Step "Folders and .env"
+  Step "Folders and setup (.env, encryption key, owner dashboard password)"
   foreach ($d in @("data", "reports", "logs", "state")) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root $d) | Out-Null
   }
-  $envFile = Join-Path $Root ".env"
-  if (-not (Test-Path $envFile)) {
-    Copy-Item (Join-Path $Root ".env.example") $envFile
-    # Windows runs the local profile; the VPS profile is for the server only.
-    (Get-Content $envFile) -replace '^ALGOLAB_PROFILE=.*', 'ALGOLAB_PROFILE=local' | Set-Content $envFile
-    Write-Warning "Created .env. Fill in MT5_LOGIN, MT5_PASSWORD, MT5_SERVER (and VPS_* values for Vps mode)."
-  } else {
-    Write-Host ".env already exists, kept as is."
-  }
+  # Asks for the owner password once. The MT5 login is entered later in the dashboard, under Settings.
+  & $Py (Join-Path $Root "scripts\bootstrap.py") --profile local
+  if ($LASTEXITCODE -ne 0) { throw "Setup did not finish (see the message above). Run the installer again." }
 }
 
 function Check-Mt5 {
@@ -160,7 +154,8 @@ function Do-Install {
   Step "Start"
   Do-Start
   Write-Host "`nAlgoLab installed in $Mode mode." -ForegroundColor Green
-  Write-Host "Next: log in to MT5 once in the terminal window, keep DRY_RUN=true, then check: .\install_windows.ps1 -Action status"
+  Write-Host "Next: open http://127.0.0.1:8050, log in as owner, enter the MT5 login under Settings, then press Start under Cycle."
+  Write-Host "Status: .\install_windows.ps1 -Action status"
 }
 
 function Do-Start {

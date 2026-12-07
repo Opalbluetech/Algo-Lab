@@ -27,6 +27,7 @@ def env(tmp_path, monkeypatch):
         return FakeProc()
 
     monkeypatch.setattr(control.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(control, "ensure_mt5", lambda: "running")   # no real terminal in tests
     return state, tmp_path, launched
 
 

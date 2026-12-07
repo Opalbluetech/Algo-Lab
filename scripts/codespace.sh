@@ -20,14 +20,14 @@ kill_state() { [[ -f "$ROOT/state/KILL" ]] && echo "ON" || echo "off"; }
 case "${1:-}" in
   start)
     bash "$ROOT/.devcontainer/startup.sh"
-    if [[ -n "${DASH_PASSWORD:-}" ]]; then
-      if ! pgrep -f "scripts/run_dashboard.py" >/dev/null; then
-        (cd "$ROOT" && DASH_HOST=0.0.0.0 setsid nohup python scripts/run_dashboard.py >"$LOGS/dashboard.log" 2>&1 &)
-        sleep 3
-      fi
-      echo "Dashboard: port 8050 in the Ports tab."
+    if ! pgrep -f "scripts/run_dashboard.py" >/dev/null; then
+      (cd "$ROOT" && DASH_HOST=0.0.0.0 setsid nohup python scripts/run_dashboard.py >"$LOGS/dashboard.log" 2>&1 &)
+      sleep 3
+    fi
+    if pgrep -f "scripts/run_dashboard.py" >/dev/null; then
+      echo "Dashboard: port 8050 in the Ports tab (log in as owner, then Cycle > Start)."
     else
-      echo "DASH_PASSWORD secret is not set: the dashboard is not started."
+      echo "Dashboard did not start: see $LOGS/dashboard.log (the owner password is missing from .env?)."
     fi
     if ! pgrep -f "codespace_scheduler.sh" >/dev/null; then
       setsid nohup bash "$ROOT/scripts/codespace_scheduler.sh" >/dev/null 2>&1 &

@@ -110,12 +110,11 @@ else
   echo "Re-run: sudo -u $APP_USER env MT5_WINEPREFIX=$MT5_PREFIX bash $APP_DIR/scripts/wine/setup_wine_mt5.sh"
 fi
 
-if [[ ! -f "$APP_DIR/.env" ]]; then
-  cp "$APP_DIR/.env.example" "$APP_DIR/.env"
-  chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
-  chmod 600 "$APP_DIR/.env"
-  echo "Created $APP_DIR/.env. Fill in credentials and OLLAMA_URL."
-fi
+echo "==> Setup: .env, encryption key and owner dashboard password (you are asked for the password here)"
+sudo -u "$APP_USER" env ALGOLAB_OWNER_PASSWORD="${ALGOLAB_OWNER_PASSWORD:-}" \
+  "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap.py" --profile vps
+chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
+chmod 600 "$APP_DIR/.env"
 
 echo "==> [9/9] Timers, headless MT5 service, Docker images (deploy/install_ops.sh)"
 bash "$APP_DIR/deploy/install_ops.sh"
@@ -126,9 +125,9 @@ fi
 
 echo
 echo "Installation finished. Next, in this order:"
-echo "  1. Edit $APP_DIR/.env: MT5 login, DASH_PASSWORD (required for the dashboard), alert channel. Keep DRY_RUN=true."
-echo "  2. Set a desktop password and log in to MT5 once over RDP (<server-ip>:3389, trusted IP only):"
-echo "       sudo passwd ${APP_USER}   then, in the desktop: mt5-gui"
-echo "  3. Start everything: sudo bash $APP_DIR/deploy/ctl.sh start"
+echo "  1. Start the services: sudo bash $APP_DIR/deploy/ctl.sh start"
+echo "  2. Open the dashboard through an SSH tunnel: ssh -L 8050:127.0.0.1:8050 <user>@<server-ip>  then http://127.0.0.1:8050"
+echo "  3. Log in as owner, enter the MT5 login and password under Settings, then press Start under Cycle."
+echo "  The MT5 terminal logs in with those credentials; if it still asks, log in once over RDP (mt5-gui)."
 echo "  Status: sudo bash $APP_DIR/deploy/ctl.sh status    Stop: sudo bash $APP_DIR/deploy/ctl.sh stop"
 echo "  Full run and stop guide: $APP_DIR/doc/agent/runit.md"

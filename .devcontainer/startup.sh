@@ -15,8 +15,11 @@ if ! pgrep -x Xvfb >/dev/null; then
   sleep 2
 fi
 
+if [[ -z "${VNC_PASSWORD:-}" && -f "$ROOT/.env" ]]; then
+  VNC_PASSWORD="$(cd "$ROOT" && python -c 'import os, dotenv; dotenv.load_dotenv(".env"); print(os.getenv("DASH_PASSWORD", ""))' 2>/dev/null)"
+fi
 if [[ -z "${VNC_PASSWORD:-}" ]]; then
-  echo "VNC_PASSWORD secret is not set: VNC and noVNC are not started. Add it in Codespaces secrets and restart."
+  echo "No owner password yet: VNC and noVNC are not started. Run scripts/bootstrap.py, then restart."
 else
   if ! pgrep -x x11vnc >/dev/null; then
     x11vnc -storepasswd "$VNC_PASSWORD" "$STATE/passwd" >/dev/null 2>&1

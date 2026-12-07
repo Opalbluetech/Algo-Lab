@@ -20,7 +20,7 @@ from algolab.backtest.validate import validation_gate
 from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
 from algolab.framework.schedule import check_interval
 from algolab.live.framework_runner import load_config, run_framework
-from algolab.ops import alerts
+from algolab.ops import alerts, automation
 from algolab.ops.risk import adjusted_equity, check_limits
 from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage_kill, kill_switch_on,
                                now_utc, ops_config, write_json)
@@ -97,6 +97,9 @@ async def framework_cycle() -> dict:
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    if not automation.is_enabled():                # checked first: off means no lock, no MT5, nothing
+        log.info("automation is off: the live cycle does not run (press Start in the dashboard)")
+        return 0
     try:
         with cycle_lock("framework"):
             asyncio.run(framework_cycle())
