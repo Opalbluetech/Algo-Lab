@@ -26,6 +26,30 @@ Then, on either machine:
 3. `algolab validate` (every enabled strategy must pass the replay before the live cycle trades; with none enabled it fails on purpose)
 4. `algolab dashboard`, then open http://127.0.0.1:8050
 
+## Environments
+
+The live cycle runs on Windows Python, because the `MetaTrader5` package has only Windows builds. The three
+environments differ in how they get that Python and a display.
+
+| | Native Windows (PC or Windows VPS) | Ubuntu VPS (`install_server.sh`) | Codespaces (`.devcontainer/`) |
+|---|---|---|---|
+| OS | Windows 10/11 or Server 2019/2022, x64 | Ubuntu 22.04/24.04, x64 | Debian bookworm devcontainer, x64 |
+| Python 3.13 | Windows Python, installed by `install_windows.ps1` (winget) | Linux Python in `/opt/algolab/.venv` (uv); Windows Python 3.13 in the Wine prefix | Linux Python (image); Windows Python 3.13 in the Wine prefix |
+| Compatibility layer | none | WineHQ stable, winetricks, cabextract, p7zip-full | WineHQ stable, winetricks, cabextract, p7zip-full |
+| Windows components | already on the system | win10, corefonts, vcrun2019, vcrun2022 (winetricks) | same as Ubuntu |
+| Display | native desktop | Xvfb headless (`algolab-mt5.service`); xRDP desktop for the first login | Xvfb `:99` + x11vnc + noVNC on port 6080 |
+| MT5 terminal | `terminal64.exe` | Wine prefix `~/.mt5` | Wine prefix `/workspaces/.mt5_wine` (kept across rebuilds) |
+| Python packages | `requirements.txt` + `requirements-live.txt` | Linux venv: `requirements.txt`; Wine Python: `requirements.txt` (includes MetaTrader5 on win32) | same as Ubuntu |
+| Automation | Task Scheduler (`install_windows.ps1`) | systemd timers + `algolab-mt5.service`; the framework timer runs through `scripts/wine/wine_python.sh` | `postCreateCommand` (setup) and `postStartCommand` (`startup.sh`) |
+| Use | 24/7 live, personal and funded accounts | 24/7 live VPS | development, testing, the MT5 login; suspends when idle |
+
+Setup:
+- Windows: `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone`
+- Ubuntu: `sudo bash install_server.sh <TRUSTED_IP>`, then `sudo bash deploy/install_ops.sh`. The first MT5 login is in the xRDP desktop (`mt5-gui`); after that the headless service keeps the terminal running.
+- Codespaces: create a Codespaces secret `VNC_PASSWORD`, then create the codespace. Open port 6080 (noVNC), log in to MT5 once, keep `DRY_RUN=true`.
+
+Notes: the project requires Python 3.13 (`pyproject.toml`). The MT5 terminal must be running and logged in for the live cycle to connect; if it is not, the cycle fails closed. Codespaces stops when idle, so MT5 has to be started again after a resume (`startup.sh` does this).
+
 ## Schedule
 
 | Job | Command | Every |
@@ -70,7 +94,7 @@ Both live jobs run only after the same guards pass: kill switch, validation, fre
 ## What you need
 
 - Real history CSVs in `data/`: `{SYMBOL}_{TF}.csv` for every timeframe your enabled framework strategies use. Export them with the Windows sync or from your broker. Without them, `validate` fails on purpose.
-- A Windows machine running MT5 and a **demo** account for the live adapter. Check the broker's filling modes and volume steps in the terminal first.
+- MT5 and a **demo** account for the live adapter: a Windows machine, or a Linux machine with the Wine setup (see Environments). Check the broker's filling modes and volume steps in the terminal first.
 - `config/symbols.json` (export with `scripts/export_symbols.py`), or the symbol list in `config/ops.json`.
 - Optional: Ollama for the LLM analyst, a Telegram token or webhook for alerts, and `ANTHROPIC_API_KEY` for the advisor.
 
