@@ -76,6 +76,8 @@ function Install-Python-Deps {
   Run $Py -m pip install -r (Join-Path $Root "requirements.txt")
   Run $Py -m pip install -r (Join-Path $Root "requirements-live.txt")
   Run $Py -m pip install -e $Root
+  Step "Browser for the Sign in check (Forex Factory)"
+  Run $Py -m playwright install chromium
   Run $Py (Join-Path $Root "scripts\check_deps.py")
 }
 
@@ -84,7 +86,7 @@ function Prepare-Folders-And-Env {
   foreach ($d in @("data", "reports", "logs", "state")) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root $d) | Out-Null
   }
-  # Asks for the owner password once. The MT5 login is entered later in the dashboard, under Settings.
+  # Creates .env and the encryption key. The owner account is made in the browser at first visit (/signup).
   & $Py (Join-Path $Root "scripts\bootstrap.py") --profile local
   if ($LASTEXITCODE -ne 0) { throw "Setup did not finish (see the message above). Run the installer again." }
 }
@@ -120,7 +122,7 @@ function Register-AlgoTasks {
   }
 
   # Dashboard: starts at logon and restarts after a crash. No time limit (it runs all day).
-  # Without DASH_PASSWORD in .env it refuses to start, so it cannot serve unauthenticated pages.
+  # Starts even before the owner account exists; every page then goes to /signup, and the API refuses requests.
   $dashSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   $dashAction = New-ScheduledTaskAction -Execute $Py -Argument "-m algolab.dashboard.api" -WorkingDirectory $Root

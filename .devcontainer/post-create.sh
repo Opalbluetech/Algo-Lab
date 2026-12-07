@@ -7,13 +7,11 @@ set -euo pipefail
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 python -m pip install -e .
+python -m playwright install chromium   # browser for the Sign in check (Forex Factory)
 python scripts/check_deps.py --dev
 
-# Uses the DASH_PASSWORD Codespaces secret (the owner password). Without it, set the secret and rebuild.
-if ! python scripts/bootstrap.py --profile local; then
-  echo "Setup needs the DASH_PASSWORD secret (owner dashboard password, at least 12 characters)."
-  echo "Add it under Codespaces secrets, then run: python scripts/bootstrap.py --profile local"
-fi
+# Creates .env and the encryption key. The owner account is created in the browser at first visit.
+python scripts/bootstrap.py --profile local
 
 bash scripts/wine/setup_wine_mt5.sh
 chromium --version

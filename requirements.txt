@@ -15,6 +15,12 @@ mcp>=1.2,<2
 anthropic>=0.40,<1
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
+# Owner sign-in: optional 2FA codes and the QR code for the authenticator app (src/algolab/dashboard/owner.py).
+pyotp>=2.9,<3
+qrcode>=7.4,<9
+# Sign in button: Forex Factory browser login (src/algolab/live/connect.py). Its browser is installed once with
+# `python -m playwright install chromium` (the installers do this).
+playwright>=1.45,<2
 # Encrypted secrets in .env (src/algolab/ops/secrets.py). Pinned: upgrades are deliberate.
 cryptography==50.0.1
 MetaTrader5>=5.0.45,<6; sys_platform == "win32"

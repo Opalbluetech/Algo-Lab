@@ -3,24 +3,22 @@
     python scripts/bootstrap.py --profile local     Windows PC, Codespaces
     python scripts/bootstrap.py --profile vps       Ubuntu VPS
 
-It creates .env from .env.example, the encryption key file (outside the repository), and the owner dashboard
-password. It only fills in what is missing: an existing value is never overwritten, and DRY_RUN is never changed.
+It creates .env from .env.example, and the encryption key file (outside the repository). It only fills in what
+is missing: an existing value is never overwritten, and DRY_RUN is never changed.
 
-The owner password comes from ALGOLAB_OWNER_PASSWORD or DASH_PASSWORD in the environment, or is typed at the
-prompt (not echoed). There is no default password: without one the dashboard stays locked.
-Trading credentials (MT5 login and password) are entered later in the dashboard, under Settings.
+No password is set here. The owner account is created in the browser the first time you open the dashboard
+(/signup): choose a username and password, then save the recovery codes shown once. Trading credentials (MT5
+login and password, Forex Factory login) are entered later in the dashboard, under Settings.
 """
 from __future__ import annotations
 
 import argparse
-import getpass
 import os
 import shutil
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MIN_PASSWORD = 12
 
 
 class BootstrapError(RuntimeError):
@@ -56,27 +54,7 @@ def ensure_key(key_dir: Path, root: Path) -> Path:
     return key
 
 
-def owner_password(prompt: bool) -> str | None:
-    for name in ("ALGOLAB_OWNER_PASSWORD", "DASH_PASSWORD"):
-        value = os.environ.get(name, "")
-        if value:
-            return value
-    if not prompt:
-        return None
-    while True:
-        first = getpass.getpass(f"Owner dashboard password (at least {MIN_PASSWORD} characters): ")
-        second = getpass.getpass("Repeat it: ")
-        if first != second:
-            print("The two entries differ. Try again.")
-            continue
-        if len(first) < MIN_PASSWORD:
-            print(f"Use at least {MIN_PASSWORD} characters.")
-            continue
-        return first
-
-
-def bootstrap(root: Path = ROOT, profile: str = "local", key_dir: Path | None = None,
-              password: str | None = None, prompt: bool | None = None) -> list[str]:
+def bootstrap(root: Path = ROOT, profile: str = "local", key_dir: Path | None = None) -> list[str]:
     from algolab.ops import secrets as S
     root = Path(root)
     messages: list[str] = []
@@ -93,17 +71,9 @@ def bootstrap(root: Path = ROOT, profile: str = "local", key_dir: Path | None = 
         key = ensure_key(key_dir or default_key_dir(), root)
         updates["ALGOLAB_KEY_FILE"] = str(key)
         messages.append(f"encryption key created: {key}")
-    if not values.get("DASH_PASSWORD"):
-        if prompt is None:
-            prompt = sys.stdin.isatty()
-        pw = password or owner_password(prompt)
-        if not pw:
-            raise BootstrapError("no owner password: set ALGOLAB_OWNER_PASSWORD, or run this in a terminal")
-        if len(pw) < MIN_PASSWORD:
-            raise BootstrapError(f"the owner password must be at least {MIN_PASSWORD} characters")
-        updates["DASH_PASSWORD"] = pw
-        updates["DASH_ALLOW_WRITES"] = "true"    # the owner may start, stop and save; set false to lock writes
-        messages.append("owner dashboard password set")
+    if not values.get("DASH_ALLOW_WRITES"):
+        # the owner signs in before anything can be changed; set this to false to lock the write actions
+        updates["DASH_ALLOW_WRITES"] = "true"
     if not values.get("DRY_RUN"):
         updates["DRY_RUN"] = "true"
     elif values["DRY_RUN"].strip().lower() != "true":
@@ -125,7 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     except BootstrapError as e:
         print(f"Setup not finished: {e}", file=sys.stderr)
         return 1
-    print("Next: open the dashboard, log in as owner, enter the MT5 login under Settings, then press Start.")
+    print("Next: open the dashboard, create the owner account at /signup (save the recovery codes), enter the "
+          "MT5 login under Settings, then press Start.")
     return 0
 
 

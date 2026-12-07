@@ -1,9 +1,9 @@
 @echo off
 REM Starts the AlgoLab FastAPI dashboard on this PC.
-REM Settings (DASH_PASSWORD, DASH_ALLOW_WRITES, ...) are read from .env in the repo folder.
+REM Settings (DASH_HOST, DASH_ALLOW_WRITES, ...) are read from .env in the repo folder.
 REM
 REM Default: this PC only (http://127.0.0.1:8050).
-REM Phone on the same Wi-Fi: set DASH_HOST=0.0.0.0 in .env. A password is required (DASH_PASSWORD).
+REM Phone on the same Wi-Fi: set DASH_HOST=0.0.0.0 in .env. The owner sign-in is required (create it at /signup).
 REM Plain HTTP sends that password unencrypted on the network, so prefer a private VPN such as Tailscale
 REM over opening the port on your Wi-Fi.
 

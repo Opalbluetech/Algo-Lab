@@ -100,6 +100,7 @@ sudo -u "$APP_USER" bash -lc "
   . .venv/bin/activate
   uv pip install -r requirements.txt
   uv pip install -e .
+  python -m playwright install chromium
   python scripts/check_deps.py
 "
 
@@ -110,9 +111,8 @@ else
   echo "Re-run: sudo -u $APP_USER env MT5_WINEPREFIX=$MT5_PREFIX bash $APP_DIR/scripts/wine/setup_wine_mt5.sh"
 fi
 
-echo "==> Setup: .env, encryption key and owner dashboard password (you are asked for the password here)"
-sudo -u "$APP_USER" env ALGOLAB_OWNER_PASSWORD="${ALGOLAB_OWNER_PASSWORD:-}" \
-  "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap.py" --profile vps
+echo "==> Setup: .env and encryption key (the owner account is created in the browser at first visit)"
+sudo -u "$APP_USER" "$APP_DIR/.venv/bin/python" "$APP_DIR/scripts/bootstrap.py" --profile vps
 chown "$APP_USER:$APP_USER" "$APP_DIR/.env"
 chmod 600 "$APP_DIR/.env"
 

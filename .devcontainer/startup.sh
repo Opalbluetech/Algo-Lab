@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs at every start of the codespace (it suspends when idle). Starts the virtual screen (Xvfb), VNC and noVNC
-# (the browser login on port 6080), and the MT5 terminal. Set the Codespaces secret VNC_PASSWORD first: without
-# it VNC is not started, because the MT5 login screen must not be open without a password.
+# (the browser login on port 6080), and the MT5 terminal. VNC uses the VNC_PASSWORD secret when set; otherwise a
+# random password is made once and kept in the cache folder (its path is printed). VNC is never left open
+# without a password.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,12 +16,15 @@ if ! pgrep -x Xvfb >/dev/null; then
   sleep 2
 fi
 
-if [[ -z "${VNC_PASSWORD:-}" && -f "$ROOT/.env" ]]; then
-  VNC_PASSWORD="$(cd "$ROOT" && python -c 'import os, dotenv; dotenv.load_dotenv(".env"); print(os.getenv("DASH_PASSWORD", ""))' 2>/dev/null)"
-fi
 if [[ -z "${VNC_PASSWORD:-}" ]]; then
-  echo "No owner password yet: VNC and noVNC are not started. Run scripts/bootstrap.py, then restart."
-else
+  if [[ ! -s "$STATE/vnc_password" ]]; then
+    LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 8 >"$STATE/vnc_password"
+    chmod 600 "$STATE/vnc_password"
+  fi
+  VNC_PASSWORD="$(cat "$STATE/vnc_password")"
+  echo "VNC password file: $STATE/vnc_password (or set the VNC_PASSWORD secret)."
+fi
+if [[ -n "${VNC_PASSWORD:-}" ]]; then
   if ! pgrep -x x11vnc >/dev/null; then
     x11vnc -storepasswd "$VNC_PASSWORD" "$STATE/passwd" >/dev/null 2>&1
     setsid nohup x11vnc -display "$DISPLAY" -rfbauth "$STATE/passwd" -localhost -forever -shared \

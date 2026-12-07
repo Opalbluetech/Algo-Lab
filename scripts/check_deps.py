@@ -15,6 +15,7 @@ CORE = {
     "sklearn": "scikit-learn", "joblib": "joblib", "optuna": "optuna", "dotenv": "python-dotenv",
     "httpx": "httpx", "mcp": "mcp", "anthropic": "anthropic", "fastapi": "fastapi",
     "uvicorn": "uvicorn", "cryptography": "cryptography",
+    "pyotp": "pyotp", "qrcode": "qrcode", "playwright": "playwright",
 }
 WINDOWS_ONLY = {"MetaTrader5": "MetaTrader5"}   # the Linux VPS and Codespaces use no MT5 Python package
 DEV = {"pytest": "pytest"}

@@ -5,7 +5,8 @@
 #   bash scripts/codespace.sh stop    kill switch ON, MT5 and display stopped, dashboard stopped
 #   bash scripts/codespace.sh status
 #
-# The dashboard starts only when the DASH_PASSWORD secret is set. start does NOT clear the kill switch.
+# The dashboard starts whenever it is not running; the owner signs in at /login (first visit: /signup).
+# start does NOT clear the kill switch.
 # After a stop, trading stays off until: python -m algolab.cli resume
 set -uo pipefail
 
@@ -27,7 +28,7 @@ case "${1:-}" in
     if pgrep -f "scripts/run_dashboard.py" >/dev/null; then
       echo "Dashboard: port 8050 in the Ports tab (log in as owner, then Cycle > Start)."
     else
-      echo "Dashboard did not start: see $LOGS/dashboard.log (the owner password is missing from .env?)."
+      echo "Dashboard did not start: see $LOGS/dashboard.log."
     fi
     if ! pgrep -f "codespace_scheduler.sh" >/dev/null; then
       setsid nohup bash "$ROOT/scripts/codespace_scheduler.sh" >/dev/null 2>&1 &
