@@ -13,3 +13,6 @@ prop_state.json
 .env.*
 !.env.example
 *.fernet.key
+
+# Build metadata from `pip install -e .` (regenerated on every install)
+*.egg-info/
