@@ -123,7 +123,7 @@ def setup_root(tmp_path, monkeypatch):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(obj, indent=2) + "\n")
     w(cfg / "framework.json", {"enabled": False, "risk_per_trade": 0.005, "strategies": [
-        {"type": "engulfing_ocl", "enabled": False, "params": {"htf": "H4", "ltf": "M15", "fib_pct": 0.886}}]})
+        {"type": "seq_engulfing", "enabled": False, "params": {"htf": "H4", "mtf": "H1", "ltf": "M15", "fib_pct": 0.886}}]})
     w(cfg / "live.json", {"risk_per_trade": 0.005, "max_lots": 0.5})
     w(cfg / "ops.json", {"symbols": ["EURUSD", "GBPUSD"], "risk": {"max_daily_loss": 0.03}})
     w(cfg / "profiles" / "local.json", {"name": "local", "scanner": {"htf": "H4"}})
@@ -131,7 +131,7 @@ def setup_root(tmp_path, monkeypatch):
 
 
 def test_a_trade_setup_change_writes_one_audit_row_per_field_and_flags_validation(setup_root):
-    out = ts.save_setup({"htf": "D1", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]},
+    out = ts.save_setup({"htf": "D1", "mtf": "H1", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]},
                         setup_root, allow_writes=True)
     rows = audit_rows("setup_changes.jsonl")
     assert [r["field"] for r in rows] == ["htf"] and rows[0]["old"] == "H4" and rows[0]["new"] == "D1"
@@ -139,7 +139,7 @@ def test_a_trade_setup_change_writes_one_audit_row_per_field_and_flags_validatio
 
 
 def test_an_unchanged_trade_setup_writes_no_audit_row(setup_root):
-    ts.save_setup({"htf": "H4", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]},
+    ts.save_setup({"htf": "H4", "mtf": "H1", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]},
                   setup_root, allow_writes=True)
     assert audit_rows("setup_changes.jsonl") == []
 

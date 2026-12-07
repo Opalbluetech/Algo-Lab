@@ -467,8 +467,11 @@ setInterval(step,700);step();draw();
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Trade setup</b><span class="d">HTF · LTF · risk · symbols</span></div>
   <table style="width:100%;border-collapse:collapse;margin-top:8px"><tbody>
    <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">HTF (signal)</td><td style="padding:5px 8px"><select id="setuphtf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">MTF (setup)</td><td style="padding:5px 8px"><select id="setupmtf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
    <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">LTF (entry)</td><td style="padding:5px 8px"><select id="setupltf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
    <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Risk per trade (% of equity)</td><td style="padding:5px 8px"><input id="setuprisk" type="number" step="0.1" min="0.1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px"> <span class="d" id="setupcap"></span></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Aggressive share (% of allocation)</td><td style="padding:5px 8px"><input id="setupaggr" type="number" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:120px"> <span class="d" id="setupaggrrange"></span></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Conservative share (% of allocation)</td><td style="padding:5px 8px"><span id="setupcons">–</span> <span class="d">= 100 minus aggressive</span></td></tr>
   </tbody></table>
   <div class="d" style="margin-top:10px">Symbols</div>
   <div style="display:flex;gap:8px;margin-top:4px"><input id="setupsym" placeholder="e.g. EURUSD" maxlength="12" autocomplete="off" style="flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:4px"><button class="nav-btn" id="setupadd">Add</button></div>
@@ -480,25 +483,37 @@ setInterval(step,700);step();draw();
 <script>
 (function(){
  const $=id=>document.getElementById(id);
- const HTF=['H1','H4','D1'], LTF=['M5','M15','M30'];
+ const HTF=['H1','H4','D1'], MTF=['M15','M30','H1','H4'], LTF=['M5','M15','M30'];
+ let aggrLoaded=null;
  let syms=[];
  function msg(t,cls){const m=$('setupmsg');m.textContent=t;m.className='note '+(cls||'')}
  function opts(sel,list,val){sel.innerHTML='';list.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;if(v===val)o.selected=true;sel.appendChild(o)})}
  function chips(){const box=$('setupchips');box.innerHTML='';syms.forEach(s=>{const c=document.createElement('span');c.className='chip on';c.textContent=s+' ';const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Remove '+s);x.style.cssText='padding:0 4px;border:0;color:var(--dim)';x.onclick=()=>{syms=syms.filter(v=>v!==s);chips()};c.appendChild(x);box.appendChild(c)})}
- function fill(j){syms=j.symbols.slice();opts($('setuphtf'),HTF,j.htf);opts($('setupltf'),LTF,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
- async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('')}catch(e){msg('Could not load trade setup: '+e.message,'r')}}
+ function setCons(){const a=Number($('setupaggr').value);$('setupcons').textContent=Number.isFinite(a)&&$('setupaggr').value!==''?(100-a).toFixed(0)+'%':'–'}
+ $('setupaggr').addEventListener('input',setCons);
+ async function loadAggr(){const r=await fetch('api/personal');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);const v=j.rules;aggrLoaded=Number(v.aggressive_share_pct);const i=$('setupaggr');i.min=v.aggressive_share_min_pct;i.max=v.aggressive_share_max_pct;i.value=aggrLoaded;$('setupaggrrange').textContent='allowed '+v.aggressive_share_min_pct+'–'+v.aggressive_share_max_pct+'%';setCons()}
+function fill(j){syms=j.symbols.slice();opts($('setuphtf'),HTF,j.htf);opts($('setupmtf'),MTF,j.mtf);opts($('setupltf'),LTF,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
+ async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('')}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
  function open(){$('setupmodal').style.display='flex';load()}
  function close(){$('setupmodal').style.display='none'}
  function addSym(){const s=$('setupsym').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!/^[A-Z0-9]{3,6}$/.test(s)){msg('Use 3 to 6 letters or digits, e.g. EURUSD','r');return}if(syms.includes(s)){msg(s+' is already added','r');return}if(syms.length>=20){msg('Maximum 20 symbols','r');return}syms.push(s);$('setupsym').value='';msg('');chips()}
  async function save(){
-  const body={htf:$('setuphtf').value,ltf:$('setupltf').value,risk_pct:Number($('setuprisk').value),symbols:syms.slice()};
+  const body={htf:$('setuphtf').value,mtf:$('setupmtf').value,ltf:$('setupltf').value,risk_pct:Number($('setuprisk').value),symbols:syms.slice()};
+  const aggrNow=$('setupaggr').value===''?null:Number($('setupaggr').value);
   $('setupsave').disabled=true;
   try{
    const r=await fetch('api/setup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const j=await r.json();
    if(!r.ok){msg('Refused: '+(j.detail||r.status),'r');return}
+   let extra='';
+   if(aggrNow!==null&&aggrNow!==aggrLoaded){
+    const r2=await fetch('api/personal',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rules:{aggressive_share_pct:aggrNow}})});
+    const j2=await r2.json();
+    if(!r2.ok){await load();msg('Setup saved, but aggressive share refused: '+(j2.detail||r2.status),'r');return}
+    extra=' Aggressive share saved.';
+   }
    await load();
-   msg('Saved: '+j.written.join(', ')+'.'+(j.needs_validate?' HTF, LTF or risk changed. Run algolab validate before trading resumes.':''),j.needs_validate?'a':'g');
+   msg('Saved: '+j.written.join(', ')+'.'+extra+(j.needs_validate?' HTF, MTF, LTF or risk changed. Run algolab validate before trading resumes.':''),j.needs_validate?'a':'g');
   }catch(e){msg('Save failed: '+e.message,'r')}
   finally{$('setupsave').disabled=false}
  }

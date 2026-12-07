@@ -3,12 +3,20 @@
 Pure functions over config files, standard library only, so they can be tested without the dashboard stack.
 
 Where each value lives (the keys the live code already reads):
-  htf      config/framework.json  engulfing_ocl params.htf   (+ active profile scanner.htf for the alert scan)
-  ltf      config/framework.json  engulfing_ocl params.ltf
-  risk     config/framework.json  risk_per_trade             (+ config/live.json risk_per_trade)
+  htf      config/framework.json  seq_* strategies params.htf   (+ active profile scanner.htf for the alert scan)
+  mtf      config/framework.json  seq_* strategies params.mtf
+  ltf      config/framework.json  seq_* strategies params.ltf   (+ framework timeframe and cycle_interval_minutes)
+  risk     config/framework.json  risk_per_trade                (+ config/live.json risk_per_trade)
   symbols  config/ops.json        symbols
 
-Changing htf, ltf or risk changes the config fingerprint in backtest/validate.py, so the last validation goes
+The aggressive / conservative split is not stored here: it is config/risk.json aggressive_share_pct, edited through
+/api/personal (framework/personal.py checks its range). Conservative is 100 minus aggressive.
+
+The LTF is also the cycle length: the scheduler refuses to run a cycle whose interval differs from the LTF (fail
+closed), so save_setup sets framework timeframe and cycle_interval_minutes to the LTF. The scheduler's own
+ALGOLAB_CYCLE_MINUTES must be changed to match (systemd unit or Windows task); the dashboard cannot do that.
+
+Changing htf, mtf, ltf or risk changes the config fingerprint in backtest/validate.py, so the last validation goes
 stale and trading stops until `algolab validate` runs again. save_setup reports this as needs_validate.
 
 Writes need DASH_ALLOW_WRITES=true (the same gate as Promote). Every value is checked before any file is touched.
@@ -27,13 +35,14 @@ from algolab.ops import state as st
 from algolab.profile import ROOT
 
 HTF_CHOICES = ("H1", "H4", "D1")
+MTF_CHOICES = ("M15", "M30", "H1", "H4")
 LTF_CHOICES = ("M5", "M15", "M30")
 TF_MINUTES = {"M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
 RISK_MIN_PCT = 0.1
 RISK_ABS_MAX_PCT = 3.0          # never above 3% of equity per trade, whatever the config says
 MAX_SYMBOLS = 20
 SYM_RE = re.compile(r"^[A-Z0-9]{3,6}$")
-STRATEGY_TYPE = "engulfing_ocl"  # the framework strategy whose htf/ltf the header controls
+SEQ_PREFIX = "seq_"              # the live sequence strategies whose htf/mtf/ltf the header controls
 
 
 class SetupError(ValueError):
@@ -48,8 +57,8 @@ def _profile_name() -> str:
     return os.getenv("ALGOLAB_PROFILE", "local")   # same default as algolab.profile.load_profile
 
 
-def _engulfing_entry(fw: dict) -> dict | None:
-    return next((e for e in fw.get("strategies", []) if e.get("type") == STRATEGY_TYPE), None)
+def _seq_entries(fw: dict) -> list[dict]:
+    return [e for e in fw.get("strategies", []) if str(e.get("type", "")).startswith(SEQ_PREFIX)]
 
 
 def risk_cap_pct(ops: dict) -> float:
@@ -82,12 +91,13 @@ def read_setup(root: Path = ROOT) -> dict:
     cfg = Path(root) / "config"
     fw = _load(cfg / "framework.json")
     ops = _load(cfg / "ops.json")
-    eng = _engulfing_entry(fw) or {}
-    params = eng.get("params") or {}
+    seq = _seq_entries(fw)
+    params = (seq[0].get("params") or {}) if seq else {}
     profile_path = cfg / "profiles" / f"{_profile_name()}.json"
     profile_htf = _load(profile_path).get("scanner", {}).get("htf") if profile_path.exists() else None
     return {
         "htf": params.get("htf") or profile_htf,
+        "mtf": params.get("mtf"),
         "ltf": params.get("ltf"),
         "risk_pct": round(float(fw["risk_per_trade"]) * 100, 4),
         "symbols": list(ops.get("symbols", [])),
@@ -98,13 +108,16 @@ def read_setup(root: Path = ROOT) -> dict:
 def validate_setup(s: dict, root: Path = ROOT) -> list[str]:
     """Every problem with the setup, as a list of messages. Empty means it can be saved."""
     errs: list[str] = []
-    htf, ltf = s.get("htf"), s.get("ltf")
+    htf, mtf, ltf = s.get("htf"), s.get("mtf"), s.get("ltf")
     if htf not in HTF_CHOICES:
         errs.append("Pick an HTF: H1, H4 or D1")
+    if mtf not in MTF_CHOICES:
+        errs.append("Pick an MTF: M15, M30, H1 or H4")
     if ltf not in LTF_CHOICES:
         errs.append("Pick an LTF: M5, M15 or M30")
-    if htf in TF_MINUTES and ltf in TF_MINUTES and TF_MINUTES[htf] <= TF_MINUTES[ltf]:
-        errs.append("HTF must be higher than LTF")
+    if all(x in TF_MINUTES for x in (htf, mtf, ltf)):
+        if not (TF_MINUTES[htf] > TF_MINUTES[mtf] > TF_MINUTES[ltf]):
+            errs.append("Timeframes must go HTF > MTF > LTF (e.g. H1, M15, M5)")
 
     risk = s.get("risk_pct")
     cap = risk_cap_pct(_load(Path(root) / "config" / "ops.json"))
@@ -137,7 +150,7 @@ def _write_json(path: Path, obj: dict) -> None:
 
 def _audit_setup(before: dict, after: dict) -> None:
     """Plan 6.13: one audit row per changed setup field (state/setup_changes.jsonl). Setup has no secrets."""
-    rows = [(k, before.get(k), after.get(k)) for k in ("htf", "ltf", "risk_pct", "symbols")
+    rows = [(k, before.get(k), after.get(k)) for k in ("htf", "mtf", "ltf", "risk_pct", "symbols")
             if before.get(k) != after.get(k)]
     if not rows:
         return
@@ -154,6 +167,7 @@ def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
         raise SetupError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
     clean = {
         "htf": s.get("htf"),
+        "mtf": s.get("mtf"),
         "ltf": s.get("ltf"),
         "risk_pct": s.get("risk_pct"),
         "symbols": [normalize_symbol(x) for x in (s.get("symbols") or [])],
@@ -168,16 +182,20 @@ def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
     profile_path = cfg / "profiles" / f"{_profile_name()}.json"
 
     fw = _load(fw_path)
-    eng = _engulfing_entry(fw)
-    if eng is None:
-        raise SetupError(f"framework.json has no {STRATEGY_TYPE} entry to set HTF and LTF on")
+    seq = _seq_entries(fw)
+    if not seq:
+        raise SetupError(f"framework.json has no {SEQ_PREFIX}* strategy to set HTF, MTF and LTF on")
     before = read_setup(root)
 
     risk_frac = round(clean["risk_pct"] / 100, 6)
     fw["risk_per_trade"] = risk_frac
-    eng.setdefault("params", {})
-    eng["params"]["htf"] = clean["htf"]
-    eng["params"]["ltf"] = clean["ltf"]
+    for eng in seq:
+        eng.setdefault("params", {})
+        eng["params"]["htf"] = clean["htf"]
+        eng["params"]["mtf"] = clean["mtf"]
+        eng["params"]["ltf"] = clean["ltf"]
+    fw["timeframe"] = clean["ltf"]                                  # the cycle runs at the LTF length
+    fw["cycle_interval_minutes"] = TF_MINUTES[clean["ltf"]]
 
     live = _load(live_path)
     live["risk_per_trade"] = risk_frac
@@ -197,5 +215,5 @@ def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
 
     after = read_setup(root)
     _audit_setup(before, after)
-    changed = any(before[k] != after[k] for k in ("htf", "ltf", "risk_pct"))
+    changed = any(before[k] != after[k] for k in ("htf", "mtf", "ltf", "risk_pct"))
     return {"written": [p.relative_to(root).as_posix() for p in written], "needs_validate": changed}

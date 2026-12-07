@@ -19,8 +19,10 @@ def root(tmp_path, monkeypatch):
         "enabled": False, "risk_per_trade": 0.005,
         "strategies": [
             {"type": "scalp", "enabled": True, "params": {"rsi_n": 14}},
-            {"type": "engulfing_ocl", "enabled": False,
-             "params": {"htf": "H4", "ltf": "M15", "fib_pct": 0.886}},
+            {"type": "seq_engulfing", "enabled": False,
+             "params": {"htf": "H4", "mtf": "H1", "ltf": "M15", "fib_pct": 0.886}},
+            {"type": "seq_ocl", "enabled": False,
+             "params": {"htf": "H4", "mtf": "H1", "ltf": "M15"}},
         ]})
     _write(cfg / "live.json", {"risk_per_trade": 0.005, "max_lots": 0.5})
     _write(cfg / "ops.json", {"symbols": ["EURUSD", "GBPUSD"], "risk": {"max_daily_loss": 0.03}})
@@ -29,7 +31,7 @@ def root(tmp_path, monkeypatch):
 
 
 def _setup(**over):
-    base = {"htf": "H4", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]}
+    base = {"htf": "H4", "mtf": "H1", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]}
     base.update(over)
     return base
 
@@ -62,8 +64,8 @@ def test_valid_setup_has_no_errors(root):
 
 
 def test_htf_must_be_higher_than_ltf(root):
-    errs = ts.validate_setup(_setup(htf="M15", ltf="M15"), root)
-    assert "HTF must be higher than LTF" in errs
+    errs = ts.validate_setup(_setup(htf="M15", mtf="M15", ltf="M15"), root)
+    assert any("HTF > MTF > LTF" in e for e in errs)
 
 
 def test_unknown_timeframes_are_rejected(root):
@@ -95,7 +97,7 @@ def test_symbol_problems_are_reported(root):
 
 def test_read_setup_maps_config_keys(root):
     s = ts.read_setup(root)
-    assert s == {"htf": "H4", "ltf": "M15", "risk_pct": 0.5,
+    assert s == {"htf": "H4", "mtf": "H1", "ltf": "M15", "risk_pct": 0.5,
                  "symbols": ["EURUSD", "GBPUSD"], "risk_cap_pct": 3.0}
 
 
@@ -119,8 +121,10 @@ def test_save_writes_each_key_and_keeps_the_rest(root):
                         root, allow_writes=True)
     cfg = root / "config"
     fw = json.loads((cfg / "framework.json").read_text())
-    eng = next(e for e in fw["strategies"] if e["type"] == "engulfing_ocl")
-    assert eng["params"] == {"htf": "D1", "ltf": "M30", "fib_pct": 0.886}   # other params kept
+    eng = next(e for e in fw["strategies"] if e["type"] == "seq_engulfing")
+    assert eng["params"] == {"htf": "D1", "mtf": "H1", "ltf": "M30", "fib_pct": 0.886}   # other params kept
+    assert all(e["params"]["ltf"] == "M30" for e in fw["strategies"] if e["type"].startswith("seq_"))
+    assert fw["timeframe"] == "M30" and fw["cycle_interval_minutes"] == 30   # cycle length follows the LTF
     assert fw["risk_per_trade"] == 0.01
     assert next(e for e in fw["strategies"] if e["type"] == "scalp")["params"] == {"rsi_n": 14}
     assert json.loads((cfg / "live.json").read_text())["risk_per_trade"] == 0.01
@@ -146,17 +150,28 @@ def test_needs_validate_is_false_when_only_symbols_change(root):
 
 
 def test_save_round_trips_through_read(root):
-    ts.save_setup(_setup(htf="H1", ltf="M5", risk_pct=2.0, symbols=["EURUSD"]), root, allow_writes=True)
+    ts.save_setup(_setup(htf="H1", mtf="M15", ltf="M5", risk_pct=2.0, symbols=["EURUSD"]), root, allow_writes=True)
     s = ts.read_setup(root)
-    assert (s["htf"], s["ltf"], s["risk_pct"], s["symbols"]) == ("H1", "M5", 2.0, ["EURUSD"])
+    assert (s["htf"], s["mtf"], s["ltf"], s["risk_pct"], s["symbols"]) == ("H1", "M15", "M5", 2.0, ["EURUSD"])
 
 
 def test_save_fails_cleanly_when_framework_has_no_engulfing_entry(root):
     fw_path = root / "config" / "framework.json"
     fw = json.loads(fw_path.read_text())
-    fw["strategies"] = [s for s in fw["strategies"] if s["type"] != "engulfing_ocl"]
+    fw["strategies"] = [s for s in fw["strategies"] if not s["type"].startswith("seq_")]
     fw_path.write_text(json.dumps(fw))
     before = {p: p.read_text() for p in (root / "config").rglob("*.json")}
-    with pytest.raises(ts.SetupError, match="no engulfing_ocl entry"):
+    with pytest.raises(ts.SetupError, match="no seq_"):
         ts.save_setup(_setup(), root, allow_writes=True)
     assert {p: p.read_text() for p in (root / "config").rglob("*.json")} == before
+
+
+def test_mtf_must_sit_between_htf_and_ltf(root):
+    with pytest.raises(ts.SetupError, match="HTF > MTF > LTF"):
+        ts.save_setup(_setup(htf="H1", mtf="H4", ltf="M5"), root, allow_writes=True)
+    with pytest.raises(ts.SetupError, match="HTF > MTF > LTF"):
+        ts.save_setup(_setup(htf="H4", mtf="M15", ltf="M15"), root, allow_writes=True)
+
+
+def test_mtf_choices_are_checked(root):
+    assert "Pick an MTF" in " ".join(ts.validate_setup(_setup(mtf="M1"), root))
