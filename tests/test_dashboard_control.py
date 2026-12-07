@@ -153,3 +153,11 @@ def test_plain_setting_is_saved_to_env_and_audited_in_the_test_state(tmp_path, m
     from algolab.ops import secrets as S
     assert S._parse(tmp_path / ".env")["MT5_LOGIN"] == "12345"
     assert (state / "settings_changes.jsonl").exists()
+
+
+def test_reset_kill_clears_only_the_kill_switch(env):
+    state, root, launched = env
+    st.engage_kill("test")
+    out = control.reset_kill()
+    assert out["kill"] is False and not st.kill_switch_on()
+    assert launched == []          # no cycle is started by a kill reset

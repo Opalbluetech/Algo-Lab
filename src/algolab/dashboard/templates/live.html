@@ -86,8 +86,8 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
  <span class="logo">ALGOLAB // FOREX</span>
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
- <span class="chip on" id="kchip">KILL SWITCH OFF</span><span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
+ <span class="chip warn" id="apistate">API ?</span>
+ <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run one cycle now">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -120,9 +120,11 @@ let price=1.0850,candles=[],tick=0,bal=START,eqh=[START],ddh=[0],peak=START,kill
 let o=price;candles.push({o,h:o,l:o,c:o});
 const atr=()=>{const a=candles.slice(-14);return a.reduce((s,k)=>s+(k.h-k.l),0)/a.length||.0004};
 const lg=(m,cl)=>{const d=document.createElement('div');d.innerHTML=`<span class="d">${new Date().toLocaleTimeString('en-GB')}</span> ${m}`;if(cl)d.className=cl;$('log').prepend(d);while($('log').children.length>14)$('log').lastChild.remove()};
-const kill=(v,why)=>{killed=v;$('kchip').textContent=v?'KILL SWITCH ON':'KILL SWITCH OFF';$('kchip').className='chip '+(v?'bad':'on');$('kbtn').textContent=v?'START':'STOP';$('kbtn').className=v?'res':'';if(why)lg(why,'r')};
-async function toggleAlgo(){const want=killed?'start':'stop';try{const r=await fetch('api/algo/'+want,{method:'POST'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();kill(j.kill,j.kill?'Trading stopped from dashboard':null);lg('Algo '+want+' done','a')}catch(e){lg('Start/stop failed ('+e.message+'). Open the dashboard at http://127.0.0.1:8050, not as a file.','r')}}
-$('kbtn').onclick=toggleAlgo;
+const kill=(v,why)=>{killed=v;if(why)lg(why,'r')};
+async function headerAct(path,label){try{const r=await fetch('api/'+path,{method:'POST'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));if(j.started===false)lg(label+': '+(j.why||'not started'),'a');else lg(label+' done','a');pollAlgo()}catch(e){lg(label+' failed ('+e.message+'). Open the dashboard at http://127.0.0.1:8050, not as a file.','r')}}
+$('cycstartbtn').onclick=()=>headerAct('cycle/start','Start');
+$('cycstopbtn').onclick=()=>headerAct('cycle/stop','Stop');
+$('killresetbtn').onclick=()=>headerAct('kill/reset','Reset kill switch');
 const wilson=(w,n)=>{if(!n)return 0;const z=1.64,p=w/n;return (p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)};
 function signal(){
  const en=S.map((x,i)=>i).filter(i=>S[i].on);if(!en.length||cool>0)return;

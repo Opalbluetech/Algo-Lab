@@ -444,6 +444,13 @@ def cycle_stop():
     return control.stop_algo("cycle stopped from dashboard")
 
 
+@app.post("/api/kill/reset")
+def kill_reset():
+    """Clears the kill switch only. Automation and cycles are not started. Needs DASH_ALLOW_WRITES=true."""
+    _require_writes()
+    return control.reset_kill()
+
+
 @app.post("/api/cycle/reset")
 def cycle_reset():
     """Archives the last-cycle reports and clears a stale lock. Refused while a cycle runs. Needs writes."""

@@ -69,6 +69,14 @@ def start_algo() -> dict:
     return algo_status()
 
 
+def reset_kill() -> dict:
+    """Clears the kill switch and nothing else. Automation stays as it is and no cycle is started."""
+    f = st.STATE_DIR / "KILL"
+    if f.exists():
+        f.unlink()
+    return algo_status()
+
+
 def snapshot() -> dict:
     """Everything the live page needs in one read. Missing files give empty values, never errors."""
     return {**algo_status(),
