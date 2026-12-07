@@ -113,9 +113,38 @@ To run one live cycle by hand (it still obeys the kill switch and `DRY_RUN`): `b
 
 ---
 
+## Automatic operation (what starts by itself)
+
+| | Dashboard | Live cycle (every 5 min) | Starts when |
+|---|---|---|---|
+| Windows | `AlgoLab-Dashboard` task, http://127.0.0.1:8050 | `AlgoLab-Framework` task (existing) | you log in |
+| Ubuntu VPS | Docker dashboard, restarted by `algolab-app.service` | `algolab-framework.timer` + `algolab-mt5.service` | the server boots |
+| Codespaces | `scripts/codespace.sh` (needs `DASH_PASSWORD`) | `scripts/codespace_scheduler.sh` | the codespace starts or resumes |
+
+Starting these does not place orders by itself. Each cycle still passes every gate:
+
+1. **Kill switch** off (`algolab resume`).
+2. **`DRY_RUN=false`** in `.env`. The default `true` only alerts.
+3. **Enabled strategies** in `config/framework.json`. The default is off.
+4. **Validation gate:** `validation_gate()` blocks new entries on parameters that have not passed the replay on real history.
+5. **Prop and risk rules** (`config/prop.json`, `config/risk.json`).
+
+### Turning on live trading (your decisions, not automatic)
+
+Live trading cannot be switched on by the installer, and the project does not switch it on for you:
+
+1. Put real history CSVs in `data/` and run `algolab validate` until it passes.
+2. Enable the validated strategies in `config/framework.json`. Run a demo account first.
+3. Set `DRY_RUN=false` in `.env`.
+
+Check the state at any time: `algolab status` (kill switch, last cycle, blockers).
+
+---
+
 ## Known gaps
 
 - Not run end to end on any environment yet: the Wine and MT5 download hosts were not reachable from the build sandbox. Run the install once on each environment and check `status` before relying on it.
 - The MT5 login is manual in every environment, by design: broker credentials stay out of code and config.
-- `install_ops.sh` enables the pipeline, health and backup timers and the MT5 service. The framework timer (`algolab-framework`), the strategy selection and the optimization timers are not enabled by the installer.
+- The strategy selection and optimization timers are not enabled on Ubuntu. Windows runs the selection task daily, which writes `framework.json`; review it before relying on it.
+- The Codespaces live cycle runs only while the codespace is awake.
 - The Ubuntu dashboard is reachable only through an SSH tunnel. There is no TLS proxy in the installer.

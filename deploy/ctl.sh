@@ -15,9 +15,9 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 APP_DIR="/opt/algolab"
-APP_USER="${SUDO_USER:-algo}"
+APP_USER="${SUDO_USER:-${ALGOLAB_APP_USER:-algo}}"   # the boot service passes ALGOLAB_APP_USER (no sudo there)
 ALGOLAB="$APP_DIR/.venv/bin/algolab"
-TIMERS=(algolab-pipeline.timer algolab-health.timer algolab-backup.timer)
+TIMERS=(algolab-pipeline.timer algolab-health.timer algolab-backup.timer algolab-framework.timer)
 
 docker_compose() {   # Docker runs as the app user (it is in the docker group)
   if command -v docker >/dev/null 2>&1; then

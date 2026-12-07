@@ -29,13 +29,17 @@ case "${1:-}" in
     else
       echo "DASH_PASSWORD secret is not set: the dashboard is not started."
     fi
-    echo "Started. Kill switch: $(kill_state)."
+    if ! pgrep -f "codespace_scheduler.sh" >/dev/null; then
+      setsid nohup bash "$ROOT/scripts/codespace_scheduler.sh" >/dev/null 2>&1 &
+    fi
+    echo "Started. Live cycle every 5 minutes (log: $LOGS/framework.log). Kill switch: $(kill_state)."
     if [[ "$(kill_state)" == "ON" ]]; then
       echo "Trading is OFF. To allow trading: python -m algolab.cli resume"
     fi
     ;;
   stop)
     (cd "$ROOT" && python -m algolab.cli kill) || echo "WARNING: could not engage the kill switch"
+    pkill -f "codespace_scheduler.sh" 2>/dev/null || true
     pkill -f "scripts/run_dashboard.py" 2>/dev/null || true
     pkill -f "terminal64.exe" 2>/dev/null || true
     sleep 3
@@ -47,7 +51,7 @@ case "${1:-}" in
     ;;
   status)
     echo "Kill switch: $(kill_state)"
-    for p in Xvfb x11vnc websockify terminal64.exe run_dashboard.py; do
+    for p in codespace_scheduler.sh Xvfb x11vnc websockify terminal64.exe run_dashboard.py; do
       if pgrep -f "$p" >/dev/null; then echo "running: $p"; else echo "stopped: $p"; fi
     done
     ;;

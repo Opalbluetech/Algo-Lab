@@ -26,7 +26,8 @@ $Mt5Exe = "C:\Program Files\MetaTrader 5\terminal64.exe"
 $TaskSync = "AlgoLab-Sync"
 $TaskFw = "AlgoLab-Framework"
 $TaskSelect = "AlgoLab-Select"
-$Tasks = @($TaskSync, $TaskFw, $TaskSelect)
+$TaskDash = "AlgoLab-Dashboard"
+$Tasks = @($TaskSync, $TaskFw, $TaskSelect, $TaskDash)
 
 function Step([string]$msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 
@@ -123,6 +124,16 @@ function Register-AlgoTasks {
       -Settings $settings -Principal $principal -Force | Out-Null
     Write-Host "registered $($d.Name) every $($d.Every) min"
   }
+
+  # Dashboard: starts at logon and restarts after a crash. No time limit (it runs all day).
+  # Without DASH_PASSWORD in .env it refuses to start, so it cannot serve unauthenticated pages.
+  $dashSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
+    -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  $dashAction = New-ScheduledTaskAction -Execute $Py -Argument "-m algolab.dashboard.api" -WorkingDirectory $Root
+  $dashTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+  Register-ScheduledTask -TaskName $TaskDash -Action $dashAction -Trigger $dashTrigger `
+    -Settings $dashSettings -Principal $principal -Force | Out-Null
+  Write-Host "registered $TaskDash at logon (http://127.0.0.1:8050)"
 }
 
 function Show-Vps-Upload {

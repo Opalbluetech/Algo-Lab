@@ -19,11 +19,13 @@ cp "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/sy
 sed -i "s/^User=.*/User=${APP_USER}/" /etc/systemd/system/algolab-*.service
 # The units name the default app user (algo) and its Wine prefix: point them at the real user.
 sed -i "s#/home/algo/#/home/${APP_USER}/#g" /etc/systemd/system/algolab-*.service
+sed -i "s/^Environment=ALGOLAB_APP_USER=.*/Environment=ALGOLAB_APP_USER=${APP_USER}/" /etc/systemd/system/algolab-app.service
 
 systemctl daemon-reload
 systemctl enable --now algolab-mt5.service
 systemctl enable --now algolab-pipeline.timer algolab-health.timer \
-  algolab-backup.timer
+  algolab-backup.timer algolab-framework.timer
+systemctl enable algolab-app.service
 
 echo
 systemctl list-timers 'algolab-*' --no-pager
