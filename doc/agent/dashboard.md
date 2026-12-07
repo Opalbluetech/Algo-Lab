@@ -1,11 +1,14 @@
 # `src/algolab/dashboard/`
 
-Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSON API) and a Dash page (`app.py`). Both use the same password check.
+Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSON API) and a Dash page (`app.py`). Both use the same owner login check.
 
 ## Files
-- `api.py`: FastAPI app. Run with `DASH_PASSWORD=... uvicorn algolab.dashboard.api:app --host 127.0.0.1 --port 8050`. Also `scripts/run_dashboard.py` (Docker service).
+- `api.py`: FastAPI app. Run with `python -m algolab.dashboard.api` (host and port from `DASH_HOST`/`DASH_PORT`). Also `scripts/run_dashboard.py`.
 - `app.py`: Dash page.
-- `security.py`: password on every request. Needed because a reverse proxy makes requests arrive from 127.0.0.1, so localhost binding alone is not protection.
+- `security.py`: who gets in. A session cookie after sign-in, or HTTP Basic with the owner's username and password while 2FA is off. Needed because a reverse proxy makes requests arrive from 127.0.0.1, so localhost binding alone is not protection.
+- `owner.py`: the owner account in `state/owner.json`: username, scrypt-hashed password (min 12 characters), 10 one-time recovery codes (hashed), optional TOTP 2FA (secret encrypted with `ops/secrets.py`). Sign-up creates the codes automatically.
+- `sessions.py`: browser sessions, random tokens in memory, `session_hours` (config/dashboard.json). A restart signs everyone out.
+- `templates/auth.html`: sign-up, sign-in and forgot-password page (`/signup`, `/login`, `/forgot`).
 - `panels.py`: reads state for the panels. `DRY_RUN` from env, else from profile, default True.
 - `control.py`: control actions. Does not change `DRY_RUN`, config, or place orders.
 - `trade_setup.py`, `prop_edit.py`: edit config files. Each file is backed up to `<name>.bak` and replaced atomically. Nothing here places orders or touches `DRY_RUN`.
@@ -15,11 +18,12 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - The dashboard never places orders and never changes `DRY_RUN`.
 - Config edits go through `trade_setup.py` and `prop_edit.py` only, with a `.bak`.
 - Show the account mode (funded or personal) and validation status on every panel. Unvalidated settings are labelled.
-- Every route requires the password. Never log it.
-- `DASH_PASSWORD` comes from the environment. Never commit it.
+- Every route needs a session (or Basic auth with the owner login). Only `/login`, `/signup`, `/forgot` and `/api/auth/*` are open. Before the owner exists, pages go to `/signup` and the API answers 503.
+- The owner password and recovery codes are never stored in plain text and never logged. `algolab owner reset-password` sets a new one from the machine.
+- Routes: `GET /api/auth/state`, `POST /api/auth/signup|login|logout|recover`; account (session needed): `POST /api/account/password|recovery-codes|totp/setup|totp/confirm|totp/disable`; Sign in check: `GET|POST /api/connect` (`live/connect.py`, MT5 and Forex Factory, checks only).
 
 ## Tests
-- `tests/test_dashboard_control.py`, `tests/test_panels.py`, `tests/test_prop_edit.py`.
+- `tests/test_dashboard_control.py`, `tests/test_panels.py`, `tests/test_prop_edit.py`, `tests/test_owner_account.py`, `tests/test_dashboard_auth.py`, `tests/test_connect.py`.
 
 ## Settings tab (plan 6.13)
 
@@ -30,7 +34,8 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - Session window (`session_window_ist` in `config/prop.json`, IST, both times empty = no window) and peg top-up count (`peg_topup_attempts` in `config/risk.json`) are on the same tab. Routes: `PUT /api/settings/session-window`, `PUT /api/settings/peg-topup`. Each save is validated by the same checks the live cycle uses and is audited.
 
 ## Login protection
-- Wrong passwords are counted only when the request carries credentials. A request with none gets the 401 challenge and is not counted.
+- Wrong sign-in details (password, 2FA code, recovery code) and wrong Basic credentials are counted. A request with no credentials is not counted.
 - After `max_failed_logins` wrong passwords within `failure_window_seconds`, every login gets 429 with `Retry-After` for `lockout_seconds`. Limits are in `config/dashboard.json`. The lockout is global, not per client, because a reverse proxy makes every request come from one address. It also locks out the owner; a restart clears it.
+- The lockout also covers `/api/auth/login`, `/api/auth/recover` (recovery code plus 2FA) and the 2FA code, all through one limiter.
 - Basic auth sends the password with every request. Run the dashboard behind TLS (the reverse proxy), never over plain HTTP.
-- Tests: `tests/test_dashboard_login_limit.py`.
+- Tests: `tests/test_dashboard_login_limit.py`, `tests/test_dashboard_auth.py`.

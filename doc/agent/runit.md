@@ -8,23 +8,34 @@ How to install, start, stop and check AlgoLab in each environment. For what the 
 
 | | One command (install / create) | Then | Start | Stop |
 |---|---|---|---|---|
-| Windows PC or VPS | `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone` | open http://127.0.0.1:8050, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
-| Ubuntu VPS | `sudo bash install_server.sh <TRUSTED_IP>` (from a clone) | SSH tunnel to the dashboard, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
-| Codespaces | create the codespace (setup runs by itself) | open port 8050, log in as owner | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
+| Windows PC or VPS | `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone` | open http://127.0.0.1:8050, sign up as owner (first visit), then Sign in | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
+| Ubuntu VPS | `sudo bash install_server.sh <TRUSTED_IP>` (from a clone) | SSH tunnel to the dashboard, sign up as owner (first visit) | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
+| Codespaces | create the codespace (setup runs by itself) | open port 8050, sign up as owner (first visit) | Dashboard → **Cycle → Start** | Dashboard → **Cycle → Stop** |
 
 The dashboard is the control panel everywhere. The command-line `status` and `stop` below are for when the dashboard itself is down.
 
-## Owner login and credentials (every environment)
+## Owner account and credentials (every environment)
 
-Setup creates `.env` from the template, the encryption key outside the repo, and the owner dashboard password. The password is the only thing you type during setup: the installer asks for it (at least 12 characters) and never shows it again. On Codespaces it comes from the `DASH_PASSWORD` secret.
+Setup creates `.env` from the template and the encryption key outside the repo. It does not ask for a password. The owner account is made in the browser:
+
+1. Open the dashboard. The first visit goes to **/signup**: choose a username and a password (at least 12 characters).
+2. You get **10 recovery codes, shown once**. Save them somewhere safe. Each one resets the password once.
+3. You are signed in. A session lasts 12 hours (`session_hours` in `config/dashboard.json`) and ends when the dashboard restarts.
+
+Later visits go to **/login**. The owner can also:
+- **Forgot password:** on the sign-in page choose *Forgot password?*, enter a recovery code and a new password. Every browser is then signed out. Without a code left, run `python -m algolab.cli owner reset-password` on the machine (the way back in needs the machine itself).
+- **Two-factor sign-in (optional):** **Account → Two-factor sign-in → Set up 2FA** shows a QR code for an authenticator app. Confirm with a code from the app to turn it on. From then on sign-in also asks for the 6-digit code. While 2FA is on, scripts that use HTTP Basic with the owner login are refused.
+- **Account:** change the password, make new recovery codes (this voids the old ones), or sign out.
 
 Then, in the dashboard, under **Settings**, enter everything else:
 - MT5 login and server, and the MT5 password (encrypted).
 - Depth feed key, Forex Factory login and password, Telegram chat ID and bot token, Anthropic key, Ollama URL, model and key.
 
+Press **Sign in** (top bar) to check the MT5 login and the Forex Factory login. It only checks: it starts the MT5 terminal if needed, reads the account, and reports the result. It never trades. The Forex Factory check opens the site's login page in a headless browser: the site's terms apply, and a change to its page breaks the check until its selectors in `config/connect.json` are updated.
+
 A saved secret is never shown again. New values apply from the next cycle: each cycle reads `.env` when it starts, so no restart is needed.
 
-Start, Reset and saving need `DASH_ALLOW_WRITES=true`. Setup sets it when it creates the owner password; set it to `false` in `.env` to make the dashboard read-only.
+Start, Reset and saving need `DASH_ALLOW_WRITES=true` (the default in `.env`, after you sign in). Set it to `false` in `.env` to make the dashboard read-only.
 
 ---
 
@@ -38,7 +49,7 @@ Start, Reset and saving need `DASH_ALLOW_WRITES=true`. Setup sets it when it cre
 
 Start can place orders. With `DRY_RUN=true` a cycle only reports. Place orders only after the validation and demo checks below.
 
-Plain HTTP sends the dashboard password on every request. Keep the dashboard on localhost, behind an SSH tunnel or a private VPN, never open to the internet.
+Plain HTTP sends the owner password at sign-in and the session cookie with every request. Keep the dashboard on localhost, behind an SSH tunnel or a private VPN, never open to the internet.
 
 ---
 
@@ -74,9 +85,9 @@ Check the state any time: the Cycle panel, or `algolab status`.
 powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Mode Standalone
 ```
 
-Use `-Mode Vps` on a PC that also syncs data and account state to a VPS. The installer installs Python 3.13, the MT5 terminal and the packages, creates `.env`, the key and the owner password (it asks for the password), registers the scheduled tasks and starts them, dashboard included.
+Use `-Mode Vps` on a PC that also syncs data and account state to a VPS. The installer installs Python 3.13, the MT5 terminal and the packages, creates `.env` and the key, registers the scheduled tasks and starts them, dashboard included.
 
-Then open http://127.0.0.1:8050, log in as owner, enter the MT5 login and password under Settings, and press Cycle → Start.
+Then open http://127.0.0.1:8050, sign up as owner on the first visit, enter the MT5 login and password under Settings, and press Cycle → Start.
 
 **Status:** `powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -Action status`.
 
@@ -96,9 +107,9 @@ cd algo-lab
 sudo bash install_server.sh <TRUSTED_IP>
 ```
 
-The installer copies the project to `/opt/algolab`, installs Chrome, WineHQ, winetricks, the desktop, Docker, the firewall, the Python venv, Windows Python and MT5 in the Wine prefix, the timers and the services, and runs the setup (asks for the owner password). Set `ALGOLAB_OWNER_PASSWORD` before running to skip the prompt on a scripted install.
+The installer copies the project to `/opt/algolab`, installs Chrome, WineHQ, winetricks, the desktop, Docker, the firewall, the Python venv, Windows Python and MT5 in the Wine prefix, the timers and the services, and runs the setup (`.env` and the key; the owner account is made in the browser).
 
-Then open the dashboard through an SSH tunnel, log in as owner, enter the MT5 credentials under Settings, and press Cycle → Start:
+Then open the dashboard through an SSH tunnel, sign up as owner on the first visit, enter the MT5 credentials under Settings, and press Cycle → Start:
 
 ```bash
 ssh -L 8050:127.0.0.1:8050 <user>@<server-ip>      # then open http://127.0.0.1:8050
@@ -117,12 +128,12 @@ The dashboard listens on the server's localhost only; the firewall rule for port
 ## Codespaces
 
 **Create, once.**
-1. Add the Codespaces secret `DASH_PASSWORD` (the owner password, at least 12 characters). Optional: `VNC_PASSWORD` for the noVNC screen; without it the owner password is used.
+1. Optional: the Codespaces secret `VNC_PASSWORD` for the noVNC screen. Without it a random password is made once and kept in `~/.cache/algolab-vnc/vnc_password` (the startup log prints the path).
 2. Create the codespace: `gh codespace create --repo Ravindhu/algo-lab --machine basicLinux32gb`, or use the Code → Codespaces button. Use at least 4 cores and 16 GB.
 
 Setup runs by itself: the Python packages, the encryption key (under `/workspaces/.algolab`, so it survives rebuilds), `.env`, Windows Python and MT5 in the Wine prefix. The first setup takes a long time.
 
-Then, once: open the **Ports** tab, open port **8050** (dashboard) and **6080** (the MT5 screen), log in to the dashboard as owner, enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
+Then, once: open the **Ports** tab, open port **8050** (dashboard) and **6080** (the MT5 screen), sign up as owner on the first visit (save the recovery codes), enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
 
 **Start without the dashboard:** `bash scripts/codespace.sh start`. It runs on every start and resume.
 
@@ -136,5 +147,6 @@ Then, once: open the **Ports** tab, open port **8050** (dashboard) and **6080** 
 
 - Not run end to end on any environment yet: the Wine and MT5 download hosts were not reachable from the build sandbox. Run each install once and check Cycle → Start before relying on it.
 - The MT5 terminal must be able to log in with the credentials you enter. If your broker requires a manual step (2FA, a terminal update), the terminal window asks for it once.
-- The owner password cannot be changed from the dashboard yet. Change it by editing `DASH_PASSWORD` in `.env`.
+- Forgot password works with recovery codes or `algolab owner reset-password` on the machine. The owner account is created by whoever reaches the dashboard first: sign up right after install, and keep the dashboard off the public internet until you have.
+- The Forex Factory login selectors in `config/connect.json` are unverified: they were written without seeing the live login page. Run **Sign in** once and adjust the selectors if it reports the layout changed.
 - The strategy selection and optimization timers are not enabled on Ubuntu. Windows runs the selection task daily, which writes `framework.json`; review it before relying on it.
