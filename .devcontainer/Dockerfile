@@ -27,7 +27,7 @@ RUN wget --tries=5 --retry-connrefused -qO /usr/local/bin/winetricks \
  && chmod 0755 /usr/local/bin/winetricks
 
 RUN apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-      cabextract p7zip-full winbind \
+      cabextract p7zip-full winbind git-lfs \
       xvfb x11vnc novnc websockify procps \
       chromium \
  && rm -rf /var/lib/apt/lists/*
