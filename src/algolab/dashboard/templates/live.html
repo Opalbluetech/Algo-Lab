@@ -60,6 +60,7 @@ th:first-child,td:first-child{text-align:left}
 .mon-bar h2{margin:0;font-size:14px;color:var(--cy)}
 .tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .tabbtn{color:var(--dim);border:1px solid var(--ln);white-space:nowrap;flex:0 0 auto}
+.avatar{width:30px;height:30px;border-radius:50%;border:1px solid var(--ln);background:var(--pn);color:var(--cy);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .tabbtn.on{color:var(--bg);background:var(--cy);border-color:var(--cy)}
 .mon-body{margin-top:8px;min-height:220px}
 .mon-body{overflow:auto;max-height:62vh}
@@ -83,10 +84,10 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 <div class="app">
 <div class="top">
  <span class="logo">ALGOLAB // FOREX</span>
- <span class="chip on">DRY_RUN</span><span class="chip warn">SIMULATED FEED</span>
+ <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip on" id="kchip">KILL SWITCH OFF</span><span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="propbtn">Prop rules</button><button class="nav-btn" id="persbtn">Personal risk</button><button class="nav-btn" id="cyclebtn">Cycle</button><button class="nav-btn" id="connbtn">Sign in</button><button class="nav-btn" id="acctbtn">Account</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span>
+ <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button id="kbtn">STOP</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -111,7 +112,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 <script>
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),fm=n=>(n<0?'-':'+')+'$'+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:0}),
 pick=a=>{let r=Math.random(),i=0;for(;i<a.length-1;i++){r-=a[i].w??a[i].s;if(r<0)break}return i};
-const S=[{n:'Scalp',c:'#3fd0ff'},{n:'Engulfing',c:'#2ee6a6'},{n:'OCL',c:'#ffb347'},{n:'Sell Fail Top',c:'#ff7ad9'},{n:'Sell Fail Bottom',c:'#b18cff'}].map(s=>({...s,t:0,w:0,p:0,f:0,on:true}));
+const S=[{n:'Engulfing',c:'#2ee6a6'},{n:'Engulfing Fail',c:'#3fd0ff'},{n:'OCL',c:'#ffb347'},{n:'OCL Sell Fail Top',c:'#ff7ad9'},{n:'OCL Sell Fail Bottom',c:'#b18cff'}].map(s=>({...s,t:0,w:0,p:0,f:0,on:false}));
 const AC=[{n:'Prop 100k',s:.5},{n:'Funded 60k',s:.3},{n:'Demo 40k',s:.2}].map(a=>({...a,pnl:0,c:[0,0,0,0]}));
 const SY=[{n:'EURUSD',w:.4},{n:'GBPUSD',w:.25},{n:'USDJPY',w:.2},{n:'XAUUSD',w:.15}].map(y=>({...y,k:0}));
 let RR=2,RISK=.005,MAXO=2,cool=0,streak=0,mdd=0,NP=[],mcH='<div class="d">Collecting trades…</div>';const rs=[],START=100000,DAYLIM=.02,DDLIM=.06,TOKMAX=200000;
@@ -355,7 +356,7 @@ setInterval(step,700);step();draw();
  $('monitormodal').addEventListener('click',e=>{if(e.target.id==='monitormodal')closeMon()});
 })();
 </script>
-<div id="persmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+<div id="persmodal" style="display:none">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Personal account risk</b><span class="d">config/risk.json</span></div>
   <div class="note" id="persdesc"></div>
@@ -366,7 +367,7 @@ setInterval(step,700);step();draw();
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="perscancel">Cancel</button><button class="nav-btn" id="perssave">Save</button></div>
   </div>
 </div>
-<div id="propmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+<div id="propmodal" style="display:none">
  <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(640px,100%);max-height:86vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c" id="proptitle">Prop firm rules</b><span class="d" id="propprofile"></span></div>
   <div class="note" id="propdesc"></div>
@@ -421,7 +422,7 @@ setInterval(step,700);step();draw();
   }catch(e){setMsg('Save failed: '+e.message,'r')}
   finally{$('propsave').disabled=false}
  }
- $('propbtn').addEventListener('click',open);$('propcancel').addEventListener('click',close);$('propsave').addEventListener('click',save);
+ document.addEventListener('prop:open',open);$('propcancel').addEventListener('click',close);$('propsave').addEventListener('click',save);
  $('propmodal').addEventListener('click',e=>{if(e.target.id==='propmodal')close()});
 })();
 (function(){
@@ -455,7 +456,7 @@ setInterval(step,700);step();draw();
   }catch(e){setMsg('Save failed: '+e.message,'r')}
   finally{$('perssave').disabled=false}
  }
- $('persbtn').addEventListener('click',open);$('perscancel').addEventListener('click',close);$('perssave').addEventListener('click',save);
+ document.addEventListener('pers:open',open);$('perscancel').addEventListener('click',close);$('perssave').addEventListener('click',save);
  $('persmodal').addEventListener('click',e=>{if(e.target.id==='persmodal')close()});
 })();
 </script>
@@ -504,7 +505,7 @@ setInterval(step,700);step();draw();
  $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
 })();
 </script>
-<div id="cyclemodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+<div id="cyclemodal" style="display:none">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Cycle control</b><span class="d">live framework cycle</span></div>
   <div class="note" id="cycstatus">Loading...</div>
@@ -568,7 +569,7 @@ async function cycAct(path,label,ask){
   }catch(e){note('cycmsg',label+' failed: '+e.message,'r')}
   loadCycle();
 }
-q('cyclebtn').addEventListener('click',()=>{q('cyclemodal').style.display='flex';loadCycle();cycTimer=setInterval(loadCycle,5000)});
+document.addEventListener('cycle:open',()=>{q('cyclemodal').style.display='flex';loadCycle();clearInterval(cycTimer);cycTimer=setInterval(loadCycle,5000)});
 const closeCycle=()=>{q('cyclemodal').style.display='none';clearInterval(cycTimer);cycTimer=null};
 q('cycclose').addEventListener('click',closeCycle);
 q('cyclemodal').addEventListener('click',e=>{if(e.target.id==='cyclemodal')closeCycle()});
@@ -632,7 +633,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
 })();
 </script>
 
-<div id="connmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+<div id="connmodal" style="display:none">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Sign in to MT5 and Forex Factory</b><span class="d">checks only, nothing trades</span></div>
   <div class="note" id="connbody">Loading...</div>
@@ -643,7 +644,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   <div class="note">Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site's terms and any change to its page can stop it working. Passwords are never shown or saved.</div>
   </div>
 </div>
-<div id="acctmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+<div id="acctmodal" style="display:none">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Account</b><span class="d" id="acctinfo">owner</span></div>
   <div class="note" id="acctmsg"></div>
@@ -721,7 +722,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     else line(box, "Forex Factory: not signed in. " + (f.error || ""));
     if (res.ts) line(box, "Checked " + new Date(res.ts).toLocaleString());
   }
-  $("connbtn").addEventListener("click", async function () {
+  document.addEventListener("conn:open", async function () {
     $("connmodal").style.display = "flex";
     try { renderConnect((await api("GET", "/api/connect")).result); }
     catch (e) { $("connbody").textContent = e.message; }
@@ -749,7 +750,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     } catch (e) { msg(e.message); }
   }
   function closeAccount() { $("acctmodal").style.display = "none"; }
-  $("acctbtn").addEventListener("click", openAccount);
+  document.addEventListener("acct:open", openAccount);
   $("acct-close").addEventListener("click", closeAccount);
   $("acctmodal").addEventListener("click", function (e) { if (e.target.id === "acctmodal") closeAccount(); });
   $("acct-logout").addEventListener("click", async function () {
@@ -799,6 +800,68 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
       openAccount();
     } catch (e) { msg(e.message); }
   });
+})();
+</script>
+
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ function strip(items,onPick){
+   const nav=document.createElement('nav');nav.className='tabs';nav.style.margin='8px 0';
+   const btns=items.map(([label,key])=>{const b=document.createElement('button');b.className='tabbtn';b.textContent=label;b.dataset.pane=key;b.addEventListener('click',()=>onPick(key));nav.appendChild(b);return b});
+   return {nav,btns};
+ }
+ const mark=(btns,key)=>btns.forEach(b=>b.classList.toggle('on',b.dataset.pane===key));
+
+ // ---- Trade setup: 1. Personal, 2. Prop firm (the setup form is the default view)
+ const sbox=$('setupmodal').firstElementChild, sHead=sbox.firstElementChild;
+ const sForm=document.createElement('div');sForm.id='setupform';
+ [...sbox.childNodes].filter(n=>n!==sHead).forEach(n=>sForm.appendChild(n));
+ sbox.appendChild(sForm);
+ const SETUP_EV={persmodal:'pers:open',propmodal:'prop:open'};
+ const sTabs=strip([['1. Personal','persmodal'],['2. Prop firm','propmodal']],key=>{
+   const cur=sTabs.btns.find(b=>b.classList.contains('on'));
+   if(cur&&cur.dataset.pane===key) return showSetup('form');
+   showSetup(key);document.dispatchEvent(new Event(SETUP_EV[key]));
+ });
+ sHead.after(sTabs.nav);
+ [$('persmodal'),$('propmodal')].forEach(p=>sbox.appendChild(p));
+ function showSetup(key){
+   sForm.style.display=key==='form'?'block':'none';
+   $('persmodal').style.display=key==='persmodal'?'flex':'none';
+   $('propmodal').style.display=key==='propmodal'?'flex':'none';
+   mark(sTabs.btns,key);
+ }
+ showSetup('form');
+ $('setupbtn').addEventListener('click',()=>showSetup('form'));
+ $('perscancel').addEventListener('click',()=>showSetup('form'));
+ $('propcancel').addEventListener('click',()=>showSetup('form'));
+
+ // ---- Settings: Account, Sign in, Cycle
+ const setBox=$('setmodal').firstElementChild, setHead=setBox.firstElementChild;
+ const secNodes=[setHead.nextElementSibling,$('setfields'),$('setmsg'),$('setcancel').parentElement];
+ const panes={acctmodal:$('acctmodal'),connmodal:$('connmodal'),cyclemodal:$('cyclemodal')};
+ const SET_EV={acctmodal:'acct:open',connmodal:'conn:open',cyclemodal:'cycle:open'};
+ function showSet(key){
+   if(key!=='cyclemodal'&&panes.cyclemodal.style.display!=='none')$('cycclose').click(); // stops the cycle poll
+   Object.entries(panes).forEach(([k,p])=>{p.style.display=k===key?'flex':'none'});
+   mark(setTabs.btns,key);
+ }
+ const setTabs=strip([['Account','acctmodal'],['Sign in','connmodal'],['Cycle','cyclemodal']],key=>{
+   showSet(key);document.dispatchEvent(new Event(SET_EV[key]));
+ });
+ setHead.after(setTabs.nav);
+ Object.values(panes).forEach(p=>setBox.appendChild(p));
+ // credentials form belongs to Sign in: it is what the sign-in check uses
+ secNodes.forEach(n=>panes.connmodal.firstElementChild.appendChild(n));
+ $('setbtn').addEventListener('click',()=>showSet('acctmodal'));
+ $('profilebtn').addEventListener('click',()=>$('setbtn').click());
+ showSet(null);
+
+ // ---- Simulated feed chip: hidden once the MT5 account has signed in
+ const chip=$('simchip'), cb=$('connbody');
+ fetch('api/connect').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.result&&j.result.mt5&&j.result.mt5.ok)chip.style.display='none'}).catch(()=>{});
+ new MutationObserver(()=>{if(/MT5: signed in/.test(cb.textContent))chip.style.display='none'}).observe(cb,{childList:true,subtree:true,characterData:true});
 })();
 </script>
 </body></html>
