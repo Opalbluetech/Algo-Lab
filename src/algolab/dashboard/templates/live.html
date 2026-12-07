@@ -83,7 +83,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 </style></head><body>
 <div class="app">
 <div class="top">
- <span class="logo">ALGOLAB // FOREX</span>
+ <span class="logo">ALGOLAB // FOREX</span><a class="nav" id="mt5btn" target="_blank" rel="noopener" title="Open the MT5 terminal screen" hidden>MT5</a>
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip warn" id="apistate">API ?</span>
@@ -836,6 +836,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
  }
  showSetup('form');
  $('setupbtn').addEventListener('click',()=>showSetup('form'));
+ $('mt5btn')&&fetch('api/mt5/screen').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.url){const a=$('mt5btn');a.href=j.url;a.hidden=false}}).catch(()=>{});
  $('perscancel').addEventListener('click',()=>showSetup('form'));
  $('propcancel').addEventListener('click',()=>showSetup('form'));
 

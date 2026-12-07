@@ -70,6 +70,17 @@ def start_algo() -> dict:
     return algo_status()
 
 
+def mt5_screen_link() -> str | None:
+    """The direct MT5 screen link that .devcontainer/startup.sh writes (noVNC, logged in, opens the terminal).
+    None when there is no such link on this machine, e.g. on the VPS."""
+    path = Path.home() / ".cache" / "algolab-vnc" / "mt5_link.txt"
+    try:
+        link = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return link or None
+
+
 def reset_kill() -> dict:
     """Clears the kill switch and nothing else. Automation stays as it is and no cycle is started."""
     f = st.STATE_DIR / "KILL"

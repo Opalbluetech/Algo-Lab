@@ -375,6 +375,13 @@ def setup_put(body: dict = Body(...)):
 
 # ---------- monitor panels (read-only, except the validate job) ----------
 
+@app.get("/api/mt5/screen")
+def mt5_screen():
+    """Direct link to the MT5 screen (Codespaces only). The link carries the VNC password, so this is served
+    only to a signed-in session."""
+    return {"url": control.mt5_screen_link()}
+
+
 @app.get("/api/status")
 def status_panel():
     return panels.status(ROOT)
