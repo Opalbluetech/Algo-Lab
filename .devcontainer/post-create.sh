@@ -16,6 +16,17 @@ python scripts/check_deps.py --dev
 echo "==> Setup files (.env and encryption key; the owner account is created in the browser at first visit)"
 python scripts/bootstrap.py --profile local
 
+echo "==> Virtual screen for the Wine steps"
+# remoteEnv sets DISPLAY, but startup.sh starts Xvfb only at postStart, which runs after this script. Without a
+# server on DISPLAY, winetricks and the Windows installers fail. Start the same Xvfb startup.sh would.
+export DISPLAY="${DISPLAY:-:99}"
+if ! pgrep -x Xvfb >/dev/null; then
+  mkdir -p "$HOME/.cache/algolab-vnc"
+  setsid nohup Xvfb "$DISPLAY" -screen 0 1280x1024x24 -nolisten tcp >"$HOME/.cache/algolab-vnc/xvfb.log" 2>&1 &
+  sleep 2
+fi
+pgrep -x Xvfb >/dev/null || { echo "ERROR: Xvfb did not start on $DISPLAY (see $HOME/.cache/algolab-vnc/xvfb.log)." >&2; exit 1; }
+
 echo "==> Windows Python and MetaTrader 5 in the Wine prefix (fatal if it fails; the message names the step)"
 bash scripts/wine/setup_wine_mt5.sh
 

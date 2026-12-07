@@ -34,12 +34,14 @@ mkdir -p "$CACHE"
 
 echo "==> Wine prefix: $WINEPREFIX"
 if [[ ! -f "$WINEPREFIX/system.reg" ]]; then
-  run wineboot -i
+  # No .NET is needed here. On a live display, first boot otherwise waits on the "Wine Mono Installer" dialog.
+  WINEDLLOVERRIDES="mscoree=d" run wineboot -i
   wineserver -w
 fi
 
 echo "==> Windows components (winetricks, each once)"
-for comp in win10 corefonts vcrun2019 vcrun2022; do
+# vcrun2022 alone: winetricks refuses vcrun2022 while vcrun2019 is installed (both are the VC++ 14.x runtime).
+for comp in win10 corefonts vcrun2022; do
   if ! grep -qx "$comp" "$COMPONENTS" 2>/dev/null; then
     rc=0
     run winetricks -q "$comp" || rc=$?

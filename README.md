@@ -49,7 +49,7 @@ environments differ in how they get that Python and a display.
 | OS | Windows 10/11 or Server 2019/2022, x64 | Ubuntu 22.04/24.04, x64 | Debian bookworm devcontainer, x64 |
 | Python 3.13 | Windows Python, installed by `install_windows.ps1` (winget) | Linux Python in `/opt/algolab/.venv` (uv); Windows Python 3.13 in the Wine prefix | Linux Python (image); Windows Python 3.13 in the Wine prefix |
 | Compatibility layer | none | WineHQ stable, winetricks, cabextract, p7zip-full | WineHQ stable, winetricks, cabextract, p7zip-full |
-| Windows components | already on the system | win10, corefonts, vcrun2019, vcrun2022 (winetricks) | same as Ubuntu |
+| Windows components | already on the system | win10, corefonts, vcrun2022 (winetricks) | same as Ubuntu |
 | Display | native desktop | Xvfb headless (`algolab-mt5.service`); xRDP desktop for the first login | Xvfb `:99` + x11vnc + noVNC on port 6080 |
 | MT5 terminal | `terminal64.exe` | Wine prefix `~/.mt5` | Wine prefix `/workspaces/.mt5_wine` (kept across rebuilds) |
 | Python packages | `requirements.txt` + `requirements-live.txt` | Linux venv: `requirements.txt`; Wine Python: `requirements.txt` (includes MetaTrader5 on win32) | same as Ubuntu |
