@@ -133,7 +133,7 @@ The dashboard listens on the server's localhost only; the firewall rule for port
 
 Setup runs by itself: the Python packages, the encryption key (under `/workspaces/.algolab`, so it survives rebuilds), `.env`, Windows Python and MT5 in the Wine prefix. The first setup takes a long time.
 
-Then, once: open the **Ports** tab, open port **8050** (dashboard) and **6080** (the MT5 screen), sign up as owner on the first visit (save the recovery codes), enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
+Then, once: open the **Ports** tab, open port **8050** (dashboard). For the MT5 screen, open the **direct link** that `codespace.sh start` prints (also saved in `~/.cache/algolab-vnc/mt5_link.txt`): it fills in the VNC password and opens straight to the MT5 terminal. The link contains the password, so treat it as a secret; `VNC_PASSWORD` is used as typed but only its first 8 characters count.  sign up as owner on the first visit (save the recovery codes), enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
 
 **Start without the dashboard:** `bash scripts/codespace.sh start`. It runs on every start and resume.
 
