@@ -54,7 +54,7 @@ th:first-child,td:first-child{text-align:left}
 .risk .bd{display:flex;flex-direction:column}.risk .cv{min-height:50px}
 @media(max-width:1100px){html,body,.app{height:auto}.grid{grid-template-rows:none;grid-auto-rows:auto}.perf,.guard,.tape,.risk,.mc,.ring{grid-column:span 12}.cv{min-height:230px}.ringwrap{grid-template-columns:1fr}.perfbd{grid-template-columns:1fr}.row{flex-wrap:wrap}.ar{display:none}}
 .nav-btn{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}.nav-btn:disabled{color:var(--dim);cursor:default}
-.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
+.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.top{position:sticky;top:0;z-index:40}.top .avatar{margin-left:auto}.nav.off{opacity:.45;cursor:not-allowed}#cycstartbtn,#cycstopbtn,#killresetbtn{font-weight:700}#cycstartbtn{background:var(--gr);color:#031b12;border-color:var(--gr)}#cycstopbtn{background:var(--rd);color:#1d0208;border-color:var(--rd)}#killresetbtn{background:var(--am);color:#1d1402;border-color:var(--am)}#cycstartbtn:hover,#cycstopbtn:hover,#killresetbtn:hover{filter:brightness(1.12)}#cycstartbtn.running{animation:pulseGo 1.6s ease-in-out infinite}#killresetbtn.running{animation:pulseWarn 1.2s ease-in-out infinite}@keyframes pulseGo{0%,100%{box-shadow:0 0 0 0 rgba(46,230,166,.6)}50%{box-shadow:0 0 0 7px rgba(46,230,166,0)}}@keyframes pulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.6)}50%{box-shadow:0 0 0 7px rgba(255,179,71,0)}}.setgrid{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px}.ffsched{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
 .mon{background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(960px,100%);max-height:90vh;overflow:auto}
 .mon-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
 .mon-bar h2{margin:0;font-size:14px;color:var(--cy)}
@@ -83,9 +83,8 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 </style></head><body>
 <div class="app">
 <div class="top">
- <span class="logo">AlgoLab</span><a class="nav" id="mt5btn" target="_blank" rel="noopener" title="Open the MT5 terminal screen" hidden>MT5</a>
+ <span class="logo">AlgoLab</span><a class="nav" id="mt5btn" href="#" target="_blank" rel="noopener" title="Checking the MT5 screen link">MT5</a>
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
- <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip warn" id="apistate">API ?</span>
  <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles until the kill switch triggers or Stop is pressed">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
 </div>
@@ -125,6 +124,8 @@ async function headerAct(path,label){try{const r=await fetch('api/'+path,{method
 $('cycstartbtn').onclick=()=>headerAct('cycle/start','Start');
 $('cycstopbtn').onclick=()=>headerAct('cycle/stop','Stop');
 $('killresetbtn').onclick=()=>headerAct('kill/reset','Reset kill switch');
+async function headerState(){try{const j=await (await fetch('api/cycle')).json();$('cycstartbtn').classList.toggle('running',!!j.automation&&!j.kill);$('killresetbtn').classList.toggle('running',!!j.kill)}catch(e){}}
+headerState();setInterval(headerState,5000);
 const wilson=(w,n)=>{if(!n)return 0;const z=1.64,p=w/n;return (p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)};
 function signal(){
  const en=S.map((x,i)=>i).filter(i=>S[i].on);if(!en.length||cool>0)return;
@@ -305,35 +306,6 @@ setInterval(step,700);step();draw();
     if(j.state==='idle'){b.append(note('No validation has been run from this page yet.'));return}
     b.append(el('div',{class:'kv'},[kv('State',j.state,j.state==='done'?'g':(j.state==='failed'?'r':'a')),kv('Started',j.started||'-'),kv('Finished',j.finished||'-'),kv('Exit code',j.returncode==null?'-':j.returncode)]));
     if(j.tail)b.append(el('pre',{class:'tail',text:j.tail}))}],
-  ['settings','Settings',async b=>{const r=await get('settings');
-    const put=async(path,body,label)=>{try{const x=await fetch('api/settings/'+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await x.json().catch(()=>({}));if(!x.ok)throw new Error(j.detail||('HTTP '+x.status));lg('Saved '+label,'a');refresh()}catch(e){lg('Save failed ('+label+'): '+e.message,'r')}};
-    const btn=(text,fn)=>{const x=document.createElement('button');x.className='nav-btn';x.textContent=text;x.onclick=fn;return x};
-    b.append(note('Secrets are encrypted in .env and shown masked (last four characters). Saving needs DASH_ALLOW_WRITES=true. Every save is audited.'));
-    for(const [grp,title] of [['mt5','MT5'],['forex_factory','Forex Factory']]){
-      b.append(el('div',{class:'mon-h',text:title}));
-      for(const f of r[grp]){
-        const inp=document.createElement('input');inp.type='password';inp.placeholder='new value';inp.autocomplete='new-password';
-        b.append(el('div',{class:'kv'},[kv(f.label,f.masked||'not set')]));
-        b.append(inp,btn('Save',()=>put('secret',{key:f.key,value:inp.value},f.label)));
-      }
-    }
-    const ff=r.forex_factory_schedule;
-    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!ff.scraper_enabled;
-    const tm=document.createElement('input');tm.type='time';tm.value=ff.fetch_time_ist||'';
-    b.append(el('div',{class:'mon-h',text:'Forex Factory schedule'}));
-    b.append(cb,' scraper on  ',tm,btn('Save',()=>put('forex-factory',{scraper_enabled:cb.checked,fetch_time_ist:tm.value},'Forex Factory schedule')));
-    b.append(note('The scraper stays off until a calendar source is confirmed (plan 6.8).'));
-    const w=r.session_window||{start:'',end:''};
-    const ws=document.createElement('input');ws.type='time';ws.value=w.start||'';
-    const we=document.createElement('input');we.type='time';we.value=w.end||'';
-    b.append(el('div',{class:'mon-h',text:'Session window (IST)'}));
-    b.append(ws,' to ',we,btn('Save',()=>put('session-window',{start:ws.value||null,end:we.value||null},'session window')));
-    b.append(note('New entries are refused outside this window. Leave both empty for no window. Open positions are not closed by it.'));
-    const pa=document.createElement('input');pa.type='number';pa.min='1';pa.step='1';pa.value=r.peg_topup_attempts;
-    b.append(el('div',{class:'mon-h',text:'Peg top-up attempts'}));
-    b.append(pa,btn('Save',()=>put('peg-topup',{attempts:Number(pa.value)},'peg top-up attempts')));
-    b.append(note('How many cycles an unfilled entry remainder is re-sent before it is dropped.'));
-  }],
  ];
  let cur='status';
  function msg(t,cls){const m=$('monmsg');m.textContent=t;m.className='d '+(cls||'')}
@@ -404,8 +376,7 @@ setInterval(step,700);step();draw();
  }
  async function load(){
   try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;
-   $('propprofile').textContent=j.profile;$('propdesc').textContent=j.description;
-   $('propen').textContent=j.enabled?'ON':'OFF';
+   $('propprofile').textContent=j.profile+' · enforcement '+(j.enabled?'ON':'OFF');$('propdesc').textContent=j.description;
    lockedBalance=!!(j.saved_state&&j.saved_state.profile===j.profile);render();setMsg('')
   }catch(e){setMsg('Could not load prop rules: '+e.message,'r')}
  }
@@ -520,6 +491,10 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
  $('setupbtn').addEventListener('click',open);$('setupcancel').addEventListener('click',close);$('setupsave').addEventListener('click',save);
  $('setupadd').addEventListener('click',addSym);$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
  $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
+ const TFMIN={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};
+ function orderCheck(){const a=TFMIN[$('setupmtf').value],b=TFMIN[$('setuphtf').value],c=TFMIN[$('setupltf').value];
+   if(a>b&&b>c){if(/^Order must/.test($('setupmsg').textContent))msg('')}else msg('Order must be MTF > HTF > LTF: MTF higher than HTF, HTF higher than LTF.','r')}
+ ['setupmtf','setuphtf','setupltf'].forEach(id=>$(id).addEventListener('change',orderCheck));
 })();
 </script>
 <div id="cyclemodal" style="display:none">
@@ -540,7 +515,7 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Settings and credentials</b><span class="d">.env, secrets encrypted</span></div>
   <div class="note"><span class="tip" title="A saved secret is never shown again: the box stays empty, and the status shows its last four characters. Leave a box empty to keep the current value. New values apply from the next cycle.">*</span></div>
-  <div id="setfields" style="display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px"></div>
+  <div id="grp_mt5" class="setgrid"></div><div id="grp_mt5x"></div><div id="grp_ff" class="setgrid"></div><div id="grp_ffsched" class="ffsched"></div><div id="grp_cloud" class="setgrid"></div><div id="grp_comm" class="setgrid"></div>
   <div class="note" id="setmsg"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setcancel">Cancel</button><button class="nav-btn" id="setsave">Save</button></div>
   </div>
@@ -596,20 +571,50 @@ q('cycreset').addEventListener('click',()=>cycAct('reset','Reset cycle','Archive
 
 /* ---- Settings and credentials ---- */
 const FIELDS=[
-  ['MT5_LOGIN','MT5 login (account number)',false],['MT5_SERVER','MT5 server',false],['MT5_PASSWORD','MT5 password',true],
-  ['DEPTH_FEED_KEY','Depth feed key',true],
-  ['FF_LOGIN','Forex Factory login',true],['FF_PASSWORD','Forex Factory password',true],
-  ['TELEGRAM_CHAT_ID','Telegram chat ID',false],['TELEGRAM_BOT_TOKEN','Telegram bot token',true],
-  ['ANTHROPIC_API_KEY','Anthropic API key',true],
-  ['OLLAMA_URL','Ollama URL',false],['OLLAMA_MODEL','Ollama model',false],['OLLAMA_API_KEY','Ollama API key',true]];
+  ['MT5_LOGIN','MT5 login (account number)',false,'mt5'],['MT5_SERVER','MT5 server',false,'mt5'],['MT5_PASSWORD','MT5 password',true,'mt5'],
+  ['FF_LOGIN','Forex Factory login',true,'ff'],['FF_PASSWORD','Forex Factory password',true,'ff'],
+  ['DEPTH_FEED_KEY','Depth feed key',true,'cloud'],['ANTHROPIC_API_KEY','Anthropic API key',true,'cloud'],
+  ['OLLAMA_URL','Ollama URL',false,'cloud'],['OLLAMA_MODEL','Ollama model',false,'cloud'],['OLLAMA_API_KEY','Ollama API key',true,'cloud'],
+  ['TELEGRAM_CHAT_ID','Telegram chat ID',false,'comm'],['TELEGRAM_BOT_TOKEN','Telegram bot token',true,'comm']];
+function tipMark(text){const t=document.createElement('span');t.className='tip';t.title=text;t.textContent='*';return t}
+function renderMT5Extras(j){
+  const box=q('grp_mt5x');box.innerHTML='';
+  const w=j.session_window||{start:'',end:''};
+  const h1=document.createElement('div');h1.className='ffsched';
+  const hl=document.createElement('span');hl.className='d';hl.textContent='Session window (IST)';
+  const ws=document.createElement('input');ws.type='time';ws.value=w.start||'';
+  const we=document.createElement('input');we.type='time';we.value=w.end||'';
+  const sb=document.createElement('button');sb.className='nav-btn';sb.textContent='Save window';
+  sb.onclick=async()=>{try{await call('PUT','settings/session-window',{start:ws.value||null,end:we.value||null});note('setmsg','Session window saved.','a')}catch(e){note('setmsg','Session window refused: '+e.message,'r')}};
+  h1.append(hl,ws,' to ',we,sb,tipMark('New entries are refused outside this window. Leave both empty for no window. Open positions are not closed by it.'));
+  const h2=document.createElement('div');h2.className='ffsched';
+  const hp=document.createElement('span');hp.className='d';hp.textContent='Peg top-up attempts';
+  const pa=document.createElement('input');pa.type='number';pa.min='1';pa.step='1';pa.value=j.peg_topup_attempts==null?'':j.peg_topup_attempts;
+  const pb=document.createElement('button');pb.className='nav-btn';pb.textContent='Save top-up';
+  pb.onclick=async()=>{try{await call('PUT','settings/peg-topup',{attempts:Number(pa.value)});note('setmsg','Peg top-up attempts saved.','a')}catch(e){note('setmsg','Peg top-up refused: '+e.message,'r')}};
+  h2.append(hp,pa,pb,tipMark('How many cycles an unfilled entry remainder is re-sent before it is dropped.'));
+  box.append(h1,h2);
+}
+function renderFFSchedule(ff){
+  const box=q('grp_ffsched');box.innerHTML='';
+  const h=document.createElement('span');h.className='d';h.textContent='Forex Factory schedule';
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!ff.scraper_enabled;
+  const tm=document.createElement('input');tm.type='time';tm.value=ff.fetch_time_ist||'';
+  const btn=document.createElement('button');btn.className='nav-btn';btn.textContent='Save schedule';
+  btn.onclick=async()=>{try{await call('PUT','settings/forex-factory',{scraper_enabled:cb.checked,fetch_time_ist:tm.value});note('setmsg','Forex Factory schedule saved.','a')}catch(e){note('setmsg','Schedule refused: '+e.message,'r')}};
+  box.append(h,' scraper on ',cb,' fetch time ',tm,btn,tipMark('The scraper stays off until a calendar source is confirmed (plan 6.8).'));
+}
 async function loadSettings(){
   try{
     const j=await call('GET','settings');
     const secret={};
     Object.values(j).forEach(v=>{if(Array.isArray(v))v.forEach(x=>{if(x&&x.key)secret[x.key]=x})});
     setState={secret,plain:j.plain_values||{}};
-    const box=q('setfields');box.innerHTML='';
-    FIELDS.forEach(([k,label,isSecret])=>{
+    renderFFSchedule(j.forex_factory_schedule||{});
+    renderMT5Extras(j);
+    ['grp_mt5','grp_ff','grp_cloud','grp_comm'].forEach(id=>q(id).innerHTML='');
+    FIELDS.forEach(([k,label,isSecret,grp])=>{
+      const box=q('grp_'+grp);
       const lab=document.createElement('span');lab.textContent=label;
       const inp=document.createElement('input');
       inp.id='set_'+k;inp.autocomplete='off';
@@ -656,7 +661,6 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   <div class="note" id="connbody">Loading...</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
     <button class="nav-btn" id="connrun">Sign in now</button>
-    <button class="nav-btn" id="connclose">Close</button>
   </div>
   <div class="note"><span class="tip" title="Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site&#x27;s terms and any change to its page can stop it working. Passwords are never shown or saved.">*</span></div>
   </div>
@@ -670,13 +674,9 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   <div class="note"><span class="tip" title="Changing the password signs out other browsers.">*</span></div>
   <label class="d">Current password</label><input type="password" id="acct-old" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
   <label class="d">New password (12+ characters)</label><input type="password" id="acct-new" autocomplete="new-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <div id="acct-pwcode-row" style="display:none"><label class="d">6-digit 2FA code (needed while 2FA is on)</label><input id="acct-pwcode" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)"></div>
   <button class="nav-btn" id="acct-pwbtn">Change password</button>
 
-  <div style="margin-top:14px"><b class="c">Recovery codes</b> <span class="d" id="acct-codesleft"></span></div>
-  <div class="note"><span class="tip" title="Each code resets the password once. Making new codes voids the old ones. Shown once.">*</span></div>
-  <label class="d">Password</label><input type="password" id="acct-pw1" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
-  <button class="nav-btn" id="acct-codesbtn">Make new recovery codes</button>
-  <div id="acct-codes" class="note" style="font-family:ui-monospace,monospace;columns:2"></div>
 
   <div style="margin-top:14px"><b class="c">Two-factor sign-in (2FA)</b> <span class="d" id="acct-2fa"></span></div>
   <div id="acct-2fa-off">
@@ -740,7 +740,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     if (res.ts) line(box, "Checked " + new Date(res.ts).toLocaleString());
   }
   document.addEventListener("conn:open", async function () {
-    $("connmodal").style.display = "flex";
+    $("connmodal").style.display = "block";
     try { renderConnect((await api("GET", "/api/connect")).result); }
     catch (e) { $("connbody").textContent = e.message; }
   });
@@ -749,8 +749,6 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     try { renderConnect((await api("POST", "/api/connect")).result); }
     catch (e) { $("connbody").textContent = e.message; }
   });
-  $("connclose").addEventListener("click", function () { $("connmodal").style.display = "none"; });
-  $("connmodal").addEventListener("click", function (e) { if (e.target.id === "connmodal") $("connmodal").style.display = "none"; });
 
   // ---- Account
   function msg(text) { $("acctmsg").textContent = text || ""; }
@@ -760,7 +758,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     try {
       var st = await api("GET", "/api/auth/state");
       $("acctinfo").textContent = st.username ? "signed in as " + st.username : "owner";
-      $("acct-codesleft").textContent = "(" + st.recovery_left + " left)";
+      $("acct-pwcode-row").style.display = st.totp_enabled ? "block" : "none";
       $("acct-2fa").textContent = st.totp_enabled ? "on" : "off";
       $("acct-2fa-off").style.display = st.totp_enabled ? "none" : "block";
       $("acct-2fa-on").style.display = st.totp_enabled ? "block" : "none";
@@ -776,20 +774,9 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   });
   $("acct-pwbtn").addEventListener("click", async function () {
     try {
-      await api("POST", "/api/account/password", { old_password: $("acct-old").value, new_password: $("acct-new").value });
-      $("acct-old").value = ""; $("acct-new").value = "";
+      await api("POST", "/api/account/password", { old_password: $("acct-old").value, new_password: $("acct-new").value, code: $("acct-pwcode").value });
+      $("acct-old").value = ""; $("acct-new").value = ""; $("acct-pwcode").value = "";
       msg("Password changed. Other browsers were signed out.");
-    } catch (e) { msg(e.message); }
-  });
-  $("acct-codesbtn").addEventListener("click", async function () {
-    try {
-      var res = await api("POST", "/api/account/recovery-codes", { password: $("acct-pw1").value });
-      var box = $("acct-codes");
-      box.replaceChildren();
-      res.recovery_codes.forEach(function (c) { var s = document.createElement("div"); s.textContent = c; box.appendChild(s); });
-      $("acct-codesleft").textContent = "(10 left)";
-      $("acct-pw1").value = "";
-      msg("Save these codes now. They are not shown again.");
     } catch (e) { msg(e.message); }
   });
   $("acct-totpstart").addEventListener("click", async function () {
@@ -851,27 +838,33 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
  }
  showSetup('form');
  $('setupbtn').addEventListener('click',()=>showSetup('form'));
- $('mt5btn')&&fetch('api/mt5/screen').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.url){const a=$('mt5btn');a.href=j.url;a.hidden=false}}).catch(()=>{});
+ const mt5a=$('mt5btn');
+ mt5a.addEventListener('click',e=>{if(!mt5a.dataset.url){e.preventDefault();alert('The MT5 screen link is not set up on this machine.')}});
+ const mt5off=()=>{mt5a.classList.add('off');mt5a.title='MT5 screen link not set up on this machine'};
+ fetch('api/mt5/screen').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.url){mt5a.href=j.url;mt5a.dataset.url='1';mt5a.title='Open the MT5 terminal screen'}else mt5off()}).catch(mt5off);
  $('perscancel').addEventListener('click',()=>showSetup('form'));
  $('propcancel').addEventListener('click',()=>showSetup('form'));
 
- // ---- Settings: Account, Sign in, Cycle
+ // ---- Settings: Account profile, MT5, Forex Factory, Cloud API and LLM, Communication
  const setBox=$('setmodal').firstElementChild, setHead=setBox.firstElementChild;
- const secNodes=[setHead.nextElementSibling,$('setfields'),$('setmsg'),$('setcancel').parentElement];
- const panes={acctmodal:$('acctmodal'),connmodal:$('connmodal'),cyclemodal:$('cyclemodal')};
- const SET_EV={acctmodal:'acct:open',connmodal:'conn:open',cyclemodal:'cycle:open'};
+ const saveBar=[setHead.nextElementSibling,$('setmsg'),$('setcancel').parentElement];
+ const mk=id=>{const d=document.createElement('div');d.id=id;d.style.display='none';return d};
+ const panes={acctmodal:$('acctmodal'),mt5pane:mk('mt5pane'),ffpane:mk('ffpane'),cloudpane:mk('cloudpane'),commpane:mk('commpane')};
+ panes.mt5pane.append($('grp_mt5'),$('grp_mt5x'),$('connmodal'));
+ panes.ffpane.append($('grp_ff'),$('grp_ffsched'));
+ panes.cloudpane.append($('grp_cloud'));
+ panes.commpane.append($('grp_comm'));
+ const SET_EV={acctmodal:'acct:open',mt5pane:'conn:open'};
  function showSet(key){
-   if(key!=='cyclemodal'&&panes.cyclemodal.style.display!=='none')$('cycclose').click(); // stops the cycle poll
-   Object.entries(panes).forEach(([k,p])=>{p.style.display=k===key?'flex':'none'});
+   Object.entries(panes).forEach(([k,p])=>{p.style.display=k===key?(k==='acctmodal'?'flex':'block'):'none'});
+   saveBar.forEach(n=>{n.style.display=key&&key!=='acctmodal'?'':'none'});
    mark(setTabs.btns,key);
  }
- const setTabs=strip([['Account','acctmodal'],['Sign in','connmodal'],['Cycle','cyclemodal']],key=>{
-   showSet(key);document.dispatchEvent(new Event(SET_EV[key]));
+ const setTabs=strip([['Account profile','acctmodal'],['MT5','mt5pane'],['Forex Factory','ffpane'],['Cloud API and LLM','cloudpane'],['Communication','commpane']],key=>{
+   showSet(key);if(SET_EV[key])document.dispatchEvent(new Event(SET_EV[key]));
  });
- setHead.after(setTabs.nav);
- Object.values(panes).forEach(p=>setBox.appendChild(p));
- // credentials form belongs to Sign in: it is what the sign-in check uses
- secNodes.forEach(n=>panes.connmodal.firstElementChild.appendChild(n));
+ let anchor=setTabs.nav;setHead.after(anchor);
+ Object.values(panes).forEach(p=>{anchor.after(p);anchor=p});
  $('setbtn').addEventListener('click',()=>showSet('acctmodal'));
  $('profilebtn').addEventListener('click',()=>$('setbtn').click());
  showSet(null);
