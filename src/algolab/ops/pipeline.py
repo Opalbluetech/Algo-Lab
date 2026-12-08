@@ -66,8 +66,9 @@ def guard(p: dict, ops: dict) -> tuple[bool, str, dict]:
     if stale:
         return False, "market data missing or stale for " + ", ".join(stale), acct
 
-    equity = adjusted_equity(float(acct["equity"]), float(acct.get("net_deposits", 0.0)))
-    ok_r, why_r, breach = check_limits(equity, ops["risk"])
+    net_dep = float(acct.get("net_deposits", 0.0))
+    equity = adjusted_equity(float(acct["equity"]), net_dep)
+    ok_r, why_r, breach = check_limits(equity, ops["risk"], funded=net_dep)
     if breach:
         engage_kill(why_r)
         alerts.send("KILL SWITCH engaged: " + why_r +

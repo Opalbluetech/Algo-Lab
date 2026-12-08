@@ -50,7 +50,7 @@ def _candle_adapter(tick_time, bar_epoch):
     mt5 = types.SimpleNamespace(
         symbol_select=lambda *a, **k: True,
         symbol_info_tick=lambda *a, **k: tick,
-        time_current=lambda: tick_time,
+        terminal_info=lambda: types.SimpleNamespace(connected=True),
         copy_rates_from_pos=lambda *a, **k: rates,
         last_error=lambda: (0, "ok"),
         **{f"TIMEFRAME_{t}": 1 for t in A.TIMEFRAMES},
@@ -63,17 +63,20 @@ def _candle_adapter(tick_time, bar_epoch):
 def test_candles_are_stamped_in_utc_not_broker_time(monkeypatch):
     utc_now = 1_700_000_000
     monkeypatch.setattr(A, "time", _Clock(utc_now))
+    monkeypatch.setattr(A, "_limits", lambda: {"max_tick_age_s": 5.0, "max_server_offset_s": 14 * 3600.0,
+                                               "mt5_call_timeout_s": 5.0, "reference_symbol": "EURUSD",
+                                               "server_utc_offset_hours": 3.0, "reference_stale_s": 300.0})
     broker_offset = 3 * 3600
-    # The broker stamps the bar 3 hours ahead of UTC.
+    # The broker stamps the bar 3 hours ahead of UTC; the reference tick is fresh.
     ad = _candle_adapter(tick_time=utc_now + broker_offset, bar_epoch=utc_now + broker_offset)
     df = asyncio.run(ad.candles("EURUSD", "M5", 1))
     assert df.index[0] == pd.Timestamp(utc_now, unit="s")
 
 
-def test_candles_fail_closed_without_server_time(monkeypatch):
+def test_candles_fail_closed_without_a_tick_time(monkeypatch):
     monkeypatch.setattr(A, "time", _Clock(1_700_000_000))
     ad = _candle_adapter(tick_time=0, bar_epoch=1_700_000_000)
-    with pytest.raises(A.AdapterError, match="no server time"):
+    with pytest.raises(A.AdapterError, match="no tick"):
         asyncio.run(ad.candles("EURUSD", "M5", 1))
 
 

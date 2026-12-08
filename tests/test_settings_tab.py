@@ -240,4 +240,4 @@ def test_a_bad_top_up_count_is_refused(root, bad):
 def test_the_status_shows_the_window_and_the_top_up_count(root):
     s = SET.status(root)
     assert s["session_window"] is None
-    assert s["peg_topup_attempts"] == 2                     # the shipped value
+    assert s["peg_topup_attempts"] == 4                     # the owner's current value (config/risk.json)

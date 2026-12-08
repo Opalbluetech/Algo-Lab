@@ -45,7 +45,8 @@ def guard(acct: AccountState, ops: dict) -> tuple[bool, str]:
     This never stops position management: framework_cycle always runs managed exits (see run_framework).
     The drawdown and daily-loss baseline is updated first, so the peak and the day's start keep advancing
     even while validation or the kill switch is blocking trades."""
-    ok_r, why_r, breach = check_limits(adjusted_equity(acct.equity, acct.net_deposits), ops["risk"])
+    ok_r, why_r, breach = check_limits(adjusted_equity(acct.equity, acct.net_deposits), ops["risk"],
+                                       funded=acct.net_deposits)
     if kill_switch_on():
         return False, "kill switch active"
     if breach:
@@ -157,7 +158,14 @@ def main(argv: list[str] | None = None) -> int:
         log.info("automation is off: the live cycle does not run (press Start in the dashboard)")
         return 0
     if args.loop:
-        return run_loop(args.pause)
+        # One loop at a time: the loop holds its own lock for its whole life (cycles take the framework lock
+        # only while they run, so that lock alone cannot stop a second loop during the pause).
+        try:
+            with cycle_lock("loop"):
+                return run_loop(args.pause)
+        except LockBusy as e:
+            log.warning("not started: %s", e)
+            return 0
     return run_once()
 
 

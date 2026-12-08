@@ -10,5 +10,8 @@
   "deviation_points": 20,
   "max_tick_age_s": 5,
   "max_server_offset_h": 14,
+  "reference_symbol": "EURUSD",
+  "server_utc_offset_hours": 2,
+  "reference_stale_s": 300,
   "mt5_call_timeout_s": 20
 }

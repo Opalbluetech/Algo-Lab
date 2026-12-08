@@ -60,6 +60,10 @@ class SimBroker:
 
     # ---- adapter surface used by the framework ----
     def tick(self, symbol: str) -> dict:
+        # Same contract as the live adapter: a symbol with no data is an AdapterError, so a caller that tries
+        # the other conversion direction (sizing.quote_to_account_rate) can continue.
+        if symbol not in self.data:
+            raise AdapterError(f"sim has no data for {symbol}")
         mid = self._mid(symbol)
         half = self.spreads[symbol] / 2
         return {"bid": mid - half, "ask": mid + half}

@@ -29,10 +29,9 @@ def _lock_path():
     return st.STATE_DIR / "framework.lock"
 
 
-def cycle_running() -> bool:
-    """True while a framework cycle owns its lock. The same rule as state.cycle_lock: an unreadable lock counts
-    as held (fail closed); a dead owner, or a PID now used by another process, does not."""
-    path = _lock_path()
+def _lock_held(path: Path) -> bool:
+    """True while the lock at `path` is owned by a live process. The same rule as state.cycle_lock: an unreadable
+    lock counts as held (fail closed); a dead owner, or a PID now used by another process, does not."""
     if not path.exists():
         return False
     try:
@@ -43,6 +42,16 @@ def cycle_running() -> bool:
         return False
     now = st._proc_start(pid) if start is not None else None
     return start is None or now is None or now == start
+
+
+def cycle_running() -> bool:
+    """True while a framework cycle owns its lock."""
+    return _lock_held(_lock_path())
+
+
+def loop_running() -> bool:
+    """True while a live cycle loop (the --loop process) owns state/loop.lock."""
+    return _lock_held(st.STATE_DIR / "loop.lock")
 
 
 def trading_enabled() -> bool:
@@ -164,6 +173,8 @@ def start_cycle() -> dict:
     allow it. A cycle that is already running is not started twice."""
     out = start_algo()
     mt5 = ensure_mt5()
+    if loop_running():
+        return {**out, "started": False, "why": "a cycle loop is already running", "mt5": mt5}
     if cycle_running():
         return {**out, "started": False, "why": "a cycle is already running", "mt5": mt5}
     log_dir = ROOT / "logs"

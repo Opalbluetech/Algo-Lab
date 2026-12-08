@@ -1,0 +1,51 @@
+{
+  "enabled": true,
+  "firm": "FundingPips",
+  "phase": "funded",
+  "account_size_usd": 10000,
+  "max_daily_loss_pct": 5.0,
+  "daily_reset_ist": "03:00",
+  "drawdown_type": "static",
+  "max_drawdown_pct": 8.0,
+  "drawdown_basis": "equity",
+  "profit_target_pct": 10.0,
+  "min_trading_days": 3,
+  "consistency_limit_pct": 30.0,
+  "weekend_hold_allowed": false,
+  "automation_allowed": true,
+  "allowed_instruments": [
+    "EURUSD",
+    "USDJPY",
+    "GBPUSD",
+    "AUDUSD",
+    "USDCAD",
+    "USDCHF",
+    "NZDUSD",
+    "EURJPY",
+    "XAUUSD"
+  ],
+  "max_lots_total": null,
+  "max_positions": null,
+  "weekend_close_utc": "20:00",
+  "session_window_ist": null,
+  "buffer_of_daily_room_pct": 8.0,
+  "per_order_max_pct": 0.4,
+  "news": {
+    "scraper_enabled": true,
+    "fetch_time_ist": "03:00",
+    "stale_after_hours": 24,
+    "request_gap_seconds": 5,
+    "blackout": [],
+    "blackout_before_min": 15,
+    "blackout_after_min": 15,
+    "currencies": [
+      "USD",
+      "EUR",
+      "GBP",
+      "JPY"
+    ],
+    "source_url": "https://www.forexfactory.com/calendar",
+    "source_tz": "UTC",
+    "login": null
+  }
+}

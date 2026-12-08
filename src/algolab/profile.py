@@ -25,5 +25,6 @@ def load_profile(name: str | None = None) -> dict:
     o["url"] = os.getenv("OLLAMA_URL", o.get("url", "")).rstrip("/")   # remote Ollama machine
     o["model"] = os.getenv("OLLAMA_MODEL", o["model"])
     o["api_key"] = os.getenv("OLLAMA_API_KEY", "")
-    p["dry_run"] = os.getenv("DRY_RUN", str(p["dry_run"])).lower() == "true"
+    # Fail closed: only an explicit "false" turns dry run off. A typo (e.g. "Flase") keeps dry run on.
+    p["dry_run"] = os.getenv("DRY_RUN", str(p["dry_run"])).strip().lower() != "false"
     return p
