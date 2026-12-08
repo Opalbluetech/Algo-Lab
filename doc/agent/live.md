@@ -11,7 +11,7 @@ The only code path that can place broker orders. Everything here is gated by `DR
 
 ## Contracts
 - Agents never call these functions. Order placement stays here (see `agent.md` rule 1).
-- Bar times are server time. The offset from `server_utc_offset()` must be a whole number of 30-minute steps within ±14 h.
+- Bar times are server time. MT5 has no usable server clock call (`time_current` is not used). The offset is computed once per adapter (`ensure_server_offset()`): the reference symbol's tick (`time_reference_symbol`, default BTCUSD) gives a candidate, rounded to 15 minutes. The candidate is used only if it equals `server_utc_offset_hours`; otherwise the configured value is used. `candles()` and `feed_health()` check each tick against `server_now()` (local epoch plus the cached offset), with no sleeps. A single tick cannot prove its own age, so a frozen feed that matches the configured offset is not detected from the tick alone.
 - `manage()` handles each position on its own. One bad record must not stop the others.
 - Prop entry blocks and flatten decisions come from `framework/prop.py`.
 - Entries are bounded pegs (plan 6.10, `live/peg.py`): a LIMIT child at the best price on its side, one tick inside the spread, capped at reference ± spread limit, at most `peg_max_attempts` placements, cancel before reprice, stop at a partial fill. Exits stay MARKET. `run_framework(entry_mode=...)` defaults to `"peg"`; replay passes `"market"` because the simulated broker has no pending orders.
@@ -22,7 +22,7 @@ The only code path that can place broker orders. Everything here is gated by `DR
 - `DRY_RUN=true` must mean no broker order for entries and exits.
 
 ## Open audit items (not re-verified against the code)
-- **C1**: `candles()` and `server_utc_offset()` take the offset from the latest tick. A stale tick shifts every bar. Reject ticks older than a few seconds and fail closed.
+- **C1**: partly addressed. The offset no longer comes from the traded symbol's tick alone (see Contracts). A feed frozen in step with the configured offset still passes; an independent wall-clock or persisted last-tick check would close that.
 - **C3**: `flatten()` closes only tracked positions. Untracked positions with the project magic (`config/framework.json` `magic`) stay open through a prop breach.
 - **H1**: `manage()` and `flatten()` take no `dry_run` argument, so existing positions can be closed in dry-run mode.
 - **H2**: `manage()` catches only `AdapterError`. Any other exception stops management for all positions.

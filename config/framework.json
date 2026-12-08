@@ -1,8 +1,8 @@
 {
   "enabled": false,
   "reason": "Framework is OFF until validated. Run the e2e replay and a backtest with the same settings, then set enabled to true. Prop rules are in config/prop.json and are separately enabled.",
-  "timeframe": "M5",
-  "cycle_interval_minutes": 5,
+  "timeframe": "M1",
+  "cycle_interval_minutes": 1,
   "max_open": 3,
   "risk_per_trade": 0.005,
   "max_lots": 0.5,
@@ -12,11 +12,11 @@
   "strategies": [
     {
       "type": "seq_engulfing",
-      "enabled": false,
+      "enabled": true,
       "params": {
-        "htf": "H1",
+        "htf": "M5",
         "mtf": "M15",
-        "ltf": "M5",
+        "ltf": "M1",
         "atr_period": 14,
         "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
@@ -24,11 +24,11 @@
     },
     {
       "type": "seq_engulfing_fail",
-      "enabled": false,
+      "enabled": true,
       "params": {
-        "htf": "H1",
+        "htf": "M5",
         "mtf": "M15",
-        "ltf": "M5",
+        "ltf": "M1",
         "atr_period": 14,
         "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
@@ -36,11 +36,11 @@
     },
     {
       "type": "seq_ocl",
-      "enabled": false,
+      "enabled": true,
       "params": {
-        "htf": "H1",
+        "htf": "M5",
         "mtf": "M15",
-        "ltf": "M5",
+        "ltf": "M1",
         "atr_period": 14,
         "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
@@ -48,11 +48,11 @@
     },
     {
       "type": "seq_ocl_sell_fail_top",
-      "enabled": false,
+      "enabled": true,
       "params": {
-        "htf": "H1",
+        "htf": "M5",
         "mtf": "M15",
-        "ltf": "M5",
+        "ltf": "M1",
         "atr_period": 14,
         "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
@@ -60,11 +60,11 @@
     },
     {
       "type": "seq_ocl_sell_fail_bottom",
-      "enabled": false,
+      "enabled": true,
       "params": {
-        "htf": "H1",
+        "htf": "M5",
         "mtf": "M15",
-        "ltf": "M5",
+        "ltf": "M1",
         "atr_period": 14,
         "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05

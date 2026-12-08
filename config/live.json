@@ -10,5 +10,7 @@
   "deviation_points": 20,
   "max_tick_age_s": 5,
   "max_server_offset_h": 14,
+  "time_reference_symbol": "BTCUSD",
+  "server_utc_offset_hours": 2,
   "mt5_call_timeout_s": 20
 }

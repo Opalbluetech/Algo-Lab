@@ -1,0 +1,82 @@
+{
+  "enabled": false,
+  "reason": "Framework is OFF until validated. Run the e2e replay and a backtest with the same settings, then set enabled to true. Prop rules are in config/prop.json and are separately enabled.",
+  "timeframe": "M1",
+  "cycle_interval_minutes": 1,
+  "max_open": 3,
+  "risk_per_trade": 0.005,
+  "max_lots": 0.5,
+  "magic": 20262002,
+  "deviation_points": 20,
+  "max_spread_atr": 0.25,
+  "strategies": [
+    {
+      "type": "seq_engulfing",
+      "enabled": true,
+      "params": {
+        "htf": "M5",
+        "mtf": "M15",
+        "ltf": "M1",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_engulfing_fail",
+      "enabled": true,
+      "params": {
+        "htf": "M5",
+        "mtf": "M15",
+        "ltf": "M1",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl",
+      "enabled": true,
+      "params": {
+        "htf": "M5",
+        "mtf": "M15",
+        "ltf": "M1",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl_sell_fail_top",
+      "enabled": true,
+      "params": {
+        "htf": "M5",
+        "mtf": "M15",
+        "ltf": "M1",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    },
+    {
+      "type": "seq_ocl_sell_fail_bottom",
+      "enabled": true,
+      "params": {
+        "htf": "M5",
+        "mtf": "M15",
+        "ltf": "M1",
+        "atr_period": 14,
+        "sizing_stop_atr_mult": 1.0,
+        "sizing_stop_buffer_pct": 0.05
+      }
+    }
+  ],
+  "entry_gate": {
+    "enabled": true,
+    "min_trades": 30,
+    "warmup_entries": 30,
+    "window": 60,
+    "min_lower_bound": 0.25
+  },
+  "max_margin_use": 0.5
+}

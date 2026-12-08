@@ -23,7 +23,7 @@ def _adapter(server_now, tick_time, bar_epoch):
     mt5 = types.SimpleNamespace(
         symbol_select=lambda *a, **k: True,
         symbol_info_tick=lambda *a, **k: tick,
-        time_current=lambda: server_now,
+        terminal_info=lambda *a, **k: types.SimpleNamespace(connected=True),
         copy_rates_from_pos=lambda *a, **k: rates,
         last_error=lambda: (0, "ok"),
         **{f"TIMEFRAME_{t}": 1 for t in A.TIMEFRAMES},
@@ -35,6 +35,12 @@ def _adapter(server_now, tick_time, bar_epoch):
 
 UTC_NOW = 1_700_000_000
 BROKER = 3 * 3600
+
+
+@pytest.fixture(autouse=True)
+def _configured_offset_matches_broker(monkeypatch):
+    """The mock broker runs at UTC+3, so the configured fallback offset is +3 h for these tests."""
+    monkeypatch.setattr(A, "time_settings", lambda: {"reference_symbol": "BTCUSD", "fallback_offset_s": 3 * 3600})
 
 
 def test_a_two_hour_old_tick_fails_closed(monkeypatch):
@@ -61,10 +67,10 @@ def test_an_offset_beyond_fourteen_hours_fails_closed(monkeypatch):
         asyncio.run(ad.candles("EURUSD", "M5", 1))
 
 
-def test_no_server_clock_fails_closed(monkeypatch):
+def test_no_tick_time_fails_closed(monkeypatch):
     monkeypatch.setattr(A, "time", _Clock(UTC_NOW))
-    ad = _adapter(server_now=0, tick_time=UTC_NOW, bar_epoch=UTC_NOW)
-    with pytest.raises(A.AdapterError, match="server clock"):
+    ad = _adapter(server_now=UTC_NOW + BROKER, tick_time=0, bar_epoch=UTC_NOW)
+    with pytest.raises(A.AdapterError, match="no server time"):
         asyncio.run(ad.candles("EURUSD", "M5", 1))
 
 

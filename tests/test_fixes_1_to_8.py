@@ -36,6 +36,12 @@ def test_server_utc_offset_rounds_to_half_hours():
     assert A.server_utc_offset(base + 3 * 3600 + 400, base) == 3 * 3600    # ~7 min clock skew absorbed
 
 
+@pytest.fixture(autouse=True)
+def _configured_offset_matches_broker(monkeypatch):
+    """The mock broker runs at UTC+3, so the configured fallback offset is +3 h for these tests."""
+    monkeypatch.setattr(A, "time_settings", lambda: {"reference_symbol": "BTCUSD", "fallback_offset_s": 3 * 3600})
+
+
 class _Clock:
     def __init__(self, t):
         self.t = t
@@ -50,7 +56,7 @@ def _candle_adapter(tick_time, bar_epoch):
     mt5 = types.SimpleNamespace(
         symbol_select=lambda *a, **k: True,
         symbol_info_tick=lambda *a, **k: tick,
-        time_current=lambda: tick_time,
+        terminal_info=lambda *a, **k: types.SimpleNamespace(connected=True),
         copy_rates_from_pos=lambda *a, **k: rates,
         last_error=lambda: (0, "ok"),
         **{f"TIMEFRAME_{t}": 1 for t in A.TIMEFRAMES},
