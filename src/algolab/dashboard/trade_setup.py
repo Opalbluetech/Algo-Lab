@@ -3,9 +3,10 @@
 Pure functions over config files, standard library only, so they can be tested without the dashboard stack.
 
 Where each value lives (the keys the live code already reads):
+  mtf      config/framework.json  seq_* strategies params.mtf   (the setup timeframe: the highest of the three)
   htf      config/framework.json  seq_* strategies params.htf   (+ active profile scanner.htf for the alert scan)
-  mtf      config/framework.json  seq_* strategies params.mtf
   ltf      config/framework.json  seq_* strategies params.ltf   (+ framework timeframe and cycle_interval_minutes)
+Order is enforced on save: MTF > HTF > LTF.
   risk     config/framework.json  risk_per_trade                (+ config/live.json risk_per_trade)
   symbols  config/ops.json        symbols
 
@@ -34,10 +35,9 @@ from pathlib import Path
 from algolab.ops import state as st
 from algolab.profile import ROOT
 
-HTF_CHOICES = ("H1", "H4", "D1")
-MTF_CHOICES = ("M15", "M30", "H1", "H4")
-LTF_CHOICES = ("M5", "M15", "M30")
-TF_MINUTES = {"M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
+# Every timeframe the framework supports (framework/timeframe.py TimeFrame). Each of MTF, HTF and LTF picks from all of them.
+TF_CHOICES = ("M1", "M5", "M15", "M30", "H1", "H4", "D1")
+TF_MINUTES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
 RISK_MIN_PCT = 0.1
 RISK_ABS_MAX_PCT = 3.0          # never above 3% of equity per trade, whatever the config says
 MAX_SYMBOLS = 20
@@ -109,15 +109,12 @@ def validate_setup(s: dict, root: Path = ROOT) -> list[str]:
     """Every problem with the setup, as a list of messages. Empty means it can be saved."""
     errs: list[str] = []
     htf, mtf, ltf = s.get("htf"), s.get("mtf"), s.get("ltf")
-    if htf not in HTF_CHOICES:
-        errs.append("Pick an HTF: H1, H4 or D1")
-    if mtf not in MTF_CHOICES:
-        errs.append("Pick an MTF: M15, M30, H1 or H4")
-    if ltf not in LTF_CHOICES:
-        errs.append("Pick an LTF: M5, M15 or M30")
+    for name, val in (("MTF", mtf), ("HTF", htf), ("LTF", ltf)):
+        if val not in TF_CHOICES:
+            errs.append(f"Pick an {name} timeframe: {', '.join(TF_CHOICES)}")
     if all(x in TF_MINUTES for x in (htf, mtf, ltf)):
-        if not (TF_MINUTES[htf] > TF_MINUTES[mtf] > TF_MINUTES[ltf]):
-            errs.append("Timeframes must go HTF > MTF > LTF (e.g. H1, M15, M5)")
+        if not (TF_MINUTES[mtf] > TF_MINUTES[htf] > TF_MINUTES[ltf]):
+            errs.append("Timeframes must go MTF > HTF > LTF (e.g. D1, H4, M15)")
 
     risk = s.get("risk_pct")
     cap = risk_cap_pct(_load(Path(root) / "config" / "ops.json"))
