@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from algolab import discovery_promote as dp
-from algolab.dashboard import control, owner, panels, personal_edit, prop_edit, security, sessions, settings
+from algolab.dashboard import control, neural, owner, panels, personal_edit, prop_edit, security, sessions, settings
 from algolab.framework.personal import PersonalError
 from algolab.dashboard import trade_setup as ts
 from algolab.dashboard.panels import JobBusy
@@ -371,6 +371,41 @@ def setup_put(body: dict = Body(...)):
 
 
 # ---------- monitor panels (read-only, except the validate job) ----------
+
+@app.get("/api/accounts")
+def accounts_get():
+    """Trading accounts shown in the Neural shell (config/accounts.json)."""
+    try:
+        return {"accounts": neural.read_accounts(ROOT), "kinds": neural.KINDS}
+    except neural.NeuralError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/api/accounts")
+def accounts_put(body: dict = Body(...)):
+    _require_writes()
+    try:
+        items = neural.save_accounts(body.get("accounts"), ROOT, allow_writes=True)
+    except neural.NeuralError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"accounts": items, "kinds": neural.KINDS}
+
+
+@app.get("/api/feedback-gate")
+def feedback_gate_get():
+    return {"on": neural.read_feedback_gate(ROOT)}
+
+
+@app.put("/api/feedback-gate")
+def feedback_gate_put(body: dict = Body(...)):
+    """On: optimizer candidates wait for your approval. Off: the feedback loop is paused. Nothing applies by itself."""
+    _require_writes()
+    try:
+        on = neural.save_feedback_gate(body.get("on"), ROOT, allow_writes=True)
+    except neural.NeuralError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return {"on": on}
+
 
 @app.get("/api/mt5/screen")
 def mt5_screen():
