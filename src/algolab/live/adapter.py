@@ -36,7 +36,7 @@ from algolab.profile import ROOT
 REQUIRED_FUNCTIONS = (
     "initialize", "shutdown", "last_error", "account_info", "symbols_get", "symbol_select",
     "symbol_info", "symbol_info_tick", "copy_rates_from_pos", "positions_get", "order_send",
-    "order_calc_margin", "history_deals_get",
+    "order_calc_margin", "history_deals_get", "terminal_info",
 )
 # Constants the project reads from the module.
 REQUIRED_CONSTANTS = (
@@ -105,28 +105,21 @@ def _limits() -> dict:
             "mt5_call_timeout_s": float(cfg["mt5_call_timeout_s"])}
 
 
-def checked_offset(tick_time: float, server_now: float, utc_now: float) -> int:
-    """Server-time offset for bar stamps, or AdapterError (audit C1). The tick must be fresh against the
-    server clock (MT5 time_current), so a quiet or frozen feed cannot move every bar by hours. The offset
-    must lie within the limit (no real broker is further than about 14 hours from UTC)."""
-    lim = _limits()
-    if server_now is None or server_now <= 0:
-        raise AdapterError("no server clock (time_current): bar times cannot be converted to UTC")
-    age = server_now - tick_time
-    if age > lim["max_tick_age_s"]:
-        raise AdapterError(f"tick is {age:.0f} s old (limit {lim['max_tick_age_s']:.0f} s): stale, failing closed")
-    offset = server_utc_offset(server_now, utc_now)
-    if abs(offset) > lim["max_server_offset_s"]:
-        raise AdapterError(f"server offset {offset / 3600:.1f} h is outside the limit: failing closed")
-    return offset
+OFFSET_STEP_S = 900   # the broker offset is rounded to this step; absorbs local clock skew of up to 7.5 minutes
 
 
 def server_utc_offset(server_epoch: float, utc_epoch: float) -> int:
-    """Seconds the broker's server clock runs ahead of UTC, rounded to the nearest 30 minutes.
-    MT5 stamps bars and ticks with the broker's server clock, not UTC. server_epoch is the tick time, and
-    utc_epoch is this machine's clock (epoch seconds are the same everywhere). The rounding absorbs local
-    clock skew of up to 15 minutes."""
-    return int(round((server_epoch - utc_epoch) / 1800.0)) * 1800
+    """Seconds the broker's server clock runs ahead of UTC, rounded to the nearest 15 minutes.
+    server_epoch is a broker tick time (MT5 has no server-time call here), utc_epoch is this machine's clock.
+    Epoch seconds are the same everywhere, so the difference is the broker offset plus local clock skew."""
+    return int(round((server_epoch - utc_epoch) / OFFSET_STEP_S)) * OFFSET_STEP_S
+
+
+def time_settings() -> dict:
+    """Server-time settings (config/live.json). A missing key raises: fail closed."""
+    cfg = json.loads((ROOT / "config" / "live.json").read_text())
+    return {"reference_symbol": str(cfg["time_reference_symbol"]),
+            "fallback_offset_s": float(cfg["server_utc_offset_hours"]) * 3600.0}
 
 
 def _installed_version() -> str:
@@ -143,6 +136,8 @@ class Mt5Adapter:
     def __init__(self):
         self.version = _installed_version()
         self.mt5: ModuleType | None = None
+        self._server_offset: int | None = None     # cached broker offset from UTC, seconds
+        self._offset_source = ""
 
     # --- lifecycle -----------------------------------------------------------------------
     async def __aenter__(self):
@@ -237,12 +232,16 @@ class Mt5Adapter:
             raise AdapterError(f"unknown timeframe {tf_name}")
         if not await self._run(self.mt5.symbol_select, symbol, True):
             raise self._err(f"symbol_select({symbol})")
+        offset = await self.ensure_server_offset()
         tick = await self._run(self.mt5.symbol_info_tick, symbol)
         server_time = float(_field(tick, "time", default=0) or 0) if tick is not None else 0.0
         if server_time <= 0:
-            raise AdapterError(f"{symbol}: no server time from tick; bar times cannot be converted to UTC")
-        now_server = float(await self._run(self.mt5.time_current) or 0)
-        offset = checked_offset(server_time, now_server, time.time())
+            raise AdapterError(f"{symbol}: no server time from tick; bar times cannot be checked, failing closed")
+        age = self.server_now() - server_time
+        if abs(age) > _limits()["max_tick_age_s"]:
+            raise AdapterError(f"{symbol}: tick is {age:+.0f} s from server time (limit "
+                               f"{_limits()['max_tick_age_s']:.0f} s; offset from {self._offset_source}): "
+                               "stale feed or wrong offset, failing closed")
         rates = await self._run(self.mt5.copy_rates_from_pos, symbol,
                                 getattr(self.mt5, f"TIMEFRAME_{tf_name}"), 0, count)
         if rates is None or len(rates) == 0:
@@ -253,6 +252,62 @@ class Mt5Adapter:
             raise AdapterError(f"{symbol}: candle columns missing {need - set(df.columns)}")
         df["time"] = pd.to_datetime(df["time"] - offset, unit="s")
         return df.set_index("time")[["open", "high", "low", "close"]].sort_index()
+
+    # --- server time (MT5 has no server clock call: time_current is not used) ---
+    async def ensure_server_offset(self) -> int:
+        """The broker's offset from UTC, computed once per adapter and cached.
+        The reference symbol's tick gives a candidate offset. The candidate is used only when it equals the
+        configured server_utc_offset_hours. Otherwise (no tick, a stale or frozen tick, or a DST change not yet in
+        the config) the configured value is used, and the per-symbol tick check in candles() decides whether that
+        value fits the live feed. A single tick cannot prove its own age, so the configured value is the check."""
+        if self._server_offset is not None:
+            return self._server_offset
+        if self.mt5 is None:
+            raise AdapterError("MT5 not initialised: no server time")
+        info = await self._run(self.mt5.terminal_info)
+        if not _field(info, "connected", default=False):
+            raise AdapterError("MT5 terminal is not connected: no server time, failing closed")
+        ts = time_settings()
+        await self._run(self.mt5.symbol_select, ts["reference_symbol"], True)
+        tick = await self._run(self.mt5.symbol_info_tick, ts["reference_symbol"])
+        tick_time = float(_field(tick, "time", default=0) or 0) if tick is not None else 0.0
+        expected = int(ts["fallback_offset_s"])
+        candidate = server_utc_offset(tick_time, time.time()) if tick_time > 0 else None
+        if candidate is not None and candidate == expected:
+            self._server_offset = candidate
+            self._offset_source = f"reference {ts['reference_symbol']} (matches config)"
+        else:
+            self._server_offset = expected
+            why = "no reference tick" if candidate is None else f"reference implies {candidate / 3600:+.2f} h"
+            self._offset_source = f"configured server_utc_offset_hours ({why})"
+        return self._server_offset
+
+    def server_now(self) -> float:
+        """Current broker time, zero latency: local epoch seconds plus the cached offset."""
+        if self._server_offset is None:
+            raise AdapterError("server offset not computed yet: call ensure_server_offset() first")
+        return float(int(time.time()) + self._server_offset)
+
+    async def feed_health(self, symbols: list[str]) -> list[str]:
+        """Feed problems as messages, empty when healthy. Checks the terminal connection and each symbol's tick
+        against the derived server time. No sleeps: a frozen feed shows as a tick that is far from server time."""
+        problems: list[str] = []
+        info = await self._run(self.mt5.terminal_info)
+        if not _field(info, "connected", default=False):
+            problems.append("terminal not connected")
+        await self.ensure_server_offset()
+        now = self.server_now()
+        limit = _limits()["max_tick_age_s"]
+        for sym in symbols:
+            tick = await self._run(self.mt5.symbol_info_tick, sym)
+            t = float(_field(tick, "time", default=0) or 0) if tick is not None else 0.0
+            if t <= 0:
+                problems.append(f"{sym}: no tick")
+                continue
+            age = now - t
+            if abs(age) > limit:
+                problems.append(f"{sym}: tick {age:+.0f} s from server time (limit {limit:.0f} s)")
+        return problems
 
     # --- instrument data and orders (synchronous: the pipeline calls them one at a time) ---
     def symbol_info(self, symbol: str) -> dict:

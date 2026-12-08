@@ -1,16 +1,9 @@
 {
   "accounts": [
     {
-      "name": "Prop 100k",
-      "kind": "prop_challenge"
-    },
-    {
-      "name": "Funded 60k",
-      "kind": "funded"
-    },
-    {
       "name": "Demo 40k",
-      "kind": "demo"
+      "kind": "demo",
+      "enabled": false
     }
   ]
 }

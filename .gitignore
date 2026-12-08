@@ -6,6 +6,9 @@ __pycache__/
 # Runtime state and generated reports (never commit)
 reports/
 state/
+
+# Real history CSVs exported from MT5 (large, broker data: never commit)
+data/
 prop_state.json
 
 # Secrets: the real .env and any key file (never commit). The template stays tracked.
