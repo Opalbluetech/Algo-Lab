@@ -8,7 +8,7 @@
   "max_lots": 0.5,
   "magic": 20262002,
   "deviation_points": 20,
-  "max_spread_atr": 0.25,
+  "max_spread_atr": 1.0,
   "strategies": [
     {
       "type": "seq_engulfing",
