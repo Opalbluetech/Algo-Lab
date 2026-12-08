@@ -122,24 +122,25 @@ async function headerAct(path,label){try{const r=await fetch('api/'+path,{method
 $('cycstartbtn').onclick=()=>headerAct('cycle/start','Start');
 $('cycstopbtn').onclick=()=>headerAct('cycle/stop','Stop');
 $('killresetbtn').onclick=()=>headerAct('kill/reset','Reset kill switch');
-async function headerState(){try{const j=await (await fetch('api/cycle')).json();$('cycstartbtn').classList.toggle('running',!!j.automation&&!j.kill);$('killresetbtn').classList.toggle('running',!!j.kill)}catch(e){}}
+let RUNNING=false;
+async function headerState(){try{const j=await (await fetch('api/cycle')).json();RUNNING=!!j.automation&&!j.kill;$('cycstartbtn').classList.toggle('running',!!j.automation&&!j.kill);$('killresetbtn').classList.toggle('running',!!j.kill)}catch(e){}}
 headerState();setInterval(headerState,5000);
 const wilson=(w,n)=>{if(!n)return 0;const z=1.64,p=w/n;return (p+z*z/(2*n)-z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/(1+z*z/n)};
 function signal(){
- const en=S.map((x,i)=>i).filter(i=>S[i].on);if(!en.length||cool>0||!AC.length||!SY.length)return;
+ const en=S.map((x,i)=>i).filter(i=>S[i].on),ON=AC.filter(a=>a.on);if(!RUNNING||!en.length||cool>0||!ON.length||!SY.length)return;
  const s=en[Math.floor(Math.random()*en.length)],side=Math.random()<.5?'BUY':'SELL',rsi=Math.round(side=='BUY'?rnd(24,38):rnd(62,76));
  lg(`<b style="color:${S[s].c}">${S[s].n}</b> ${side} setup · RSI ${rsi}`);
  setTimeout(()=>{tokens+=Math.round(rnd(900,2400))},800);
  setTimeout(()=>{
   if(killed||cool>0||open.length>=MAXO||Math.random()<.2){lg('Analyst skipped trade','d');return}
   const eq=bal+open.reduce((a,t)=>a+t.fl,0),sl=Math.max(atr()*1.5,.0006),risk=eq*RISK,k=pick(SY),lots=+(risk/(sl*100000)).toFixed(2);
-  SY[k].k++;AC.forEach(a=>a.c[k]++);
+  SY[k].k++;ON.forEach(a=>a.c[k]++);
   open.push({s,k,side,entry:price,sl:side=='BUY'?price-sl:price+sl,tp:side=='BUY'?price+sl*RR:price-sl*RR,sd:sl,risk,lots,fl:0,t:new Date().toLocaleTimeString('en-GB')});
-  lg(`Order ${side} ${lots} lots · split across ${AC.length} accounts → ${SY[k].n}`,'g');
+  lg(`Order ${side} ${lots} lots · split across ${ON.length} enabled account${ON.length>1?'s':''} → ${SY[k].n}`,'g');
  },1300);
 }
 function close(t,ex){
- const r=(t.side=='BUY'?ex-t.entry:t.entry-ex)/t.sd,pnl=r*t.risk;bal+=pnl;AC.forEach(a=>a.pnl+=pnl*a.s);
+ const r=(t.side=='BUY'?ex-t.entry:t.entry-ex)/t.sd,pnl=r*t.risk;bal+=pnl;AC.forEach(a=>{if(a.on)a.pnl+=pnl*a.s});
  pnl>0?(wins++,gw+=pnl,S[t.s].w++,streak=0):(loss++,gl+=-pnl,streak++,streak>=3&&(cool=60,lg('3 losses in a row: cool-off started','a')));rs.push(r);S[t.s].t++;S[t.s].p+=pnl;S[t.s].f=1;
  trades.unshift({...t,ex,r,pnl});trades.length=Math.min(trades.length,12);
 }
@@ -182,7 +183,7 @@ function line(c,a,col,fill,min,max){const[x,w,h]=fit(c);min=min??Math.min(...a);
 const F='11px "JetBrains Mono",monospace';
 function NET(x,w,h){
  const F='10px "JetBrains Mono",monospace',FS='9px "JetBrains Mono",monospace';
- const cy=h*.5,top=h*.2,bot=h*.8,on=!killed;
+ const cy=h*.5,top=h*.2,bot=h*.8,on=!killed&&RUNNING;
  const X=[.04,.17,.32,.45,.58,.70,.80,.95].map(v=>v*w);
  const rank=S.map((s,i)=>i).sort((a,b)=>S[b].p-S[a].p);
  const N={data:[X[0],cy],opt:[X[2],cy-h*.2],bt:[X[2],cy+h*.2],gate:[X[3],cy],bot:[X[4],cy],ord:[X[5],cy]};
@@ -201,7 +202,7 @@ function NET(x,w,h){
  txt('feedback: you approve (--apply)',[X[3]+14,12],'#ffb347',FS,'left');
  // particles
  const fs=S.reduce((a,s)=>a+s.f,0);S.forEach(s=>s.f*=.97);
- if(on&&Math.random()<.05+fs*.2){const en=S.map((q,i)=>i).filter(i=>S[i].on);if(en.length&&AC.length&&SY.length)NP.push({s:en[Math.floor(Math.random()*en.length)],a:pick(AC),k:pick(SY),u:0,die:Math.random()<.25?.35+Math.random()*.3:2})}
+ const onAC=AC.map((a,i)=>i).filter(i=>AC[i].on);if(on&&Math.random()<.05+fs*.2){const en=S.map((q,i)=>i).filter(i=>S[i].on);if(en.length&&onAC.length&&SY.length)NP.push({s:en[Math.floor(Math.random()*en.length)],a:onAC[Math.floor(Math.random()*onAC.length)],k:pick(SY),u:0,die:Math.random()<.25?.35+Math.random()*.3:2})}
  NP=NP.filter(q=>{q.u+=.005;if(q.u>=1||q.u>q.die)return false;const Q=[N.data,sp(q.s),N.opt,N.bt,N.gate,N.bot,N.ord,ap(q.a),yp(q.k)],k=Math.min(7,Math.floor(q.u*8)),f=q.u*8-k,a=Q[k],b=Q[k+1];x.fillStyle=S[q.s].c;x.beginPath();x.arc(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,3,0,7);x.fill();return true});
  // strategies: "#rank name P&L" on one line above each node
  S.forEach((s,i)=>{const p=sp(i),r=7+s.f*3,c=on&&s.on?s.c:'#3a4a5a';dot(p,r,c);txt('#'+(rank.indexOf(i)+1)+' '+s.n+'  '+fm(s.p),[p[0],p[1]-r-7],c,FS)});
@@ -213,7 +214,7 @@ function NET(x,w,h){
  dot(N.bot,15,on?'#3fd0ff':'#7a8794');txt('Bot',[N.bot[0],N.bot[1]+30],on?'#3fd0ff':'#7a8794',F);txt('ML + LLM inside',[N.bot[0],N.bot[1]+42],'#5d7b94',FS);
  dot(N.ord,11,'#ffb347');txt('Order',[N.ord[0],N.ord[1]+24],'#ffb347',F);txt('DRY_RUN',[N.ord[0],N.ord[1]+36],'#5d7b94',FS);
  // accounts: name above, share and P&L below
- AC.forEach((a,i)=>{const p=ap(i);dot(p,9,on?'#2ee6a6':'#3a4a5a');txt(a.n,[p[0],p[1]-14],on?'#2ee6a6':'#3a4a5a',F);if(AC.length<=4)txt(a.kl+' · '+fm(a.pnl),[p[0],p[1]+22],'#5d7b94',FS)});
+ AC.forEach((a,i)=>{const p=ap(i),live=on&&a.on,c=live?'#2ee6a6':'#3a4a5a';dot(p,9,c);txt(a.n+(a.on?'':' (off)'),[p[0],p[1]-14],c,F);if(AC.length<=4)txt(a.kl+' · '+fm(a.pnl),[p[0],p[1]+22],'#5d7b94',FS)});
  // symbols: name and share below each node
  const tot=SY.reduce((p,y)=>p+y.k,0)||1;
  SY.forEach((y,k)=>{const p=yp(k);dot(p,8,'#3fd0ff');txt(y.n+' '+Math.round(y.k/tot*100)+'%',[p[0],p[1]+20],'#3fd0ff',FS)});
@@ -525,16 +526,18 @@ async function call(method,path,body){
 /* ---- Neural shell: accounts, symbols, feedback gate ---- */
 function renderAccounts(list){
   const box=q('grp_accts');if(!box)return;box.innerHTML='';
-  const h=document.createElement('div');h.className='d';h.textContent='MT5 accounts: name and type (each one shows in the Neural shell)';box.append(h);
+  const h=document.createElement('div');h.className='d';h.textContent='MT5 accounts: name, type and enabled flag. Enabled accounts light up in the Neural shell and take part in its order flow.';box.append(h);
   const kindSel=(cur,onchange)=>{const kd=document.createElement('select');kd.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px';
     Object.entries(KINDS).forEach(([k,l])=>kd.append(new Option(l,k,false,k===cur)));if(onchange)kd.onchange=()=>onchange(kd.value);return kd};
   list.forEach((a,i)=>{
     const row=document.createElement('div');row.className='ffsched';
     const t=document.createElement('span');t.textContent=a.name;t.style.minWidth='140px';
     const kd=kindSel(a.kind,v=>saveAccounts(list.map((x,j)=>j===i?{...x,kind:v}:x)));
+    const en=document.createElement('button');en.className='nav-btn';en.textContent=a.enabled?'Enabled':'Disabled';en.title='Enable or disable this account in the Neural shell';
+    en.onclick=()=>{const on=!a.enabled;if(!confirm((on?'Enable ':'Disable ')+a.name+'?\n\nThis changes the Neural shell only. It does not yet route orders to this account: the bot still trades the single MT5 login set in .env.'))return;saveAccounts(list.map((x,j)=>j===i?{...x,enabled:on}:x))};
     const rm=document.createElement('button');rm.className='nav-btn';rm.textContent='Remove';
     rm.onclick=()=>saveAccounts(list.filter((_,j)=>j!==i));
-    row.append(t,kd,rm);box.append(row);
+    row.append(t,kd,en,rm);box.append(row);
   });
   const add=document.createElement('div');add.className='ffsched';
   const nm=document.createElement('input');nm.placeholder='account name, e.g. Prop 100k';nm.maxLength=40;
@@ -554,7 +557,7 @@ async function loadAccounts(){
 const SHORT={prop_challenge:'Challenge',funded:'Funded',personal:'Personal',demo:'Demo'};
 function setAccounts(list){
   const pnl=Object.fromEntries(AC.map(a=>[a.n,a.pnl]));
-  AC=list.map(a=>({n:a.name,kl:SHORT[a.kind]||a.kind,s:1/Math.max(1,list.length),pnl:pnl[a.name]||0,c:SY.map(()=>0)}));
+  AC=list.map(a=>({n:a.name,kl:SHORT[a.kind]||a.kind,on:!!a.enabled,s:1/Math.max(1,list.length),pnl:pnl[a.name]||0,c:SY.map(()=>0)}));
 }
 function setSymbols(names){
   const k=Object.fromEntries(SY.map(y=>[y.n,y.k]));

@@ -1,6 +1,8 @@
-"""Trading accounts shown in the Neural shell, kept in config/accounts.json as {"accounts": [{"name", "kind"}]}.
+"""Trading accounts shown in the Neural shell, kept in config/accounts.json as
+{"accounts": [{"name", "kind", "enabled"}]}.
 
-Display and the order split only: nothing here places an order.
+"enabled" is a per-account flag (default false). It only changes what the shell shows. Nothing here places
+an order, and the live pipeline does not read this flag yet: it still trades the single MT5 login in .env.
 """
 from __future__ import annotations
 
@@ -36,13 +38,13 @@ def _write_json(path: Path, obj: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def validate_accounts(items: Any) -> list[dict[str, str]]:
-    """Every account needs a name (unique, ignoring case) and one of the four kinds."""
+def validate_accounts(items: Any) -> list[dict[str, Any]]:
+    """Every account needs a name (unique, ignoring case), one of the four kinds, and an optional bool "enabled"."""
     if not isinstance(items, list):
         raise NeuralError("accounts must be a list")
     if len(items) > MAX_ACCOUNTS:
         raise NeuralError(f"at most {MAX_ACCOUNTS} accounts")
-    out: list[dict[str, str]] = []
+    out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in items:
         if not isinstance(item, dict):
@@ -53,14 +55,17 @@ def validate_accounts(items: Any) -> list[dict[str, str]]:
             raise NeuralError("account name: 1 to 40 letters, digits, spaces, _ . - (start with a letter or digit)")
         if kind not in KINDS:
             raise NeuralError("kind must be one of: " + ", ".join(KINDS))
+        enabled = item.get("enabled", False)
+        if not isinstance(enabled, bool):
+            raise NeuralError("enabled must be true or false")
         if name.lower() in seen:
             raise NeuralError(f"duplicate account name: {name}")
         seen.add(name.lower())
-        out.append({"name": name, "kind": kind})
+        out.append({"name": name, "kind": kind, "enabled": enabled})
     return out
 
 
-def read_accounts(root: Path = ROOT) -> list[dict[str, str]]:
+def read_accounts(root: Path = ROOT) -> list[dict[str, Any]]:
     path = _accounts_path(root)
     if not path.exists():
         return []
@@ -71,7 +76,7 @@ def read_accounts(root: Path = ROOT) -> list[dict[str, str]]:
     return validate_accounts(data.get("accounts", []))
 
 
-def save_accounts(items: Any, root: Path = ROOT, *, allow_writes: bool) -> list[dict[str, str]]:
+def save_accounts(items: Any, root: Path = ROOT, *, allow_writes: bool) -> list[dict[str, Any]]:
     if not allow_writes:
         raise NeuralError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
     clean = validate_accounts(items)
