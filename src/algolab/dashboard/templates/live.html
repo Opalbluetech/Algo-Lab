@@ -405,7 +405,7 @@ setInterval(step,700);step();draw();
  function setMsg(t,cls){const m=$('persmsg');m.textContent=t;m.className='note '+(cls||'')}
  function render(){
   $('perstbl').innerHTML='<tr>'+['setting','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
-   fields.map(f=>{const v=rules[f.name]===null?'':rules[f.name];
+   fields.filter(f=>!['aggressive_share_pct','aggressive_share_min_pct','aggressive_share_max_pct','peg_topup_attempts'].includes(f.name)).map(f=>{const v=rules[f.name]===null?'':rules[f.name];
     return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${f.nullable?' <span class="d">(blank = not set)</span>':''}</td><td style="padding:5px 8px"><input data-k="${f.name}" type="number" step="any" value="${v}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px"></td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
  }
  async function load(){
