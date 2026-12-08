@@ -64,14 +64,14 @@ class Credentials(BaseModel):
 
 
 class Recovery(BaseModel):
-    recovery_code: str = ""
-    new_password: str = ""
     code: str = ""
+    new_password: str = ""
 
 
 class PasswordChange(BaseModel):
     old_password: str = ""
     new_password: str = ""
+    code: str = ""
 
 
 class PasswordOnly(BaseModel):
@@ -111,11 +111,11 @@ def auth_state(request: Request):
 @app.post("/api/auth/signup")
 def auth_signup(body: Credentials, request: Request, response: Response):
     try:
-        codes = owner.create(body.username, body.password)
+        owner.create(body.username, body.password)
     except owner.OwnerError as e:
         raise _owner_error(e)
     _set_session(request, response, sessions.store.create(security.session_seconds()))
-    return {"recovery_codes": codes}
+    return {"ok": True}
 
 
 @app.post("/api/auth/login")
@@ -139,16 +139,18 @@ def auth_logout(request: Request, response: Response):
 
 @app.post("/api/auth/recover")
 def auth_recover(body: Recovery):
-    """Recovery: a one-time recovery code and a new password. Every session is signed out afterwards."""
+    """Forgot password: a 2FA code and a new password. Needs 2FA on. Every session is signed out afterwards."""
     try:
-        ok, wait = security.recover(body.recovery_code, body.new_password, body.code)
+        ok, wait = security.recover(body.new_password, body.code)
+    except owner.TwoFactorRequired as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except owner.OwnerError as e:
         raise _owner_error(e)
     if wait > 0:
         raise HTTPException(status_code=429, detail="too many failed attempts: try again later",
                             headers={"Retry-After": str(int(wait) + 1)})
     if not ok:
-        raise HTTPException(status_code=401, detail="the recovery code or 2FA code is not right")
+        raise HTTPException(status_code=401, detail="the 2FA code is not right")
     return {"ok": True}
 
 
@@ -170,21 +172,16 @@ def connect_run():
 
 @app.post("/api/account/password")
 def account_password(body: PasswordChange, request: Request, response: Response):
+    """Changes the password. The current password is always needed; with 2FA on, the 2FA code is too (401 if wrong)."""
     try:
-        owner.change_password(body.old_password, body.new_password)
+        owner.change_password(body.old_password, body.new_password, body.code)
+    except owner.TwoFactorError as e:
+        raise HTTPException(status_code=401, detail=str(e))
     except owner.OwnerError as e:
         raise _owner_error(e)
     sessions.store.drop_all()
     _set_session(request, response, sessions.store.create(security.session_seconds()))
     return {"ok": True}
-
-
-@app.post("/api/account/recovery-codes")
-def account_recovery_codes(body: PasswordOnly):
-    try:
-        return {"recovery_codes": owner.regenerate_recovery_codes(body.password)}
-    except owner.OwnerError as e:
-        raise _owner_error(e)
 
 
 @app.post("/api/account/totp/setup")

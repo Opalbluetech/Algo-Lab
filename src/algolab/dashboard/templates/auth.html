@@ -21,8 +21,6 @@
   button:disabled { opacity:.6; cursor:default; }
   .link { background:none; color:var(--accent); width:auto; margin:12px 0 0; padding:0; }
   .msg { min-height:20px; margin-top:12px; color:var(--bad); font-size:14px; }
-  .codes { font:14px ui-monospace, monospace; display:grid; grid-template-columns:1fr 1fr; gap:6px 16px; background:var(--bg); border:1px dashed var(--line); border-radius:6px; padding:12px; margin:12px 0; }
-  .warn { color:var(--bad); font-size:14px; }
   .hidden { display:none; }
 </style>
 </head>
@@ -41,13 +39,6 @@
         <input id="su-pw2" type="password" autocomplete="new-password" minlength="12" required>
         <button type="submit">Create account</button>
       </form>
-    </section>
-
-    <section id="codesBox" class="hidden">
-      <h1>Save your recovery codes</h1>
-      <p class="warn">These 10 codes are shown once. Each one resets the password once if you forget it. Store them somewhere safe.</p>
-      <div id="codes" class="codes"></div>
-      <button id="codesDone" type="button">I have saved them</button>
     </section>
 
     <section id="login" class="hidden">
@@ -69,16 +60,12 @@
 
     <section id="forgot" class="hidden">
       <h1>Reset password</h1>
-      <p>Use one of your recovery codes. Each code works once.</p>
+      <p>Enter the 6-digit code from your authenticator app and a new password. This works only when 2FA is on.</p>
       <form id="forgotForm">
-        <label for="fo-code">Recovery code</label>
-        <input id="fo-code" autocomplete="off" required>
+        <label for="fo-totp">2FA code (6 digits)</label>
+        <input id="fo-totp" inputmode="numeric" autocomplete="one-time-code" required>
         <label for="fo-pw">New password (12+ characters)</label>
         <input id="fo-pw" type="password" autocomplete="new-password" minlength="12" required>
-        <div id="fo-code-row" class="hidden">
-          <label for="fo-totp">2FA code (6 digits)</label>
-          <input id="fo-totp" inputmode="numeric" autocomplete="one-time-code">
-        </div>
         <button type="submit">Set new password</button>
       </form>
       <button id="toLogin" class="link" type="button">Back to sign in</button>
@@ -94,7 +81,7 @@
   var state = null;
 
   function show(name) {
-    ["signup", "codesBox", "login", "forgot"].forEach(function (n) { $(n).classList.toggle("hidden", n !== name); });
+    ["signup", "login", "forgot"].forEach(function (n) { $(n).classList.toggle("hidden", n !== name); });
     $("msg").textContent = "";
   }
   function say(text) { $("msg").textContent = text || ""; }
@@ -123,7 +110,6 @@
     if (state.signed_in) { location.replace("/"); return; }
     if (!state.exists) { show("signup"); return; }
     $("li-code-row").classList.toggle("hidden", !state.totp_enabled);
-    $("fo-code-row").classList.toggle("hidden", !state.totp_enabled);
     show(path === "/forgot" ? "forgot" : "login");
   }
 
@@ -132,19 +118,10 @@
     if ($("su-pw").value !== $("su-pw2").value) { say("The two passwords do not match."); return; }
     say("");
     try {
-      var data = await post("/api/auth/signup", { username: $("su-user").value, password: $("su-pw").value });
-      var box = $("codes");
-      box.replaceChildren();
-      data.recovery_codes.forEach(function (c) {
-        var span = document.createElement("span");
-        span.textContent = c;
-        box.appendChild(span);
-      });
-      show("codesBox");
+      await post("/api/auth/signup", { username: $("su-user").value, password: $("su-pw").value });
+      location.replace("/");
     } catch (e) { say(e.message); }
   });
-
-  $("codesDone").addEventListener("click", function () { location.replace("/"); });
 
   $("loginForm").addEventListener("submit", async function (ev) {
     ev.preventDefault();
@@ -159,7 +136,7 @@
     ev.preventDefault();
     say("");
     try {
-      await post("/api/auth/recover", { recovery_code: $("fo-code").value, new_password: $("fo-pw").value, code: $("fo-totp").value });
+      await post("/api/auth/recover", { code: $("fo-totp").value, new_password: $("fo-pw").value });
       history.replaceState(null, "", "/login");
       $("li-user").value = "";
       $("li-pw").value = "";

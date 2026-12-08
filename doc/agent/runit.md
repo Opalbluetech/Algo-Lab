@@ -19,13 +19,13 @@ The dashboard is the control panel everywhere. The command-line `status` and `st
 Setup creates `.env` from the template and the encryption key outside the repo. It does not ask for a password. The owner account is made in the browser:
 
 1. Open the dashboard. The first visit goes to **/signup**: choose a username and a password (at least 12 characters).
-2. You get **10 recovery codes, shown once**. Save them somewhere safe. Each one resets the password once.
+2. You are signed in. Next, turn on 2FA (below). It is the only way to reset a forgotten password in the browser, so set it up before you need it.
 3. You are signed in. A session lasts 12 hours (`session_hours` in `config/dashboard.json`) and ends when the dashboard restarts.
 
 Later visits go to **/login**. The owner can also:
-- **Forgot password:** on the sign-in page choose *Forgot password?*, enter a recovery code and a new password. Every browser is then signed out. Without a code left, run `python -m algolab.cli owner reset-password` on the machine (the way back in needs the machine itself).
+- **Forgot password:** on the sign-in page choose *Forgot password?*, enter the 6-digit code from the authenticator app and a new password. This works only when 2FA is on. Every browser is then signed out. Without 2FA, run `python -m algolab.cli owner reset-password` on the machine (the way back in needs the machine itself).
 - **Two-factor sign-in (optional):** **Account → Two-factor sign-in → Set up 2FA** shows a QR code for an authenticator app. Confirm with a code from the app to turn it on. From then on sign-in also asks for the 6-digit code. While 2FA is on, scripts that use HTTP Basic with the owner login are refused.
-- **Account:** change the password, make new recovery codes (this voids the old ones), or sign out.
+- **Account:** change the password (the current password is always needed, and the 2FA code too when 2FA is on), or sign out.
 
 Then, in the dashboard, under **Settings**, enter everything else:
 - MT5 login and server, and the MT5 password (encrypted).
@@ -133,7 +133,7 @@ The dashboard listens on the server's localhost only; the firewall rule for port
 
 Setup runs by itself: the Python packages, the encryption key (under `/workspaces/.algolab`, so it survives rebuilds), `.env`, Windows Python and MT5 in the Wine prefix. The first setup takes a long time.
 
-Then, once: open the **Ports** tab, open port **8050** (dashboard). For the MT5 screen, open the **direct link** that `codespace.sh start` prints (also saved in `~/.cache/algolab-vnc/mt5_link.txt`): it fills in the VNC password and opens straight to the MT5 terminal. The link contains the password, so treat it as a secret; `VNC_PASSWORD` is used as typed but only its first 8 characters count.  sign up as owner on the first visit (save the recovery codes), enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
+Then, once: open the **Ports** tab, open port **8050** (dashboard). For the MT5 screen, open the **direct link** that `codespace.sh start` prints (also saved in `~/.cache/algolab-vnc/mt5_link.txt`): it fills in the VNC password and opens straight to the MT5 terminal. The link contains the password, so treat it as a secret; `VNC_PASSWORD` is used as typed but only its first 8 characters count.  sign up as owner on the first visit , enter the MT5 credentials under Settings, press Cycle → Start. If MT5 asks you to log in, do it once in the 6080 screen.
 
 **Start without the dashboard:** `bash scripts/codespace.sh start`. It runs on every start and resume.
 
@@ -147,6 +147,6 @@ Then, once: open the **Ports** tab, open port **8050** (dashboard). For the MT5 
 
 - Not run end to end on any environment yet: the Wine and MT5 download hosts were not reachable from the build sandbox. Run each install once and check Cycle → Start before relying on it.
 - The MT5 terminal must be able to log in with the credentials you enter. If your broker requires a manual step (2FA, a terminal update), the terminal window asks for it once.
-- Forgot password works with recovery codes or `algolab owner reset-password` on the machine. The owner account is created by whoever reaches the dashboard first: sign up right after install, and keep the dashboard off the public internet until you have.
+- Forgot password works with a 2FA code (2FA must be on) or `algolab owner reset-password` on the machine. The owner account is created by whoever reaches the dashboard first: sign up right after install, and keep the dashboard off the public internet until you have.
 - The Forex Factory login selectors in `config/connect.json` are unverified: they were written without seeing the live login page. Run **Sign in** once and adjust the selectors if it reports the layout changed.
 - The strategy selection and optimization timers are not enabled on Ubuntu. Windows runs the selection task daily, which writes `framework.json`; review it before relying on it.

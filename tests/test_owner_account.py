@@ -1,4 +1,4 @@
-"""Owner account: sign-up, password, one-time recovery codes, optional TOTP 2FA. All state goes to a temp folder."""
+"""Owner account: sign-up, password, optional TOTP 2FA and the 2FA-based password reset. All state goes to a temp folder."""
 import json
 
 import pyotp
@@ -22,14 +22,12 @@ def state_dir(tmp_path, monkeypatch):
 PW = "correct horse battery"
 
 
-def test_create_returns_ten_codes_and_stores_only_hashes(state_dir):
-    codes = owner.create("alice", PW)
-    assert len(codes) == owner.RECOVERY_COUNT
+def test_create_stores_only_a_hash_and_no_recovery_codes(state_dir):
+    assert owner.create("alice", PW) is None
     raw = (state_dir / "owner.json").read_text()
     assert PW not in raw
-    for c in codes:
-        assert c not in raw
-    assert owner.status()["recovery_left"] == 10
+    assert "recovery" not in json.loads(raw)
+    assert "recovery_left" not in owner.status()
 
 
 def test_create_twice_refused():
@@ -54,19 +52,38 @@ def test_verify_password_without_account_is_false():
     assert not owner.verify_password("alice", PW)
 
 
-def test_recovery_code_resets_password_and_is_single_use():
-    codes = owner.create("alice", PW)
-    assert owner.reset_with_recovery_code(codes[0].lower(), "brand new password 1")
+def _enable_2fa(password: str = PW) -> str:
+    """Creates the owner account with 2FA on. Returns the TOTP secret."""
+    owner.create("alice", password)
+    setup = owner.totp_setup(password)
+    owner.totp_confirm(pyotp.TOTP(setup["secret"]).now())
+    return setup["secret"]
+
+
+def test_2fa_code_resets_password():
+    secret = _enable_2fa()
+    assert owner.reset_password_with_totp(pyotp.TOTP(secret).now(), "brand new password 1")
     assert owner.verify_password("alice", "brand new password 1")
     assert not owner.verify_password("alice", PW)
-    # the same code cannot be used again
-    assert not owner.reset_with_recovery_code(codes[0], "another password 22")
-    assert owner.status()["recovery_left"] == 9
 
 
-def test_wrong_recovery_code_changes_nothing():
+def test_wrong_2fa_code_changes_nothing_on_reset():
+    _enable_2fa()
+    assert not owner.reset_password_with_totp("000000", "brand new password 1")
+    assert owner.verify_password("alice", PW)
+
+
+def test_reset_refused_when_2fa_is_off():
     owner.create("alice", PW)
-    assert not owner.reset_with_recovery_code("NOPE-NOPE", "brand new password 1")
+    with pytest.raises(owner.TwoFactorRequired, match="Turn on 2FA first"):
+        owner.reset_password_with_totp("000000", "brand new password 1")
+    assert owner.verify_password("alice", PW)
+
+
+def test_reset_refuses_a_weak_password_before_checking_the_code():
+    secret = _enable_2fa()
+    with pytest.raises(owner.OwnerError):
+        owner.reset_password_with_totp(pyotp.TOTP(secret).now(), "short")
     assert owner.verify_password("alice", PW)
 
 
@@ -78,12 +95,23 @@ def test_change_password_needs_current():
     assert owner.verify_password("alice", "brand new password 1")
 
 
-def test_regenerate_codes_replaces_old_ones():
-    old = owner.create("alice", PW)
-    new = owner.regenerate_recovery_codes(PW)
-    assert set(new).isdisjoint(old)
-    assert not owner.reset_with_recovery_code(old[0], "brand new password 1")
-    assert owner.reset_with_recovery_code(new[0], "brand new password 1")
+def test_change_password_with_2fa_needs_a_valid_code():
+    secret = _enable_2fa()
+    with pytest.raises(owner.TwoFactorError):
+        owner.change_password(PW, "brand new password 1")
+    with pytest.raises(owner.TwoFactorError):
+        owner.change_password(PW, "brand new password 1", code="000000")
+    assert owner.verify_password("alice", PW)
+    owner.change_password(PW, "brand new password 1", code=pyotp.TOTP(secret).now())
+    assert owner.verify_password("alice", "brand new password 1")
+
+
+def test_change_password_with_2fa_still_needs_the_current_password():
+    secret = _enable_2fa()
+    with pytest.raises(owner.OwnerError) as err:
+        owner.change_password("wrong wrong wrong", "brand new password 1", code=pyotp.TOTP(secret).now())
+    assert not isinstance(err.value, owner.TwoFactorError)
+    assert owner.verify_password("alice", PW)
 
 
 def test_totp_setup_confirm_and_check(state_dir):
@@ -124,7 +152,7 @@ def test_totp_setup_needs_correct_password():
 
 
 def test_status_without_account():
-    assert owner.status() == {"exists": False, "totp_enabled": False, "recovery_left": 0}
+    assert owner.status() == {"exists": False, "totp_enabled": False}
 
 
 def test_unreadable_file_fails_closed(state_dir):

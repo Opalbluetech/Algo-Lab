@@ -64,7 +64,7 @@ def owner_missing_notice() -> str | None:
 
 
 class LoginLimiter:
-    """Global lockout for wrong credentials (passwords, 2FA codes, recovery codes). The dashboard sits behind a
+    """Global lockout for wrong credentials (passwords and 2FA codes). The dashboard sits behind a
     reverse proxy, so every request comes from the same address and a per-client limit cannot tell callers
     apart. After max_failures wrong attempts within failure_window_seconds, every attempt is refused for
     lockout_seconds. This also locks out the owner; the cooldown is the price of failing closed. A restart
@@ -147,20 +147,16 @@ def login(username: str, password: str, code: str = "",
     return sessions.store.create(session_seconds()), 0.0
 
 
-def recover(recovery_code: str, new_password: str, totp: str = "",
-            limiter: LoginLimiter | None = None) -> tuple[bool, float]:
-    """Sets a new password with a recovery code (and the 2FA code when 2FA is on). Every session is signed
-    out afterwards. A weak new password raises OwnerError before anything is spent."""
+def recover(new_password: str, code: str, limiter: LoginLimiter | None = None) -> tuple[bool, float]:
+    """Forgot password: sets a new password with a 2FA code. Needs 2FA on (owner.TwoFactorRequired otherwise).
+    Every session is signed out afterwards. A weak new password raises OwnerError and counts nothing."""
     lim = limiter or login_limiter()
     wait = lim.locked_for()
     if wait > 0:
         return False, wait
     if not owner.exists():
         return False, 0.0
-    if not owner.check_totp(totp):
-        lim.failure()
-        return False, 0.0
-    if not owner.reset_with_recovery_code(recovery_code, new_password):
+    if not owner.reset_password_with_totp(code, new_password):
         lim.failure()
         return False, 0.0
     lim.success()

@@ -6,7 +6,7 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - `api.py`: FastAPI app. Run with `python -m algolab.dashboard.api` (host and port from `DASH_HOST`/`DASH_PORT`). Also `scripts/run_dashboard.py`.
 - `app.py`: Dash page.
 - `security.py`: who gets in. A session cookie after sign-in, or HTTP Basic with the owner's username and password while 2FA is off. Needed because a reverse proxy makes requests arrive from 127.0.0.1, so localhost binding alone is not protection.
-- `owner.py`: the owner account in `state/owner.json`: username, scrypt-hashed password (min 12 characters), 10 one-time recovery codes (hashed), optional TOTP 2FA (secret encrypted with `ops/secrets.py`). Sign-up creates the codes automatically.
+- `owner.py`: the owner account in `state/owner.json`: username, scrypt-hashed password (min 12 characters), optional TOTP 2FA (secret encrypted with `ops/secrets.py`). A forgotten password is reset with a 2FA code, so 2FA must be on for that.
 - `sessions.py`: browser sessions, random tokens in memory, `session_hours` (config/dashboard.json). A restart signs everyone out.
 - `templates/auth.html`: sign-up, sign-in and forgot-password page (`/signup`, `/login`, `/forgot`).
 - `panels.py`: reads state for the panels. `DRY_RUN` from env, else from profile, default True.
@@ -19,8 +19,10 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - Config edits go through `trade_setup.py` and `prop_edit.py` only, with a `.bak`.
 - Show the account mode (funded or personal) and validation status on every panel. Unvalidated settings are labelled.
 - Every route needs a session (or Basic auth with the owner login). Only `/login`, `/signup`, `/forgot` and `/api/auth/*` are open. Before the owner exists, pages go to `/signup` and the API answers 503.
-- The owner password and recovery codes are never stored in plain text and never logged. `algolab owner reset-password` sets a new one from the machine.
-- Routes: `GET /api/auth/state`, `POST /api/auth/signup|login|logout|recover`; account (session needed): `POST /api/account/password|recovery-codes|totp/setup|totp/confirm|totp/disable`; Sign in check: `GET|POST /api/connect` (`live/connect.py`, MT5 and Forex Factory, checks only).
+- The owner password is never stored in plain text and never logged. `algolab owner reset-password` sets a new one from the machine. Older `state/owner.json` files may still have a `recovery` list; it is ignored.
+- `POST /api/auth/recover` takes `{code, new_password}`: a 6-digit 2FA code. 409 when 2FA is off, 401 on a wrong code. Success signs every session out.
+- `POST /api/account/password` takes `{old_password, new_password, code}`: the current password always, and the 2FA code when 2FA is on (401 if missing or wrong).
+- Routes: `GET /api/auth/state`, `POST /api/auth/signup|login|logout|recover`; account (session needed): `POST /api/account/password|totp/setup|totp/confirm|totp/disable`; Sign in check: `GET|POST /api/connect` (`live/connect.py`, MT5 and Forex Factory, checks only).
 
 ## Tests
 - `tests/test_dashboard_control.py`, `tests/test_panels.py`, `tests/test_prop_edit.py`, `tests/test_owner_account.py`, `tests/test_dashboard_auth.py`, `tests/test_connect.py`.
@@ -34,8 +36,8 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - Session window (`session_window_ist` in `config/prop.json`, IST, both times empty = no window) and peg top-up count (`peg_topup_attempts` in `config/risk.json`) are on the same tab. Routes: `PUT /api/settings/session-window`, `PUT /api/settings/peg-topup`. Each save is validated by the same checks the live cycle uses and is audited.
 
 ## Login protection
-- Wrong sign-in details (password, 2FA code, recovery code) and wrong Basic credentials are counted. A request with no credentials is not counted.
+- Wrong sign-in details (password, 2FA code) and wrong Basic credentials are counted. A request with no credentials is not counted.
 - After `max_failed_logins` wrong passwords within `failure_window_seconds`, every login gets 429 with `Retry-After` for `lockout_seconds`. Limits are in `config/dashboard.json`. The lockout is global, not per client, because a reverse proxy makes every request come from one address. It also locks out the owner; a restart clears it.
-- The lockout also covers `/api/auth/login`, `/api/auth/recover` (recovery code plus 2FA) and the 2FA code, all through one limiter.
+- The lockout also covers `/api/auth/login`, `/api/auth/recover` (2FA code) and the 2FA code, all through one limiter.
 - Basic auth sends the password with every request. Run the dashboard behind TLS (the reverse proxy), never over plain HTTP.
 - Tests: `tests/test_dashboard_login_limit.py`, `tests/test_dashboard_auth.py`.

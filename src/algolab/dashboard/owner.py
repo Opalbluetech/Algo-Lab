@@ -1,8 +1,9 @@
-"""The owner account of the dashboard: username, password, one-time recovery codes and optional TOTP 2FA.
+"""The owner account of the dashboard: username, password and optional TOTP 2FA.
 
-Stored in state/owner.json. Passwords and recovery codes are salted scrypt hashes, never plain text. The TOTP
-secret is encrypted with the secrets key (ALGOLAB_KEY_FILE). Nothing here sends email. Recovery is by a recovery
-code (made automatically at sign-up), or on the machine itself: `algolab owner reset-password`.
+Stored in state/owner.json. Passwords are salted scrypt hashes, never plain text. The TOTP secret is encrypted with
+the secrets key (ALGOLAB_KEY_FILE). Nothing here sends email. A forgotten password is reset with a 2FA code (once
+2FA is on), or on the machine itself: `algolab owner reset-password`. Older files may still hold a "recovery" list;
+it is ignored.
 """
 from __future__ import annotations
 
@@ -18,13 +19,20 @@ from algolab.ops import state as st
 
 FILE = "owner.json"
 MIN_PASSWORD = 12
-RECOVERY_COUNT = 10
 _create_lock = threading.Lock()
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
 
 
 class OwnerError(ValueError):
     pass
+
+
+class TwoFactorError(OwnerError):
+    """A 2FA code is missing or wrong."""
+
+
+class TwoFactorRequired(OwnerError):
+    """A reset needs a 2FA code, and 2FA is not on."""
 
 
 def _path() -> Path:
@@ -75,20 +83,8 @@ def _validate_password(password: str) -> None:
         raise OwnerError("the password is too long (256 characters at most)")
 
 
-def _normalize_code(code: str) -> str:
-    return "".join(ch for ch in str(code).upper() if ch.isalnum())
-
-
-def _new_codes() -> list[str]:
-    return [f"{pysecrets.token_hex(3).upper()}-{pysecrets.token_hex(3).upper()}" for _ in range(RECOVERY_COUNT)]
-
-
-def _recovery_records(codes: list[str]) -> list[dict]:
-    return [{**_hash(_normalize_code(c)), "used": False} for c in codes]
-
-
-def create(username: str, password: str) -> list[str]:
-    """Creates the owner account and returns the recovery codes. They are shown once, so the caller must show them."""
+def create(username: str, password: str) -> None:
+    """Creates the owner account. Only one account can exist."""
     username = (username or "").strip()
     if not username or len(username) > 64:
         raise OwnerError("choose a username (1 to 64 characters)")
@@ -96,10 +92,7 @@ def create(username: str, password: str) -> list[str]:
     with _create_lock:
         if exists():
             raise OwnerError("the owner account already exists")
-        codes = _new_codes()
-        _save({"username": username, "pw": _hash(password), "recovery": _recovery_records(codes),
-               "totp": {"enabled": False}})
-    return codes
+        _save({"username": username, "pw": _hash(password), "totp": {"enabled": False}})
 
 
 def verify_password(username: str, password: str) -> bool:
@@ -113,10 +106,14 @@ def verify_password(username: str, password: str) -> bool:
     return same_user and same_pw
 
 
-def change_password(old_password: str, new_password: str) -> None:
+def change_password(old_password: str, new_password: str, code: str = "") -> None:
+    """Changes the password. The current password is always needed; when 2FA is on, a valid 2FA code is too.
+    Nothing changes when any check fails."""
     data = _load()
     if not _check(old_password or "", data["pw"]):
         raise OwnerError("the current password is wrong")
+    if data.get("totp", {}).get("enabled") is True and not check_totp(code):
+        raise TwoFactorError("the 2FA code is not right")
     _validate_password(new_password)
     data["pw"] = _hash(new_password)
     _save(data)
@@ -124,44 +121,25 @@ def change_password(old_password: str, new_password: str) -> None:
 
 def set_password_on_this_machine(new_password: str) -> None:
     """For `algolab owner reset-password`: whoever can run it already has the machine, so no old password or
-    recovery code is asked for. Open browser sessions end when the dashboard restarts."""
+    2FA code is asked for. Open browser sessions end when the dashboard restarts."""
     data = _load()
     _validate_password(new_password)
     data["pw"] = _hash(new_password)
     _save(data)
 
 
-def reset_with_recovery_code(code: str, new_password: str) -> bool:
-    """Sets a new password when the recovery code is valid and unused. The code is then spent."""
+def reset_password_with_totp(code: str, new_password: str) -> bool:
+    """Forgot password: sets a new password when the 2FA code is right. Needs 2FA on (TwoFactorRequired otherwise).
+    A weak password raises OwnerError before the code is looked at."""
     data = _load()
     _validate_password(new_password)
-    wanted = _normalize_code(code)
-    for record in data.get("recovery", []):
-        if record.get("used"):
-            continue
-        if _check(wanted, record):
-            record["used"] = True
-            data["pw"] = _hash(new_password)
-            _save(data)
-            return True
-    return False
-
-
-def recovery_codes_left() -> int:
-    try:
-        return sum(1 for r in _load().get("recovery", []) if not r.get("used"))
-    except OwnerError:
-        return 0
-
-
-def regenerate_recovery_codes(password: str) -> list[str]:
-    data = _load()
-    if not _check(password or "", data["pw"]):
-        raise OwnerError("the password is wrong")
-    codes = _new_codes()
-    data["recovery"] = _recovery_records(codes)
+    if data.get("totp", {}).get("enabled") is not True:
+        raise TwoFactorRequired("Turn on 2FA first: forgot password needs a 2FA code")
+    if not check_totp(code):
+        return False
+    data["pw"] = _hash(new_password)
     _save(data)
-    return codes
+    return True
 
 
 # ---- TOTP 2FA (optional)
@@ -237,11 +215,10 @@ def totp_disable(password: str, code: str) -> None:
 
 def status() -> dict:
     if not exists():
-        return {"exists": False, "totp_enabled": False, "recovery_left": 0}
+        return {"exists": False, "totp_enabled": False}
     try:
         data = _load()
     except OwnerError:
-        return {"exists": True, "totp_enabled": False, "recovery_left": 0, "unreadable": True}
+        return {"exists": True, "totp_enabled": False, "unreadable": True}
     return {"exists": True, "username": data.get("username", ""),
-            "totp_enabled": data.get("totp", {}).get("enabled") is True,
-            "recovery_left": sum(1 for r in data.get("recovery", []) if not r.get("used"))}
+            "totp_enabled": data.get("totp", {}).get("enabled") is True}

@@ -194,7 +194,7 @@ def cmd_secret(args) -> int:
 
 def cmd_owner(args) -> int:
     """`algolab owner status` shows the owner account. `algolab owner reset-password` sets a new password
-    from this machine (the way back in when no recovery code is left)."""
+    from this machine (the way back in when the password is lost and the 2FA reset cannot be used)."""
     import getpass
     from algolab.dashboard import owner
     action = args.rest[0] if args.rest else "status"

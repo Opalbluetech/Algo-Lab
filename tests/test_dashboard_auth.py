@@ -1,4 +1,4 @@
-"""HTTP sign-in for the dashboard: owner sign-up, login, sessions, recovery, account routes and 2FA."""
+"""HTTP sign-in for the dashboard: owner sign-up, login, sessions, 2FA-based password reset, account routes and 2FA."""
 import pyotp
 import pytest
 
@@ -31,7 +31,14 @@ PW = "correct-horse"
 def _signup(client):
     res = client.post("/api/auth/signup", json={"username": "owner", "password": PW})
     assert res.status_code == 200, res.text
-    return res.json()["recovery_codes"]
+    return res.json()
+
+
+def _enable_2fa(client):
+    """Turns 2FA on over HTTP. Returns the TOTP secret."""
+    setup = client.post("/api/account/totp/setup", json={"password": PW}).json()
+    assert client.post("/api/account/totp/confirm", json={"code": pyotp.TOTP(setup["secret"]).now()}).status_code == 200
+    return setup["secret"]
 
 
 def test_before_signup_pages_go_to_signup_and_api_is_503(client):
@@ -42,9 +49,8 @@ def test_before_signup_pages_go_to_signup_and_api_is_503(client):
     assert client.get("/api/auth/state").json()["exists"] is False
 
 
-def test_signup_gives_ten_codes_and_signs_in(client):
-    codes = _signup(client)
-    assert len(codes) == 10
+def test_signup_signs_in_and_returns_no_recovery_codes(client):
+    assert "recovery_codes" not in _signup(client)
     assert "algolab_session" in client.cookies
     assert client.get("/api/status").status_code != 401
     assert client.post("/api/auth/signup", json={"username": "x", "password": PW}).status_code == 400
@@ -73,24 +79,62 @@ def test_repeated_wrong_logins_lock_out(client):
     assert res.status_code == 429 and "Retry-After" in res.headers
 
 
-def test_recovery_code_sets_new_password_and_signs_everyone_out(client):
-    codes = _signup(client)
+def test_forgot_password_refused_when_2fa_is_off(client):
+    _signup(client)
     client.post("/api/auth/logout")
-    res = client.post("/api/auth/recover", json={"recovery_code": codes[0], "new_password": "brand new password 2"})
+    res = client.post("/api/auth/recover", json={"code": "123456", "new_password": "brand new password 2"})
+    assert res.status_code == 409
+    assert res.json()["detail"] == "Turn on 2FA first: forgot password needs a 2FA code"
+    assert client.post("/api/auth/login", json={"username": "owner", "password": PW}).status_code == 200
+
+
+def test_2fa_code_sets_new_password_and_signs_everyone_out(client):
+    _signup(client)
+    secret = _enable_2fa(client)
+    client.post("/api/auth/logout")
+    res = client.post("/api/auth/recover", json={"code": pyotp.TOTP(secret).now(), "new_password": "brand new password 2"})
     assert res.status_code == 200
     assert client.get("/api/status").status_code == 401
-    assert client.post("/api/auth/login", json={"username": "owner", "password": "brand new password 2"}).status_code == 200
-    # the same code cannot be used twice
+    # the old password is gone; the new one still needs the 2FA code
+    assert client.post("/api/auth/login", json={"username": "owner", "password": PW, "code": pyotp.TOTP(secret).now()}).status_code == 401
+    assert client.post("/api/auth/login", json={"username": "owner", "password": "brand new password 2",
+                                                "code": pyotp.TOTP(secret).now()}).status_code == 200
+
+
+def test_wrong_2fa_code_on_reset_is_401_and_changes_nothing(client):
+    _signup(client)
+    _enable_2fa(client)
     client.post("/api/auth/logout")
-    again = client.post("/api/auth/recover", json={"recovery_code": codes[0], "new_password": "another password 3"})
-    assert again.status_code == 401
+    res = client.post("/api/auth/recover", json={"code": "000000", "new_password": "brand new password 2"})
+    assert res.status_code == 401
+    assert client.post("/api/auth/login", json={"username": "owner", "password": PW, "code": "x"}).status_code == 401
+
+
+def test_repeated_wrong_2fa_codes_on_reset_lock_out(client):
+    _signup(client)
+    secret = _enable_2fa(client)
+    client.post("/api/auth/logout")
+    for _ in range(security.login_limiter().max_failures):
+        client.post("/api/auth/recover", json={"code": "000000", "new_password": "brand new password 2"})
+    res = client.post("/api/auth/recover", json={"code": pyotp.TOTP(secret).now(), "new_password": "brand new password 2"})
+    assert res.status_code == 429 and "Retry-After" in res.headers
+
+
+def test_weak_password_on_reset_is_refused_and_changes_nothing(client):
+    _signup(client)
+    secret = _enable_2fa(client)
+    client.post("/api/auth/logout")
+    res = client.post("/api/auth/recover", json={"code": pyotp.TOTP(secret).now(), "new_password": "short"})
+    assert res.status_code == 400
+    assert client.post("/api/auth/login", json={"username": "owner", "password": PW, "code": pyotp.TOTP(secret).now()}).status_code == 200
 
 
 def test_account_routes_need_a_session(client):
     _signup(client)
     client.post("/api/auth/logout")
-    res = client.post("/api/account/recovery-codes", json={"password": PW})
+    res = client.post("/api/account/password", json={"old_password": PW, "new_password": "brand new password 4"})
     assert res.status_code == 401
+    assert client.post("/api/account/totp/setup", json={"password": PW}).status_code == 401
 
 
 def test_password_change_keeps_this_browser_signed_in(client):
@@ -100,11 +144,17 @@ def test_password_change_keeps_this_browser_signed_in(client):
     assert client.get("/api/status").status_code != 401
 
 
-def test_recovery_codes_can_be_regenerated_with_the_password(client):
+def test_password_change_with_2fa_needs_a_valid_code(client):
     _signup(client)
-    res = client.post("/api/account/recovery-codes", json={"password": PW})
-    assert res.status_code == 200 and len(res.json()["recovery_codes"]) == 10
-    assert client.post("/api/account/recovery-codes", json={"password": "wrong-wrong-wrong"}).status_code == 400
+    secret = _enable_2fa(client)
+    body = {"old_password": PW, "new_password": "brand new password 4"}
+    assert client.post("/api/account/password", json=body).status_code == 401
+    assert client.post("/api/account/password", json={**body, "code": "000000"}).status_code == 401
+    assert client.post("/api/account/password", json={**body, "old_password": "wrong-wrong-wrong",
+                                                      "code": pyotp.TOTP(secret).now()}).status_code == 400
+    res = client.post("/api/account/password", json={**body, "code": pyotp.TOTP(secret).now()})
+    assert res.status_code == 200
+    assert client.get("/api/status").status_code != 401
 
 
 def test_2fa_setup_confirm_then_login_needs_the_code(client):
@@ -122,4 +172,4 @@ def test_auth_state_reports_2fa_and_session(client):
     _signup(client)
     state = client.get("/api/auth/state").json()
     assert state["exists"] is True and state["signed_in"] is True and state["totp_enabled"] is False
-    assert state["recovery_left"] == 10
+    assert "recovery_left" not in state
