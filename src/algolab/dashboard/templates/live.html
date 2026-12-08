@@ -98,7 +98,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
   </div></div><div class="cv"><canvas id="ce"></canvas></div></div></section>
  <section class="pn guard"><h3>Live guards <span>fail closed</span></h3><div class="bd" id="gd"></div></section>
  <section class="pn ring"><h3>Neural shell <span>data → top 5 strategies → optimizer ⇄ backtest → validate → bot → order → accounts → symbols</span></h3>
-  <div class="ringwrap"><div class="side" id="strats"></div><div class="cv"><canvas id="cr"></canvas><button class="nav-btn" id="fbgate" style="position:absolute;top:2px;right:4px;font-size:11px">Feedback approval: ON</button></div>
+  <div class="ringwrap"><div class="side" id="strats"></div><div class="cv"><canvas id="cr"></canvas></div>
    <div class="side"><div class="card" style="flex:1;display:flex;flex-direction:column"><b>Scanner log</b><div class="log" id="log"></div></div></div></div></section>
  <section class="pn tape"><h3>Execution tape <span>broker P&amp;L only</span></h3><div class="bd">
   <table><thead><tr><th>Time</th><th>Strategy</th><th>Side</th><th>Lots</th><th>Entry</th><th>Exit</th><th>R</th><th>P&amp;L</th></tr></thead><tbody id="tb"></tbody></table></div></section>
@@ -110,8 +110,8 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 <script>
 const $=id=>document.getElementById(id),rnd=(a,b)=>a+Math.random()*(b-a),fm=n=>(n<0?'-':'+')+'$'+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:0}),
 pick=a=>{let r=Math.random(),i=0;for(;i<a.length-1;i++){r-=a[i].w??a[i].s;if(r<0)break}return i};
-const S=[{n:'Engulfing',c:'#2ee6a6'},{n:'Engulfing Fail',c:'#3fd0ff'},{n:'OCL',c:'#ffb347'}].map(s=>({...s,t:0,w:0,p:0,f:0,on:false}));
-let KINDS={},FB=true,AC=[],SY=[];
+const S=[{n:'Engulfing',c:'#2ee6a6'},{n:'Engulfing Fail',c:'#3fd0ff'},{n:'OCL',c:'#ffb347'},{n:'OCL Sell Fail Top',c:'#ff7ad9'},{n:'OCL Sell Fail Bottom',c:'#b18cff'}].map(s=>({...s,t:0,w:0,p:0,f:0,on:false}));
+let KINDS={},AC=[],SY=[];
 let RR=2,RISK=.005,MAXO=2,cool=0,streak=0,mdd=0,NP=[],mcH='<div class="d">Collecting trades…</div>';const rs=[],START=100000,DAYLIM=.02,DDLIM=.06,TOKMAX=200000;
 let price=1.0850,candles=[],tick=0,bal=START,eqh=[START],ddh=[0],peak=START,killed=false,tokens=0,trades=[],open=[],wins=0,loss=0,gw=0,gl=0,dayStart=START,lastData=Date.now(),lastAcc=Date.now();
 let o=price;candles.push({o,h:o,l:o,c:o});
@@ -197,8 +197,8 @@ function NET(x,w,h){
  AC.forEach((a,i)=>{ln(N.ord,ap(i),'#2a6a8f',.8+a.s*5);const t=a.c.reduce((p,q)=>p+q,0)||1;a.c.forEach((c,k)=>ln(ap(i),yp(k),'#1f5878',.4+c/t*5))});
  x.setLineDash([3,3]);ln(N.opt,N.bt,'#ffb347',1.2);x.setLineDash([]);
  // feedback loop: gate back up to the strategy column (caption sits at the top, clear of the nodes)
- const fbOn=FB&&on;x.setLineDash([5,5]);x.lineDashOffset=fbOn?-(performance.now()/60)%10:0;x.strokeStyle=fbOn?'#ffb347':'#3a4a5a';x.lineWidth=1.2;x.beginPath();x.moveTo(N.gate[0],N.gate[1]-14);x.quadraticCurveTo(N.gate[0],top-60,X[1]+70,top-30);x.stroke();x.setLineDash([]);x.lineDashOffset=0;
- txt(FB?'feedback: you approve (--apply)':'feedback paused',[X[3]+14,12],FB?'#ffb347':'#5d7b94',FS,'left');
+ x.setLineDash([5,5]);x.strokeStyle='#ffb347';x.lineWidth=1.2;x.beginPath();x.moveTo(N.gate[0],N.gate[1]-14);x.quadraticCurveTo(N.gate[0],top-60,X[1]+70,top-30);x.stroke();x.setLineDash([]);
+ txt('feedback: you approve (--apply)',[X[3]+14,12],'#ffb347',FS,'left');
  // particles
  const fs=S.reduce((a,s)=>a+s.f,0);S.forEach(s=>s.f*=.97);
  if(on&&Math.random()<.05+fs*.2){const en=S.map((q,i)=>i).filter(i=>S[i].on);if(en.length&&AC.length&&SY.length)NP.push({s:en[Math.floor(Math.random()*en.length)],a:pick(AC),k:pick(SY),u:0,die:Math.random()<.25?.35+Math.random()*.3:2})}
@@ -462,7 +462,7 @@ setInterval(step,700);step();draw();
  $('setupaggr').addEventListener('input',setCons);
  async function loadAggr(){const r=await fetch('api/personal');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);const v=j.rules;aggrLoaded=Number(v.aggressive_share_pct);const i=$('setupaggr');i.min=v.aggressive_share_min_pct;i.max=v.aggressive_share_max_pct;i.value=aggrLoaded;$('setupaggrrange').textContent='allowed '+v.aggressive_share_min_pct+'–'+v.aggressive_share_max_pct+'%';setCons()}
 function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('setuphtf'),TFS,j.htf);opts($('setupltf'),TFS,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
- async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('')}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
+ async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('');orderCheck()}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
  async function loadPeg(){try{const j=await (await fetch('api/settings')).json();$('setuppeg').value=j.peg_topup_attempts==null?'':j.peg_topup_attempts}catch(e){}}
  function open(){$('setupmodal').style.display='flex';load();loadPeg()}
  function close(){$('setupmodal').style.display='none'}
@@ -525,19 +525,21 @@ async function call(method,path,body){
 /* ---- Neural shell: accounts, symbols, feedback gate ---- */
 function renderAccounts(list){
   const box=q('grp_accts');if(!box)return;box.innerHTML='';
-  const h=document.createElement('div');h.className='d';h.textContent='Accounts shown in the Neural shell';box.append(h);
+  const h=document.createElement('div');h.className='d';h.textContent='MT5 accounts: name and type (each one shows in the Neural shell)';box.append(h);
+  const kindSel=(cur,onchange)=>{const kd=document.createElement('select');kd.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px';
+    Object.entries(KINDS).forEach(([k,l])=>kd.append(new Option(l,k,false,k===cur)));if(onchange)kd.onchange=()=>onchange(kd.value);return kd};
   list.forEach((a,i)=>{
     const row=document.createElement('div');row.className='ffsched';
-    const t=document.createElement('span');t.textContent=a.name+' · '+(KINDS[a.kind]||a.kind);
+    const t=document.createElement('span');t.textContent=a.name;t.style.minWidth='140px';
+    const kd=kindSel(a.kind,v=>saveAccounts(list.map((x,j)=>j===i?{...x,kind:v}:x)));
     const rm=document.createElement('button');rm.className='nav-btn';rm.textContent='Remove';
     rm.onclick=()=>saveAccounts(list.filter((_,j)=>j!==i));
-    row.append(t,rm);box.append(row);
+    row.append(t,kd,rm);box.append(row);
   });
   const add=document.createElement('div');add.className='ffsched';
-  const nm=document.createElement('input');nm.placeholder='name, e.g. Prop 100k';nm.maxLength=40;
-  nm.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:3px;width:180px';
-  const kd=document.createElement('select');
-  Object.entries(KINDS).forEach(([k,l])=>kd.append(new Option(l,k)));
+  const nm=document.createElement('input');nm.placeholder='account name, e.g. Prop 100k';nm.maxLength=40;
+  nm.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:3px;width:200px';
+  const kd=kindSel('personal');
   const ad=document.createElement('button');ad.className='nav-btn';ad.textContent='Add account';
   ad.onclick=()=>{const name=nm.value.trim();if(!name){note('setmsg','Enter an account name.','r');return}saveAccounts([...list,{name,kind:kd.value}])};
   add.append(nm,kd,ad);box.append(add);
@@ -559,18 +561,10 @@ function setSymbols(names){
   SY=names.map(n=>({n,k:k[n]||0}));
   AC.forEach(a=>{a.c=SY.map(()=>0)});
 }
-function setFB(on){
-  FB=!!on;const b=$('fbgate');b.textContent='Feedback approval: '+(FB?'ON':'OFF');
-  b.title=FB?'Optimizer candidates wait for your approval. Nothing applies by itself.':'Feedback loop paused. Nothing goes to approval.';
-}
 async function loadNeural(){
   try{const s=await (await fetch('api/setup')).json();if(Array.isArray(s.symbols))setSymbols(s.symbols)}catch(e){}
   await loadAccounts();
-  try{setFB((await call('GET','feedback-gate')).on)}catch(e){}
 }
-$('fbgate').addEventListener('click',async()=>{
-  try{setFB((await call('PUT','feedback-gate',{on:!FB})).on)}catch(e){note('setmsg','Feedback gate refused: '+e.message,'r')}
-});
 loadNeural();setInterval(loadNeural,30000);document.addEventListener('neural:refresh',loadNeural);
 
 /* ---- Settings and credentials ---- */
@@ -848,7 +842,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
  const saveBar=[setHead.nextElementSibling,$('setmsg'),$('setcancel').parentElement];
  const mk=id=>{const d=document.createElement('div');d.id=id;d.style.display='none';return d};
  const panes={acctmodal:$('acctmodal'),mt5pane:mk('mt5pane'),ffpane:mk('ffpane'),cloudpane:mk('cloudpane'),commpane:mk('commpane')};
- panes.mt5pane.append($('grp_mt5'),$('grp_mt5x'),$('grp_accts'),$('connmodal'));
+ panes.mt5pane.append($('grp_accts'),$('grp_mt5'),$('grp_mt5x'),$('connmodal'));
  panes.ffpane.append($('grp_ff'),$('grp_ffsched'));
  panes.cloudpane.append($('grp_cloud'));
  panes.commpane.append($('grp_comm'));

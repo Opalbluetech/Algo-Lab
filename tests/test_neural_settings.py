@@ -1,4 +1,4 @@
-"""Neural shell settings: the accounts list and the feedback approval gate. Every file goes to a temp folder."""
+"""Neural shell settings: the accounts list. Every file goes to a temp folder."""
 import json
 
 import pytest
@@ -37,17 +37,3 @@ def test_bad_accounts_are_refused_and_nothing_is_written(root, bad):
 def test_saving_needs_writes_enabled(root):
     with pytest.raises(neural.NeuralError, match="DASH_ALLOW_WRITES"):
         neural.save_accounts([{"name": "Demo", "kind": "demo"}], root, allow_writes=False)
-
-
-def test_feedback_gate_defaults_on_and_keeps_other_dashboard_keys(root):
-    assert neural.read_feedback_gate(root) is True
-    (root / "config" / "dashboard.json").write_text(json.dumps({"cycle_pause_seconds": 300}))
-    assert neural.save_feedback_gate(False, root, allow_writes=True) is False
-    assert neural.read_feedback_gate(root) is False
-    saved = json.loads((root / "config" / "dashboard.json").read_text())
-    assert saved == {"cycle_pause_seconds": 300, "feedback_approval": False}
-
-
-def test_feedback_gate_refuses_non_booleans(root):
-    with pytest.raises(neural.NeuralError):
-        neural.save_feedback_gate("yes", root, allow_writes=True)

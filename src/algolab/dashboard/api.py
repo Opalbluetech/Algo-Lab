@@ -391,22 +391,6 @@ def accounts_put(body: dict = Body(...)):
     return {"accounts": items, "kinds": neural.KINDS}
 
 
-@app.get("/api/feedback-gate")
-def feedback_gate_get():
-    return {"on": neural.read_feedback_gate(ROOT)}
-
-
-@app.put("/api/feedback-gate")
-def feedback_gate_put(body: dict = Body(...)):
-    """On: optimizer candidates wait for your approval. Off: the feedback loop is paused. Nothing applies by itself."""
-    _require_writes()
-    try:
-        on = neural.save_feedback_gate(body.get("on"), ROOT, allow_writes=True)
-    except neural.NeuralError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    return {"on": on}
-
-
 @app.get("/api/mt5/screen")
 def mt5_screen():
     """Direct link to the MT5 screen (Codespaces only). The link carries the VNC password, so this is served

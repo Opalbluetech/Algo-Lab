@@ -1,10 +1,6 @@
-"""Neural shell settings kept by the dashboard: the trading accounts it shows, and the feedback approval gate.
+"""Trading accounts shown in the Neural shell, kept in config/accounts.json as {"accounts": [{"name", "kind"}]}.
 
-accounts  config/accounts.json      {"accounts": [{"name": str, "kind": str}]}
-gate      config/dashboard.json     feedback_approval: true or false (default true)
-
-Nothing here places an order or applies an optimizer candidate. Applying a candidate stays a manual step
-(algolab optimize --apply), and the gate only says whether the feedback loop is shown as waiting for approval.
+Display and the order split only: nothing here places an order.
 """
 from __future__ import annotations
 
@@ -81,23 +77,3 @@ def save_accounts(items: Any, root: Path = ROOT, *, allow_writes: bool) -> list[
     clean = validate_accounts(items)
     _write_json(_accounts_path(root), {"accounts": clean})
     return clean
-
-
-def read_feedback_gate(root: Path = ROOT) -> bool:
-    try:
-        cfg = json.loads(_dashboard_path(root).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return True
-    return cfg.get("feedback_approval", True) is not False
-
-
-def save_feedback_gate(on: Any, root: Path = ROOT, *, allow_writes: bool) -> bool:
-    if not allow_writes:
-        raise NeuralError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
-    if not isinstance(on, bool):
-        raise NeuralError("on must be true or false")
-    path = _dashboard_path(root)
-    cfg = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    cfg["feedback_approval"] = on
-    _write_json(path, cfg)
-    return on
