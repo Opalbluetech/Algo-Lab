@@ -101,3 +101,18 @@ def test_blank_instrument_list_means_not_set(root):
 
 def test_account_size_editable_with_no_state(root):
     assert pe.save_rules(root, {"account_size_usd": 20000})["changes"]["account_size_usd"]["to"] == 20000
+
+
+def test_drawdown_type_is_a_choice_static_or_trailing(root):
+    assert pe.save_rules(root, {"drawdown_type": "trailing"})["changes"]["drawdown_type"]["to"] == "trailing"
+    with pytest.raises(PropError):
+        pe.save_rules(root, {"drawdown_type": "dynamic"})
+    assert _cfg(root)["drawdown_type"] == "trailing"
+
+
+def test_firm_name_is_reference_only_and_does_not_change_the_profile(root):
+    firm = _cfg(root)["firm"]
+    res = pe.save_rules(root, {"firm_name": "  Acme Funding  "})
+    assert res["changes"]["firm_name"]["to"] == "Acme Funding"
+    assert res["profile"] == firm and _cfg(root)["firm"] == firm
+    assert pe.save_rules(root, {"firm_name": ""})["changes"]["firm_name"]["to"] is None

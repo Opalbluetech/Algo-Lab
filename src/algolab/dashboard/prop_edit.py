@@ -29,6 +29,7 @@ TYPES: dict[str, type] = {
     "min_trading_days": int, "consistency_limit_pct": float, "weekend_hold_allowed": bool,
     "automation_allowed": bool, "max_drawdown_pct": float, "max_lots_total": float, "max_positions": int,
     "buffer_of_daily_room_pct": float, "per_order_max_pct": float, "allowed_instruments": list,
+    "drawdown_type": str, "firm_name": str,
 }
 assert set(TYPES) <= set(PropRules.__dataclass_fields__), "editor lists a field PropRules does not have"
 
@@ -56,6 +57,15 @@ def _coerce(name: str, value: Any) -> Any:
             if sym and sym not in symbols:
                 symbols.append(sym)
         return symbols or None
+    if t is str:
+        s = str(value or "").strip()
+        if name == "drawdown_type":
+            if s == "":
+                return None                                   # not set: entries are blocked (fail closed)
+            if s not in ("static", "trailing"):
+                raise PropError("drawdown_type must be static or trailing")
+            return s
+        return s or None                                      # firm_name: blank clears it
     if t is bool:
         if isinstance(value, bool):
             return value

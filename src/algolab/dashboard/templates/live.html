@@ -27,7 +27,7 @@ button:focus-visible{outline:2px solid var(--cy)}
 .cv{position:relative;flex:1;min-height:0}
 .cv canvas{position:absolute;inset:0;width:100%;height:100%}
 .perf{grid-column:span 9}.guard{grid-column:span 3}.ring{grid-column:span 12}.tape{grid-column:span 5}.risk{grid-column:span 3}.mc{grid-column:span 4}
-.perfbd{display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}
+.perfbd{display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}.perfbd .big{font-size:26px}.perfbd .kv{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-top:6px}.perfbd .kv b{font-size:13px}.perfbd .kv div span{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-width:0;flex:1 1 auto}.topr{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;flex-shrink:0}#clk{min-width:150px;display:inline-block;text-align:center;white-space:nowrap}.top{flex-wrap:nowrap}.profmenu{position:absolute;right:8px;top:100%;display:flex;flex-direction:column;gap:6px;background:var(--pn);border:1px solid var(--ln);padding:8px;z-index:60}.profmenu[hidden]{display:none}#persmodal>div,#propmodal>div,#acctmodal>div,#connmodal>div{border:0!important;padding:0!important;background:transparent!important;border-radius:0!important}
 .big{font-size:32px;font-weight:800;line-height:1.1}
 .g{color:var(--gr)}.r{color:var(--rd)}.a{color:var(--am)}.c{color:var(--cy)}.d{color:var(--dim)}
 .kv{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:8px}
@@ -54,7 +54,7 @@ th:first-child,td:first-child{text-align:left}
 .risk .bd{display:flex;flex-direction:column}.risk .cv{min-height:50px}
 @media(max-width:1100px){html,body,.app{height:auto}.grid{grid-template-rows:none;grid-auto-rows:auto}.perf,.guard,.tape,.risk,.mc,.ring{grid-column:span 12}.cv{min-height:230px}.ringwrap{grid-template-columns:1fr}.perfbd{grid-template-columns:1fr}.row{flex-wrap:wrap}.ar{display:none}}
 .nav-btn{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}.nav-btn:disabled{color:var(--dim);cursor:default}
-.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.top{position:sticky;top:0;z-index:40}.top .avatar{margin-left:auto}.nav.off{opacity:.45;cursor:not-allowed}#cycstartbtn,#cycstopbtn,#killresetbtn{font-weight:700}#cycstartbtn{background:var(--gr);color:#031b12;border-color:var(--gr)}#cycstopbtn{background:var(--rd);color:#1d0208;border-color:var(--rd)}#killresetbtn{background:var(--am);color:#1d1402;border-color:var(--am)}#cycstartbtn:hover,#cycstopbtn:hover,#killresetbtn:hover{filter:brightness(1.12)}#cycstartbtn.running{animation:pulseGo 1.6s ease-in-out infinite}#killresetbtn.running{animation:pulseWarn 1.2s ease-in-out infinite}@keyframes pulseGo{0%,100%{box-shadow:0 0 0 0 rgba(46,230,166,.6)}50%{box-shadow:0 0 0 7px rgba(46,230,166,0)}}@keyframes pulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.6)}50%{box-shadow:0 0 0 7px rgba(255,179,71,0)}}.setgrid{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px}.ffsched{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
+.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.top{position:sticky;top:0;z-index:40}@media(max-width:1100px){.top,.topr{flex-wrap:wrap}}.top .avatar{margin-left:auto}.nav.off{opacity:.45;cursor:not-allowed}#cycstartbtn,#cycstopbtn,#killresetbtn{font-weight:700}#cycstartbtn{background:var(--gr);color:#031b12;border-color:var(--gr)}#cycstopbtn{background:var(--rd);color:#1d0208;border-color:var(--rd)}#killresetbtn{background:var(--am);color:#1d1402;border-color:var(--am)}#cycstartbtn:hover,#cycstopbtn:hover,#killresetbtn:hover{filter:brightness(1.12)}#cycstartbtn.running{animation:pulseGo 1.6s ease-in-out infinite}#killresetbtn.running{animation:pulseWarn 1.2s ease-in-out infinite}@keyframes pulseGo{0%,100%{box-shadow:0 0 0 0 rgba(46,230,166,.6)}50%{box-shadow:0 0 0 7px rgba(46,230,166,0)}}@keyframes pulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.6)}50%{box-shadow:0 0 0 7px rgba(255,179,71,0)}}.setgrid{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px}.ffsched{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
 .mon{background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(960px,100%);max-height:90vh;overflow:auto}
 .mon-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
 .mon-bar h2{margin:0;font-size:14px;color:var(--cy)}
@@ -82,11 +82,10 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 }
 </style></head><body>
 <div class="app">
-<div class="top">
+<div class="top"><div class="topl">
  <span class="logo">AlgoLab</span><a class="nav" id="mt5btn" href="#" target="_blank" rel="noopener" title="Checking the MT5 screen link">MT5</a>
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
- <span class="chip warn" id="apistate">API ?</span>
- <span class="sp"></span><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles until the kill switch triggers or Stop is pressed">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button>
+ <span class="chip warn" id="apistate">API ?</span></div><div class="topr"><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles until the kill switch triggers or Stop is pressed">Start</button><button class="nav-btn" id="cycstopbtn" title="Engage the kill switch: no new orders">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button><span class="c" id="clk"></span><span style="position:relative;display:inline-flex"><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button><div id="profmenu" class="profmenu" hidden><button class="nav-btn" id="profin">Sign in</button><button class="nav-btn" id="profout">Sign out</button></div></span></div>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Account P&amp;L and equity curve <span>all accounts combined · live</span></h3><div class="bd perfbd"><div>
@@ -241,7 +240,6 @@ setInterval(step,700);step();draw();
  <div class="mon">
   <div class="mon-bar">
    <h2>MONITOR</h2><span class="sp"></span>
-   <button class="nav-btn" id="startbtn">Start trading</button>
    <button class="nav-btn" id="monitorx" aria-label="Close">×</button>
   </div>
   <span class="d" id="monmsg"></span>
@@ -319,10 +317,7 @@ setInterval(step,700);step();draw();
   try{await post('validate');msg('Validation started.','g');show('validate')}catch(e){msg(e.message,'r')}}
  TABS.forEach(([id,label])=>$('tabs').append(el('button',{class:'tabbtn'+(id===cur?' on':''),'data-id':id,text:label})));
  $('tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)show(b.dataset.id)});
- $('startbtn').addEventListener('click',async()=>{
-  if(!confirm('Start trading? Orders are placed only when DRY_RUN is false and every guard passes.'))return;
-  try{await post('algo/start');msg('Trading started. Guards still apply each cycle.','g');refresh()}catch(e){msg(e.message,'r')}});
- let timer=null;
+  let timer=null;
  function openMon(){$('monitormodal').style.display='flex';refresh();timer=setInterval(refresh,5000)}
  function closeMon(){$('monitormodal').style.display='none';clearInterval(timer);timer=null}
  $('monitorbtn').addEventListener('click',openMon);
@@ -332,7 +327,7 @@ setInterval(step,700);step();draw();
 </script>
 <div id="persmodal" style="display:none">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
-  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Personal account risk</b><span class="d">config/risk.json</span></div>
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Personal account risk</b><span class="d"></span></div>
   <div class="note" id="persdesc"></div>
   <div class="note r" id="persblock" style="margin-top:6px"></div>
   <table id="perstbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
@@ -360,7 +355,9 @@ setInterval(step,700);step();draw();
  function render(){
   $('proptbl').innerHTML='<tr>'+['rule','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
    fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
-    const input=f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" list="symlist" oninput="suggestSymbols(this)" autocomplete="off" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
+    const input=f.name==='drawdown_type'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value=""${!v?' selected':''}>not set (blocks entries)</option><option value="static"${v==='static'?' selected':''}>static</option><option value="trailing"${v==='trailing'?' selected':''}>dynamic (trailing)</option></select>`
+     :f.type==='str'?`<input data-k="${f.name}" type="text" value="${v==null?'':String(v).replace(/"/g,'&quot;')}" placeholder="reference only" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:200px">`
+     :f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" list="symlist" oninput="suggestSymbols(this)" autocomplete="off" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
      :f.type==='bool'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${v?' selected':''}>true</option><option value="false"${!v?' selected':''}>false</option></select>`
      :`<input data-k="${f.name}" type="number" step="any" value="${v}" ${lock?'disabled':''} style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px">`;
     return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${lock?' <span class="d">(locked while state saved)</span>':''}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
@@ -377,6 +374,7 @@ setInterval(step,700);step();draw();
  async function load(){
   try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;
    $('propprofile').textContent=j.profile+' · enforcement '+(j.enabled?'ON':'OFF');$('propdesc').textContent=j.description;
+   $('proptitle').textContent=(j.rules&&j.rules.firm_name)?'Prop firm: '+j.rules.firm_name:'Prop firm rules';
    lockedBalance=!!(j.saved_state&&j.saved_state.profile===j.profile);render();setMsg('')
   }catch(e){setMsg('Could not load prop rules: '+e.message,'r')}
  }
@@ -396,7 +394,7 @@ setInterval(step,700);step();draw();
   finally{$('propsave').disabled=false}
  }
  document.addEventListener('prop:open',open);$('propcancel').addEventListener('click',close);$('propsave').addEventListener('click',save);
- $('propmodal').addEventListener('click',e=>{if(e.target.id==='propmodal')close()});
+ 
 })();
 (function(){
  const $=id=>document.getElementById(id);
@@ -430,7 +428,7 @@ setInterval(step,700);step();draw();
   finally{$('perssave').disabled=false}
  }
  document.addEventListener('pers:open',open);$('perscancel').addEventListener('click',close);$('perssave').addEventListener('click',save);
- $('persmodal').addEventListener('click',e=>{if(e.target.id==='persmodal')close()});
+ 
 })();
 </script>
 <div id="setupmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
@@ -715,8 +713,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   }
   function closeAccount() { $("acctmodal").style.display = "none"; }
   document.addEventListener("acct:open", openAccount);
-  $("acct-close").addEventListener("click", closeAccount);
-  $("acctmodal").addEventListener("click", function (e) { if (e.target.id === "acctmodal") closeAccount(); });
+  $("acct-close").addEventListener("click", function () { $("setcancel").click(); });
   $("acct-logout").addEventListener("click", async function () {
     try { await api("POST", "/api/auth/logout"); } catch (e) {}
     location.href = "/login";
@@ -815,7 +812,11 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
  let anchor=setTabs.nav;setHead.after(anchor);
  Object.values(panes).forEach(p=>{anchor.after(p);anchor=p});
  $('setbtn').addEventListener('click',()=>showSet('acctmodal'));
- $('profilebtn').addEventListener('click',()=>$('setbtn').click());
+ const pm=$('profmenu');
+ $('profilebtn').addEventListener('click',e=>{e.stopPropagation();pm.hidden=!pm.hidden});
+ document.addEventListener('click',e=>{if(!pm.contains(e.target))pm.hidden=true});
+ $('profin').addEventListener('click',()=>{location.href='/login'});
+ $('profout').addEventListener('click',async()=>{try{await fetch('api/auth/logout',{method:'POST'})}catch(e){}location.href='/login'});
  showSet(null);
 
  // ---- Simulated feed chip: hidden once the MT5 account has signed in

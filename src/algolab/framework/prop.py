@@ -41,7 +41,7 @@ REQUIRED = ("firm", "phase", "account_size_usd", "max_daily_loss_pct", "daily_re
 OPTIONAL = ("drawdown_type", "max_drawdown_pct", "drawdown_basis", "allowed_instruments", "max_lots_total",
             "max_positions", "session_window_ist")
 # Keys the plan states only in prose (8 % buffer, 0.4 % per order, Friday cut-off). Kept in the file, not in code.
-ADDED = ("weekend_close_utc", "buffer_of_daily_room_pct", "per_order_max_pct")
+ADDED = ("weekend_close_utc", "buffer_of_daily_room_pct", "per_order_max_pct", "firm_name")
 NEWS_REQUIRED = ("scraper_enabled", "fetch_time_ist", "stale_after_hours", "request_gap_seconds")
 NEWS_OPTIONAL = ("blackout", "blackout_before_min", "blackout_after_min", "currencies",
                  "source_url", "source_tz", "login")
@@ -170,6 +170,7 @@ class PropRules:
     max_lots_total: float | None = None
     max_positions: int | None = None
     weekend_close_utc: str = "20:00"
+    firm_name: str | None = None          # reference label only: shown on the dashboard, used by no rule
     buffer_of_daily_room_pct: float = 8.0
     per_order_max_pct: float = 0.4
     session_window_ist: tuple | None = None     # (start, end) "HH:MM" IST: no new entries outside it
