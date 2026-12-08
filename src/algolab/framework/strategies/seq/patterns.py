@@ -29,9 +29,24 @@ _C1_OFFSET = {"3-candle": 2, "4-candle": 3, "5-candle": 4}     # C1 is this many
 _PATTERN_LEN = {"3-candle": 3, "4-candle": 3, "5-candle": 4}   # candles from C1 used for the pattern low
 
 
+_ARR_CACHE: dict[int, tuple[pd.DataFrame, tuple]] = {}
+_ARR_CACHE_MAX = 16
+
+
 def _arrays(df: pd.DataFrame):
-    return (df["open"].to_numpy(dtype=float), df["high"].to_numpy(dtype=float),
+    """(open, high, low, close) as float arrays. The pattern scans call this once per candidate bar, and each
+    call used to re-convert the whole frame (the replay's main cost). A frame is converted once while it is in
+    use. The cache holds the frame itself, so a reused id() can never match a different frame. Frames are
+    never edited in place in the signal path; the arrays are read-only by convention."""
+    hit = _ARR_CACHE.get(id(df))
+    if hit is not None and hit[0] is df:
+        return hit[1]
+    arrs = (df["open"].to_numpy(dtype=float), df["high"].to_numpy(dtype=float),
             df["low"].to_numpy(dtype=float), df["close"].to_numpy(dtype=float))
+    if len(_ARR_CACHE) >= _ARR_CACHE_MAX:
+        _ARR_CACHE.clear()
+    _ARR_CACHE[id(df)] = (df, arrs)
+    return arrs
 
 
 def _body_over_half(o, h, l, c, i: int) -> bool:

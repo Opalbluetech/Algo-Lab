@@ -84,16 +84,17 @@ def setup_low(mtf: pd.DataFrame, kind: str, end: int) -> Optional[float]:
 def first_sweep_after(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
     """The newest HTF swing low formed before the MTF touch that is broken at or after it: (swing_i, sweep_k)."""
     low = htf["low"].to_numpy(dtype=float)
+    # The index is time-ordered, so "index[k] >= touch_time" is "k >= pos". One searchsorted replaces a pandas
+    # lookup per candidate (the replay's main cost before this change).
+    pos = int(htf.index.searchsorted(touch_time, side="left"))
     best = None
-    for i in range(1, len(htf) - 1):
-        if htf.index[i] >= touch_time:
-            break
+    for i in range(1, min(pos, len(htf) - 1)):
         got = P.swing_pattern(htf, i)
         if got is None:
             continue
         j, level = got
-        for k in range(max(i + 1, j + 1), len(htf)):
-            if htf.index[k] >= touch_time and low[k] < level:
+        for k in range(max(i + 1, j + 1, pos), len(htf)):
+            if low[k] < level:
                 best = (i, k)
                 break
     return best
