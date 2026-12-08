@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import weakref
 from datetime import datetime
 
 from algolab.framework import Bot, ForexSymbol, TimeFrame
@@ -30,7 +31,7 @@ from algolab.framework.strategies import registry
 from algolab.framework.strategies.ladder.book import LotSpec, personal_buffer_room
 from algolab.framework.strategies.ladder.group import PositionGroup
 from algolab.framework.strategies.ladder.tree import symbol_allocation_pct
-from algolab.framework.strategies.seq.strategies import LadderContext, SeqStrategy
+from algolab.framework.strategies.seq.strategies import AtrCache, LadderContext, SeqStrategy
 from algolab.live import groups as groupstore
 from algolab.live import positions
 from algolab.live import peg
@@ -290,6 +291,17 @@ def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
     return factory
 
 
+# The strategies are rebuilt on every cycle, so their ATR cache lives here: one per adapter and (symbol, LTF,
+# period). A replay has one SimBroker for the whole run, so its history grows bar by bar and the cache pays off.
+# The live pipeline opens a new Mt5Adapter every cycle, so there the cache starts empty each cycle: the same cost
+# as before this cache, not more. Nothing is shared between adapters.
+_ATR_CACHES: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def _atr_cache(ad, symbol: str, ltf: str, period: int) -> AtrCache:
+    return _ATR_CACHES.setdefault(ad, {}).setdefault((symbol, ltf, int(period)), AtrCache())
+
+
 def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account_ccy: str,
               tracked: dict, guard: PropGuard | None = None, now: datetime | None = None,
               block_reason: str | None = None, personal: PersonalRules | None = None,
@@ -436,6 +448,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                 if ctx is None:
                     continue
                 obj.ladder = ctx
+                obj.atr_cache = _atr_cache(ad, s, obj.ltf, obj.atr_period)
             objs[(obj.name, s)] = obj
             if isinstance(obj, MultiTimeframeStrategy) and _key(obj.name, s) in saved:
                 obj.restore(saved[_key(obj.name, s)])

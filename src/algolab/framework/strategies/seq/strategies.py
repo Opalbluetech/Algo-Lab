@@ -10,7 +10,7 @@ signal_frames() is pure: no orders, no network, no file writes.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import pandas as pd
@@ -37,6 +37,14 @@ class LadderContext:
     buffer_room: Optional[float] = None
 
 
+@dataclass
+class AtrCache:
+    """ATR by bar time for one symbol, one LTF and one period. Valid for the whole run that owns it: the same
+    bar time must mean the same bar. Owned by whoever builds the strategies (the runner), so a new run starts empty."""
+    by_time: dict = field(default_factory=dict)
+    last: object = None                      # newest bar time already in by_time
+
+
 class SeqStrategy(MultiTimeframeStrategy):
     """Base for the seq_* strategies. Subclasses set `name` and `kind`."""
 
@@ -56,6 +64,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         self.entries = 0
         self.exits = 0
         self.ladder: LadderContext | None = None     # set by the runner; None = single-trigger signals
+        self.atr_cache = AtrCache()                  # the runner may share one across the strategy objects it builds
 
     def signal_frames(self, frames: dict[str, pd.DataFrame]) -> dict | list | None:
         htf = closed(frames[self.htf])
@@ -88,8 +97,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         if got is None:
             return []
         touch_time = got[0]
-        series = atr_series(ltf, self.atr_period).dropna()
-        atr_by_time = {t: float(v) for t, v in series.items()}
+        atr_by_time = self._atr_map(ltf)
         orders = newest_orders(self.kind, mtf, htf, ltf, equity=lc.equity, spec=lc.spec,
                                allocation_pct=lc.allocation_pct, aggressive_share=lc.aggressive_share,
                                loss_ceiling=lc.loss_ceiling, per_order_cap=lc.per_order_cap,
@@ -102,6 +110,23 @@ class SeqStrategy(MultiTimeframeStrategy):
                  "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
                  "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
                 for o in orders]
+
+    def _atr_map(self, ltf: pd.DataFrame) -> dict:
+        """ATR by LTF bar time, from self.atr_cache. The ATR at a bar uses only that bar and the ones before it, so
+        a value, once computed, never changes. Only the bars newer than the last ones cached are computed, on a
+        tail that holds the atr_period bars before them: the result is the same as computing the whole series.
+        Bars that have no full ATR yet (NaN) are not cached, so they are computed again once their history is there."""
+        cache, n = self.atr_cache, self.atr_period
+        if len(ltf.index) == 0:
+            return cache.by_time
+        fresh_from = 0 if cache.last is None else int(ltf.index.searchsorted(cache.last, side="right"))
+        if fresh_from < len(ltf.index):
+            tail = ltf.iloc[max(fresh_from - n - 1, 0):]
+            series = atr_series(tail, n).dropna()
+            series = series[series.index >= ltf.index[fresh_from]]
+            cache.by_time.update({t: float(v) for t, v in series.items()})
+            cache.last = ltf.index[-1]
+        return cache.by_time
 
     def _atr_at(self, ltf: pd.DataFrame, when) -> float | None:
         series = atr_series(ltf, self.atr_period)
