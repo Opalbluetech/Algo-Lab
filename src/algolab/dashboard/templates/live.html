@@ -447,6 +447,7 @@ setInterval(step,700);step();draw();
   <div class="d" style="margin-top:10px">Symbols</div>
   <div style="display:flex;gap:8px;margin-top:4px"><input id="setupsym" placeholder="e.g. EURUSD" maxlength="12" autocomplete="off" style="flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:4px"><button class="nav-btn" id="setupadd">Add</button></div>
   <div id="setupchips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><span class="d">Peg top-up attempts</span><input id="setuppeg" type="number" min="1" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:80px"><button class="nav-btn" id="setuppegsave">Save top-up</button><span class="tip" title="How many cycles an unfilled entry remainder is re-sent before it is dropped.">*</span></div>
   <div class="note" id="setupmsg"></div>
   <div class="note"><span class="tip" title="Saving MTF, HTF, LTF or risk makes the last validation stale, so trading stays stopped until algolab validate runs again. Saved values are read by the next cycle.">*</span></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setupcancel">Cancel</button><button class="nav-btn" id="setupsave">Save</button></div>
@@ -465,7 +466,8 @@ setInterval(step,700);step();draw();
  async function loadAggr(){const r=await fetch('api/personal');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);const v=j.rules;aggrLoaded=Number(v.aggressive_share_pct);const i=$('setupaggr');i.min=v.aggressive_share_min_pct;i.max=v.aggressive_share_max_pct;i.value=aggrLoaded;$('setupaggrrange').textContent='allowed '+v.aggressive_share_min_pct+'–'+v.aggressive_share_max_pct+'%';setCons()}
 function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('setuphtf'),TFS,j.htf);opts($('setupltf'),TFS,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
  async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('')}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
- function open(){$('setupmodal').style.display='flex';load()}
+ async function loadPeg(){try{const j=await (await fetch('api/settings')).json();$('setuppeg').value=j.peg_topup_attempts==null?'':j.peg_topup_attempts}catch(e){}}
+ function open(){$('setupmodal').style.display='flex';load();loadPeg()}
  function close(){$('setupmodal').style.display='none'}
  function addSym(){const s=$('setupsym').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!/^[A-Z0-9]{3,6}$/.test(s)){msg('Use 3 to 6 letters or digits, e.g. EURUSD','r');return}if(syms.includes(s)){msg(s+' is already added','r');return}if(syms.length>=20){msg('Maximum 20 symbols','r');return}syms.push(s);$('setupsym').value='';msg('');chips()}
  async function save(){
@@ -489,7 +491,8 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
   finally{$('setupsave').disabled=false}
  }
  $('setupbtn').addEventListener('click',open);$('setupcancel').addEventListener('click',close);$('setupsave').addEventListener('click',save);
- $('setupadd').addEventListener('click',addSym);$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
+ $('setupadd').addEventListener('click',addSym);
+ $('setuppegsave').addEventListener('click',async()=>{try{const r=await fetch('api/settings/peg-topup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({attempts:Number($('setuppeg').value)})});const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);msg('Peg top-up attempts saved.','g')}catch(e){msg('Peg top-up refused: '+e.message,'r')}});$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
  $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
  const TFMIN={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};
  function orderCheck(){const a=TFMIN[$('setupmtf').value],b=TFMIN[$('setuphtf').value],c=TFMIN[$('setupltf').value];
@@ -497,20 +500,6 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
  ['setupmtf','setuphtf','setupltf'].forEach(id=>$(id).addEventListener('change',orderCheck));
 })();
 </script>
-<div id="cyclemodal" style="display:none">
-  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
-  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Cycle control</b><span class="d">live framework cycle</span></div>
-  <div class="note" id="cycstatus">Loading...</div>
-  <div class="note" id="cycmsg"></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-    <button class="nav-btn" id="cycstart">Start cycle</button>
-    <button class="nav-btn" id="cycstop">Stop cycle</button>
-    <button class="nav-btn" id="cycreset">Reset cycle</button>
-    <button class="nav-btn" id="cycclose">Close</button>
-  </div>
-  <div class="note"><span class="tip" title="Start clears the kill switch and runs cycles through every gate, one after another, until the kill switch comes on or Stop is pressed. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.">*</span></div>
-  </div>
-</div>
 <div id="setmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Settings and credentials</b><span class="d">.env, secrets encrypted</span></div>
@@ -524,7 +513,7 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
 (()=>{
 const q=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-let cycTimer=null,setState={secret:{},plain:{}};
+let setState={secret:{},plain:{}};
 const note=(id,msg,cls)=>{const m=q(id);m.textContent=msg;m.className='note '+(cls||'')};
 async function call(method,path,body){
   const opt={method,headers:{}};
@@ -534,40 +523,6 @@ async function call(method,path,body){
   if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
   return j;
 }
-
-/* ---- Cycle control ---- */
-function renderCycle(j){
-  const last=j.last_cycle||{};
-  const lastTxt=last.ts?(last.ts+(last.error?' - error: '+last.error:'')):'none yet';
-  q('cycstatus').innerHTML=`Automation: <b>${j.automation?'ON (cycle every 5 min)':'OFF (no cycles run)'}</b><br>Kill switch: <b>${j.kill?'ON (no new orders)':'off'}</b><br>Cycle running: <b>${j.cycle_running?'yes':'no'}</b><br>Last cycle: ${esc(lastTxt)}`;
-  q('cycstart').disabled=!j.writes_enabled;
-  q('cycreset').disabled=!j.writes_enabled;
-  if(!j.writes_enabled)note('cycmsg','Start and reset are disabled: set DASH_ALLOW_WRITES=true in .env and restart the dashboard. Stop is always available.','r');
-}
-async function loadCycle(){
-  try{renderCycle(await call('GET','cycle'))}catch(e){note('cycmsg','Could not read cycle status: '+e.message,'r')}
-}
-async function cycAct(path,label,ask){
-  if(ask&&!confirm(ask))return;
-  note('cycmsg',label+'...');
-  try{
-    const j=await call('POST','cycle/'+path);
-    let msg=label+' done.';
-    if(j.started===false)msg=label+' not started: '+j.why+'.';
-    if(j.started===true)msg=label+' done: automation on, cycle started (pid '+j.pid+'). MT5: '+j.mt5+'.';
-    if(j.started===false&&j.mt5)msg=label+': automation on, but no cycle started ('+j.why+'). MT5: '+j.mt5+'.';
-    if(j.archived)msg=label+' done. Archived: '+(j.archived.length?j.archived.join(', '):'nothing to archive')+'.';
-    note('cycmsg',msg,'a');
-  }catch(e){note('cycmsg',label+' failed: '+e.message,'r')}
-  loadCycle();
-}
-document.addEventListener('cycle:open',()=>{q('cyclemodal').style.display='flex';loadCycle();clearInterval(cycTimer);cycTimer=setInterval(loadCycle,5000)});
-const closeCycle=()=>{q('cyclemodal').style.display='none';clearInterval(cycTimer);cycTimer=null};
-q('cycclose').addEventListener('click',closeCycle);
-q('cyclemodal').addEventListener('click',e=>{if(e.target.id==='cyclemodal')closeCycle()});
-q('cycstart').addEventListener('click',()=>cycAct('start','Start','Start automation? Cycles run every 5 minutes and start MT5 if it is not running. They place orders only if DRY_RUN=false and every gate allows it.'));
-q('cycstop').addEventListener('click',()=>cycAct('stop','Stop'));
-q('cycreset').addEventListener('click',()=>cycAct('reset','Reset cycle','Archive the last-cycle reports and clear a stale lock? The journal, open positions and settings are not touched.'));
 
 /* ---- Settings and credentials ---- */
 const FIELDS=[
@@ -587,13 +542,7 @@ function renderMT5Extras(j){
   const sb=document.createElement('button');sb.className='nav-btn';sb.textContent='Save window';
   sb.onclick=async()=>{try{await call('PUT','settings/session-window',{start:ws.value||null,end:we.value||null});note('setmsg','Session window saved.','a')}catch(e){note('setmsg','Session window refused: '+e.message,'r')}};
   h1.append(hl,ws,' to ',we,sb,tipMark('New entries are refused outside this window. Leave both empty for no window. Open positions are not closed by it.'));
-  const h2=document.createElement('div');h2.className='ffsched';
-  const hp=document.createElement('span');hp.className='d';hp.textContent='Peg top-up attempts';
-  const pa=document.createElement('input');pa.type='number';pa.min='1';pa.step='1';pa.value=j.peg_topup_attempts==null?'':j.peg_topup_attempts;
-  const pb=document.createElement('button');pb.className='nav-btn';pb.textContent='Save top-up';
-  pb.onclick=async()=>{try{await call('PUT','settings/peg-topup',{attempts:Number(pa.value)});note('setmsg','Peg top-up attempts saved.','a')}catch(e){note('setmsg','Peg top-up refused: '+e.message,'r')}};
-  h2.append(hp,pa,pb,tipMark('How many cycles an unfilled entry remainder is re-sent before it is dropped.'));
-  box.append(h1,h2);
+  box.append(h1);
 }
 function renderFFSchedule(ff){
   const box=q('grp_ffsched');box.innerHTML='';

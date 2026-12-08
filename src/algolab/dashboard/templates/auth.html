@@ -60,7 +60,8 @@
 
     <section id="forgot" class="hidden">
       <h1>Reset password</h1>
-      <p>Enter the 6-digit code from your authenticator app and a new password. This works only when 2FA is on.</p>
+      <p id="fo-on">Enter the 6-digit code from your authenticator app and a new password.</p>
+      <p id="fo-off" class="hidden">2FA is off, so the password cannot be reset from this page. On the dashboard machine, run <code>algolab owner reset-password</code> and set a new one. After you sign in, turn on 2FA under Account, and the forgot-password form will work from then on.</p>
       <form id="forgotForm">
         <label for="fo-totp">2FA code (6 digits)</label>
         <input id="fo-totp" inputmode="numeric" autocomplete="one-time-code" required>
@@ -110,6 +111,9 @@
     if (state.signed_in) { location.replace("/"); return; }
     if (!state.exists) { show("signup"); return; }
     $("li-code-row").classList.toggle("hidden", !state.totp_enabled);
+    $("forgotForm").classList.toggle("hidden", !state.totp_enabled);
+    $("fo-on").classList.toggle("hidden", !state.totp_enabled);
+    $("fo-off").classList.toggle("hidden", !!state.totp_enabled);
     show(path === "/forgot" ? "forgot" : "login");
   }
 
