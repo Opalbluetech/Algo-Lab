@@ -54,7 +54,7 @@ th:first-child,td:first-child{text-align:left}
 .risk .bd{display:flex;flex-direction:column}.risk .cv{min-height:50px}
 @media(max-width:1100px){html,body,.app{height:auto}.grid{grid-template-rows:none;grid-auto-rows:auto}.perf,.guard,.tape,.risk,.mc,.ring{grid-column:span 12}.cv{min-height:230px}.ringwrap{grid-template-columns:1fr}.perfbd{grid-template-columns:1fr}.row{flex-wrap:wrap}.ar{display:none}}
 .nav-btn{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}.nav-btn:disabled{color:var(--dim);cursor:default}
-.note{color:var(--dim);margin:6px 0;font-size:11px}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
+.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
 .mon{background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(960px,100%);max-height:90vh;overflow:auto}
 .mon-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
 .mon-bar h2{margin:0;font-size:14px;color:var(--cy)}
@@ -83,7 +83,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
 </style></head><body>
 <div class="app">
 <div class="top">
- <span class="logo">ALGOLAB // FOREX</span><a class="nav" id="mt5btn" target="_blank" rel="noopener" title="Open the MT5 terminal screen" hidden>MT5</a>
+ <span class="logo">AlgoLab</span><a class="nav" id="mt5btn" target="_blank" rel="noopener" title="Open the MT5 terminal screen" hidden>MT5</a>
  <span class="chip on">DRY_RUN</span><span class="chip warn" id="simchip">SIMULATED FEED</span>
  <span class="chip">3 accounts · 4 symbols · M5</span>
  <span class="chip warn" id="apistate">API ?</span>
@@ -364,7 +364,7 @@ setInterval(step,700);step();draw();
   <div class="note" id="persdesc"></div>
   <div class="note r" id="persblock" style="margin-top:6px"></div>
   <table id="perstbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
-  <div class="note">Saved changes apply from the next framework cycle. A refused value saves nothing.</div>
+  <div class="note"><span class="tip" title="Saved changes apply from the next framework cycle. A refused value saves nothing.">*</span></div>
   <div class="note" id="persmsg"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="perscancel">Cancel</button><button class="nav-btn" id="perssave">Save</button></div>
   </div>
@@ -375,7 +375,7 @@ setInterval(step,700);step();draw();
   <div class="note" id="propdesc"></div>
   <datalist id="symlist"></datalist>
 <table id="proptbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
-  <div class="note">Saved changes apply from the next framework cycle. A refused value saves nothing. Prop enforcement is <span id="propen"></span> (on/off is set in config/prop.json).</div>
+  <div class="note"><span class="tip" title="Saved changes apply from the next framework cycle. A refused value saves nothing. Prop enforcement is set in config/prop.json.">*</span></div>
   <div class="note" id="propmsg"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="propcancel">Cancel</button><button class="nav-btn" id="propsave">Save</button></div>
  </div></div>
@@ -477,7 +477,7 @@ setInterval(step,700);step();draw();
   <div style="display:flex;gap:8px;margin-top:4px"><input id="setupsym" placeholder="e.g. EURUSD" maxlength="12" autocomplete="off" style="flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:4px"><button class="nav-btn" id="setupadd">Add</button></div>
   <div id="setupchips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
   <div class="note" id="setupmsg"></div>
-  <div class="note">Saving MTF, HTF, LTF or risk makes the last validation stale, so trading stays stopped until <span class="c">algolab validate</span> runs again. Saved values are read by the next cycle.</div>
+  <div class="note"><span class="tip" title="Saving MTF, HTF, LTF or risk makes the last validation stale, so trading stays stopped until algolab validate runs again. Saved values are read by the next cycle.">*</span></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setupcancel">Cancel</button><button class="nav-btn" id="setupsave">Save</button></div>
  </div></div>
 <script>
@@ -533,13 +533,13 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
     <button class="nav-btn" id="cycreset">Reset cycle</button>
     <button class="nav-btn" id="cycclose">Close</button>
   </div>
-  <div class="note">Start clears the kill switch and runs cycles through every gate, one after another, until the kill switch comes on or Stop is pressed. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.</div>
+  <div class="note"><span class="tip" title="Start clears the kill switch and runs cycles through every gate, one after another, until the kill switch comes on or Stop is pressed. With DRY_RUN=true it only reports; it places orders only when DRY_RUN=false and all gates allow. Stop engages the kill switch, so the next cycle places nothing. Reset archives the last-cycle reports and clears a stale lock; it does not touch the journal, open positions or settings.">*</span></div>
   </div>
 </div>
 <div id="setmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
   <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Settings and credentials</b><span class="d">.env, secrets encrypted</span></div>
-  <div class="note">A saved secret is never shown again: the box stays empty, and the status shows its last four characters. Leave a box empty to keep the current value. New values apply from the next cycle.</div>
+  <div class="note"><span class="tip" title="A saved secret is never shown again: the box stays empty, and the status shows its last four characters. Leave a box empty to keep the current value. New values apply from the next cycle.">*</span></div>
   <div id="setfields" style="display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px"></div>
   <div class="note" id="setmsg"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setcancel">Cancel</button><button class="nav-btn" id="setsave">Save</button></div>
@@ -658,7 +658,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     <button class="nav-btn" id="connrun">Sign in now</button>
     <button class="nav-btn" id="connclose">Close</button>
   </div>
-  <div class="note">Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site's terms and any change to its page can stop it working. Passwords are never shown or saved.</div>
+  <div class="note"><span class="tip" title="Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site&#x27;s terms and any change to its page can stop it working. Passwords are never shown or saved.">*</span></div>
   </div>
 </div>
 <div id="acctmodal" style="display:none">
@@ -667,24 +667,24 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
   <div class="note" id="acctmsg"></div>
 
   <b class="c">Password</b>
-  <div class="note">Changing the password signs out other browsers.</div>
+  <div class="note"><span class="tip" title="Changing the password signs out other browsers.">*</span></div>
   <label class="d">Current password</label><input type="password" id="acct-old" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
   <label class="d">New password (12+ characters)</label><input type="password" id="acct-new" autocomplete="new-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
   <button class="nav-btn" id="acct-pwbtn">Change password</button>
 
   <div style="margin-top:14px"><b class="c">Recovery codes</b> <span class="d" id="acct-codesleft"></span></div>
-  <div class="note">Each code resets the password once. Making new codes voids the old ones. Shown once.</div>
+  <div class="note"><span class="tip" title="Each code resets the password once. Making new codes voids the old ones. Shown once.">*</span></div>
   <label class="d">Password</label><input type="password" id="acct-pw1" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
   <button class="nav-btn" id="acct-codesbtn">Make new recovery codes</button>
   <div id="acct-codes" class="note" style="font-family:ui-monospace,monospace;columns:2"></div>
 
   <div style="margin-top:14px"><b class="c">Two-factor sign-in (2FA)</b> <span class="d" id="acct-2fa"></span></div>
   <div id="acct-2fa-off">
-    <div class="note">Optional. After you turn it on, sign-in also asks for a 6-digit code from an authenticator app. Scripts that use Basic auth stop working while it is on.</div>
+    <div class="note"><span class="tip" title="Optional. After you turn it on, sign-in also asks for a 6-digit code from an authenticator app. Scripts that use Basic auth stop working while it is on.">*</span></div>
     <label class="d">Password</label><input type="password" id="acct-pw2" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
     <button class="nav-btn" id="acct-totpstart">Set up 2FA</button>
     <div id="acct-totpsetup" style="display:none;margin-top:8px">
-      <div class="note">Scan this QR code with your authenticator app, then enter the first code it shows.</div>
+      <div class="note"><span class="tip" title="Scan this QR code with your authenticator app, then enter the first code it shows.">*</span></div>
       <img id="acct-qr" alt="QR code for the authenticator app" style="background:#fff;padding:8px;width:220px;height:220px">
       <div class="note">Or type this key: <span id="acct-secret" style="font-family:ui-monospace,monospace"></span></div>
       <label class="d">6-digit code</label><input id="acct-code1" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
@@ -692,7 +692,7 @@ q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet(
     </div>
   </div>
   <div id="acct-2fa-on" style="display:none">
-    <div class="note">2FA is on. To turn it off, enter your password and a current code.</div>
+    <div class="note"><span class="tip" title="2FA is on. To turn it off, enter your password and a current code.">*</span></div>
     <label class="d">Password</label><input type="password" id="acct-pw3" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
     <label class="d">6-digit code</label><input id="acct-code2" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
     <button class="nav-btn" id="acct-totpoff">Turn off 2FA</button>
