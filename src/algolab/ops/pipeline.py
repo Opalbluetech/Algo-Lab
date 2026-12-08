@@ -9,7 +9,7 @@ import sys
 
 from algolab.agent.multi_agent import Orchestrator
 from algolab.ops import alerts, news_scraper
-from algolab.ops.risk import adjusted_equity, check_limits
+from algolab.ops.risk import check_limits
 from algolab.ops.state import (ROOT, LockBusy, cycle_lock, engage_kill, kill_switch_on, minutes_since,
                                now_utc, ops_config, read_json, write_json)
 from algolab.profile import load_profile
@@ -66,8 +66,8 @@ def guard(p: dict, ops: dict) -> tuple[bool, str, dict]:
     if stale:
         return False, "market data missing or stale for " + ", ".join(stale), acct
 
-    equity = adjusted_equity(float(acct["equity"]), float(acct.get("net_deposits", 0.0)))
-    ok_r, why_r, breach = check_limits(equity, ops["risk"])
+    ok_r, why_r, breach = check_limits(float(acct["equity"]), ops["risk"],
+                                       net_deposits=float(acct.get("net_deposits", 0.0)))
     if breach:
         engage_kill(why_r)
         alerts.send("KILL SWITCH engaged: " + why_r +

@@ -23,7 +23,7 @@ from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
 from algolab.framework.schedule import check_interval
 from algolab.live.framework_runner import load_config, run_framework
 from algolab.ops import alerts, automation
-from algolab.ops.risk import adjusted_equity, check_limits
+from algolab.ops.risk import check_limits
 from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage_kill, kill_switch_on,
                                now_utc, ops_config, write_json)
 from algolab.profile import load_profile
@@ -45,7 +45,7 @@ def guard(acct: AccountState, ops: dict) -> tuple[bool, str]:
     This never stops position management: framework_cycle always runs managed exits (see run_framework).
     The drawdown and daily-loss baseline is updated first, so the peak and the day's start keep advancing
     even while validation or the kill switch is blocking trades."""
-    ok_r, why_r, breach = check_limits(adjusted_equity(acct.equity, acct.net_deposits), ops["risk"])
+    ok_r, why_r, breach = check_limits(acct.equity, ops["risk"], net_deposits=acct.net_deposits)
     if kill_switch_on():
         return False, "kill switch active"
     if breach:
