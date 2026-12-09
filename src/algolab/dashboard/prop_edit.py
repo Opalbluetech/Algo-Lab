@@ -8,7 +8,7 @@ run, so a saved change applies from the next framework cycle.
 Editable here: the numeric and yes/no limits below, and the instrument list (comma-separated; blank means not
 set, which blocks entries; XAUUSD must be on it). Not editable here (set them in config/prop.json, a
 deliberate step): the enabled switch, firm, phase, the reset time, drawdown_type and drawdown_basis,
-weekend_close_utc and the news block. Changing account_size_usd is refused while a
+weekend_close_utc, and the news block except the three news fields below. Changing account_size_usd is refused while a
 saved evaluation state exists for the same firm (it would contradict that state).
 """
 from __future__ import annotations
@@ -31,6 +31,9 @@ TYPES: dict[str, type] = {
     "buffer_of_daily_room_pct": float, "per_order_max_pct": float, "allowed_instruments": list,
     "drawdown_type": str, "firm_name": str,
 }
+# News restriction (the news block of prop.json): on/off, and the minutes before and after each news event.
+# Edited as "news.<name>" keys.
+NEWS_TYPES: dict[str, type] = {"scraper_enabled": bool, "blackout_before_min": float, "blackout_after_min": float}
 assert set(TYPES) <= set(PropRules.__dataclass_fields__), "editor lists a field PropRules does not have"
 
 
@@ -48,7 +51,7 @@ def _load(root: Path) -> dict:
 
 
 def _coerce(name: str, value: Any) -> Any:
-    t = TYPES[name]
+    t = {**TYPES, **NEWS_TYPES}[name]
     if t is list:
         items = value if isinstance(value, list) else str(value or "").split(",")
         symbols: list[str] = []
@@ -93,25 +96,35 @@ def get_active(root: Path) -> dict:
         "description": f"{cfg.get('phase', '')} account, {cfg.get('account_size_usd', '')} USD",
         "enabled": bool(cfg.get("enabled", False)),
         "rules": {k: cfg.get(k) for k in TYPES},
+        "news": {k: (cfg.get("news") or {}).get(k) for k in NEWS_TYPES},
         "fields": [{"name": k, "type": TYPES[k].__name__} for k in TYPES],
         "saved_state": {"profile": saved.get("profile"), "status": saved.get("status")} if saved else None,
     }
 
 
 def save_rules(root: Path, updates: dict) -> dict:
-    """Validate and save changes to the editable limits. Returns the changes made."""
+    """Validate and save changes to the editable limits and news fields. Returns the changes made."""
     cfg = _load(root)
     firm = cfg.get("firm", "")
     current = {k: cfg.get(k) for k in TYPES}
-    unknown = set(updates) - set(TYPES)
+    news_cfg = dict(cfg.get("news") or {})
+    news_current = {k: news_cfg.get(k) for k in NEWS_TYPES}
+    allowed = set(TYPES) | {f"news.{k}" for k in NEWS_TYPES}
+    unknown = set(updates) - allowed
     if unknown:
         raise PropError(f"not editable here: {sorted(unknown)}")
     new = dict(current)
+    new_news = dict(news_current)
     for k, v in updates.items():
-        new[k] = _coerce(k, v)
-    PropRules.from_dict({**cfg, **new})                   # raises PropError with the reason if invalid
+        if k.startswith("news."):
+            new_news[k[5:]] = _coerce(k[5:], v)
+        else:
+            new[k] = _coerce(k, v)
+    PropRules.from_dict({**cfg, **new, "news": {**news_cfg, **new_news}})   # raises PropError if invalid
 
     changes = {k: {"from": current.get(k), "to": new[k]} for k in TYPES if new[k] != current.get(k)}
+    changes.update({f"news.{k}": {"from": news_current[k], "to": new_news[k]}
+                    for k in NEWS_TYPES if new_news[k] != news_current[k]})
     if not changes:
         return {"profile": firm, "changes": {}}
 
@@ -120,6 +133,7 @@ def save_rules(root: Path, updates: dict) -> dict:
         raise PropError("account_size_usd cannot change while an evaluation state is saved for this firm")
 
     cfg.update(new)
+    cfg["news"] = {**news_cfg, **new_news}
     path = _cfg_path(root)
     shutil.copy2(path, path.with_suffix(".json.bak"))
     tmp = path.with_suffix(".json.tmp")

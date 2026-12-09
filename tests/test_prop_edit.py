@@ -116,3 +116,25 @@ def test_firm_name_is_reference_only_and_does_not_change_the_profile(root):
     assert res["changes"]["firm_name"]["to"] == "Acme Funding"
     assert res["profile"] == firm and _cfg(root)["firm"] == firm
     assert pe.save_rules(root, {"firm_name": ""})["changes"]["firm_name"]["to"] is None
+
+
+# ---- news restriction: on/off and the minutes before and after each event ----
+
+def test_news_restriction_fields_are_shown_and_saved_with_an_audit_row(root):
+    assert pe.get_active(root)["news"]["blackout_before_min"] == 10
+    out = pe.save_rules(root, {"news.scraper_enabled": "false", "news.blackout_before_min": "5",
+                               "news.blackout_after_min": 12})
+    assert out["changes"]["news.scraper_enabled"] == {"from": True, "to": False}
+    news = _cfg(root)["news"]
+    assert news["scraper_enabled"] is False and news["blackout_before_min"] == 5 and news["blackout_after_min"] == 12
+    rows = [json.loads(x) for x in (st.STATE_DIR / "prop_changes.jsonl").read_text().splitlines()]
+    assert "news.blackout_after_min" in rows[-1]["changes"]
+
+
+@pytest.mark.parametrize("updates", [{"news.blackout_before_min": -1}, {"news.scraper_enabled": "maybe"},
+                                     {"news.unknown_field": 1}])
+def test_invalid_news_values_are_refused_and_nothing_is_saved(root, updates):
+    before = (root / "config" / "prop.json").read_text()
+    with pytest.raises(PropError):
+        pe.save_rules(root, updates)
+    assert (root / "config" / "prop.json").read_text() == before

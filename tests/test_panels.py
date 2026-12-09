@@ -7,6 +7,7 @@ import pytest
 
 from algolab.dashboard import panels
 from algolab.ops import journal
+from algolab.ops import news_scraper as NS
 from algolab.ops import state as st
 
 
@@ -192,3 +193,41 @@ def test_validate_job_running_too_long_is_treated_as_left_behind(root):
 
 def test_validate_job_idle_by_default(root):
     assert panels.validate_job() == {"state": "idle"}
+
+
+# ---------- scanner log and news for the traded symbols ----------
+
+def _write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+def test_scanner_log_keeps_only_fresh_entries_with_a_symbol(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    fresh = (now - timedelta(minutes=5)).isoformat()
+    old = (now - timedelta(hours=3)).isoformat()
+    _write(tmp_path / "reports" / "cycle_a.json", {"ts": fresh, "take": [
+        {"symbol": "EURUSD", "side": "BUY", "time": "t1"}, {"side": "BUY"}]})
+    _write(tmp_path / "reports" / "cycle_b.json", {"ts": old, "take": [{"symbol": "GBPUSD", "side": "SELL"}]})
+    rows = panels.signals(root=tmp_path, now=now)
+    assert [r["symbol"] for r in rows] == ["EURUSD"]
+
+
+def test_news_shows_next_two_events_for_the_traded_currencies_in_ist(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from algolab.dashboard import trade_setup
+    monkeypatch.setattr(trade_setup, "read_setup", lambda root=None: {"symbols": ["EURUSD"]})
+    _write(tmp_path / "config" / "prop.json", {"news": {"scraper_enabled": True, "fetch_time_ist": "03:00",
+                                                       "stale_after_hours": 192, "request_gap_seconds": 5,
+                                                       "currencies": ["USD", "EUR", "GBP", "JPY"]}})
+    st.write_json(NS.NEWS_STATE, {"fetched_at": "2026-12-09T06:00:00", "events": [
+        {"time_utc": "2026-12-10T13:30:00", "currency": "USD", "title": "CPI m/m", "impact": "high"},
+        {"time_utc": "2026-12-09T19:00:00", "currency": "USD", "title": "FOMC Statement", "impact": "high"},
+        {"time_utc": "2026-12-11T07:00:00", "currency": "GBP", "title": "GDP m/m", "impact": "high"},
+        {"time_utc": "2026-12-10T08:30:00", "currency": "CHF", "title": "SNB Policy", "impact": "high"},
+    ]})
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    n = panels.news(root=tmp_path, now=now)
+    assert [e["title"] for e in n["events"]] == ["FOMC Statement", "CPI m/m"]   # GBP and CHF filtered out
+    assert n["events"][0]["time_ist"] == "Dec 10 00:30 IST"                    # 19:00 UTC +05:30

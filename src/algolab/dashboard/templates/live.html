@@ -98,8 +98,8 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
  <span class="chip" id="dryChip">DRY_RUN ?</span><span class="chip" id="trChip">TRADING ?</span>
  <span class="chip warn" id="apistate">API ?</span>
 </div>
-<div class="topr"><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><span class="note" id="homemsg" role="status"></span><span style="position:relative;display:inline-flex"><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button><div id="profmenu" class="profmenu" hidden><button class="nav-btn" id="profin">Sign in</button><button class="nav-btn" id="profout">Sign out</button></div></span></div>
-<div class="pin"><div class="ctl" id="ctl"><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles. Cycles keep running while a position is open, for management">Start</button><button class="nav-btn" id="cycstopbtn" title="No new entries (kill switch) and automation off. Open positions are still managed until they close">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button></div><span class="c" id="clk"></span></div>
+<div class="topr"><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button></div>
+<div class="pin"><div class="ctl" id="ctl"><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles. Cycles keep running while a position is open, for management">Start</button><button class="nav-btn" id="cycstopbtn" title="No new entries (kill switch) and automation off. Open positions are still managed until they close">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button></div><span class="c" id="clk"></span><span style="position:relative;display:inline-flex"><button id="profilebtn" class="avatar" style="margin-left:0" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button><div id="profmenu" class="profmenu" hidden><button class="nav-btn" id="profin">Sign in</button><button class="nav-btn" id="profout">Sign out</button></div></span></div>
 </div>
 <div class="grid">
  <section class="pn perf"><h3>Performance <span>journal and broker P&amp;L · R as recorded</span></h3><div class="bd perfbd"><div>
@@ -118,7 +118,7 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
    <div><span>Net P&amp;L (broker)</span><b id="k-pnl">no data</b></div>
    <div><span>LLM tokens today</span><b id="k-tok">no data</b></div>
   </div></div><div class="cv"><canvas id="ce"></canvas><div class="d" id="ce-note"></div></div></div></section>
- <section class="pn guard"><h3>Live guards <span>fail closed</span></h3><div class="bd" id="gd" style="overflow:auto"></div></section>
+ <section class="pn guard"><h3>Live guards <span>fail closed</span></h3><div class="note" id="homemsg" role="status"></div><div class="bd" id="gd" style="overflow:auto"></div></section>
  <section class="pn ring"><h3>Neural shell <span>data → strategies → gate → bot → order → accounts → symbols · real state</span></h3>
   <div class="ringwrap"><div class="side" id="strats"></div><div class="cv"><canvas id="cr"></canvas></div>
    <div class="side"><div class="card" style="flex:1;display:flex;flex-direction:column"><b>Scanner log</b><div class="log" id="log"></div></div></div></div></section>
@@ -204,18 +204,14 @@ function paintRing(now){
 }
 function drawRing(nodes){RING_NODES=nodes;paintRing(performance.now())}
 if(!REDUCED_MOTION){const loop=t=>{paintRing(t);requestAnimationFrame(loop)};requestAnimationFrame(loop)}
-/* News calendar: scraper status and the restricted trading windows ahead (times are UTC). */
+/* News for the traded symbols: the next two events, title and time in IST. */
 function renderNews(n){
   const g=$('gd');if(!n)return;
-  const label={ok:'ok',stale:'stale',none:'no data yet',off:'off',error:'error'}[n.status]||n.status;
-  const row=el('div',{class:'gl'},[el('span',{text:'News calendar'}),el('b',{class:n.status==='ok'?'g':(n.status==='off'?'':'r'),
-    text:label+(n.fetched_at?' · fetched '+n.fetched_at.slice(0,16).replace('T',' ')+' UTC':'')})]);
-  g.append(row);
-  if(n.note)g.append(el('div',{class:'note r',text:n.note}));
   if(n.status==='off')return;
-  if(!n.events||!n.events.length){g.append(el('div',{class:'note',text:'no restricted trading windows ahead'}));return}
-  n.events.forEach(ev=>g.append(el('div',{class:'note'+(ev.active?' r':''),
-    text:(ev.active?'RESTRICTED NOW · ':'')+ev.currency+' '+ev.title+' · '+ev.time_utc.slice(5,16).replace('T',' ')+' UTC · no entries '+ev.window_start.slice(11,16)+'–'+ev.window_end.slice(11,16)})));
+  const syms=(n.symbols&&n.symbols.length)?n.symbols.join(', '):'no symbols set';
+  if(!n.events||!n.events.length){
+    g.append(el('div',{class:'note',text:n.status==='ok'?'No upcoming news for '+syms:'News calendar '+n.status+' · '+syms}));return}
+  n.events.forEach(ev=>g.append(el('div',{class:'gl'},[el('span',{text:ev.title}),el('b',{text:ev.time_ist})])));
 }
 /* Strategies from config/framework.json, with closed-trade figures from the journal. */
 function renderStrats(list){
@@ -416,7 +412,7 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
   </div>
 </div>
 <div id="propmodal" style="display:none">
- <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(640px,100%);max-height:86vh;overflow:auto">
+ <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(640px,100%)">
   <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c" id="proptitle">Prop firm rules</b><span class="d" id="propprofile"></span></div>
   <div class="note" id="propdesc"></div>
   <datalist id="symlist"></datalist>
@@ -429,11 +425,11 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
 (function(){
  const $=id=>document.getElementById(id);
  const unit=n=>n.endsWith('_pct')?'%':n.endsWith('_hour_utc')?'hour (UTC)':n.endsWith('_usd')?'USD':n==='max_lots_total'||n==='max_lots'?'lots':n==='min_trading_days'?'days':n==='max_positions'?'positions':'';
- let fields=[],rules={};
+ let fields=[],rules={},newsRules={};
  function setMsg(t,cls){const m=$('propmsg');m.textContent=t;m.className='note '+(cls||'')}
  function render(){
   $('proptbl').innerHTML='<tr>'+['rule','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
-   fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
+   newsRowsHtml()+fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
     const input=f.name==='drawdown_type'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value=""${!v?' selected':''}>not set (blocks entries)</option><option value="static"${v==='static'?' selected':''}>static</option><option value="trailing"${v==='trailing'?' selected':''}>dynamic (trailing)</option></select>`
      :f.type==='str'?`<input data-k="${f.name}" type="text" value="${v==null?'':String(v).replace(/"/g,'&quot;')}" placeholder="reference only" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:200px">`
      :f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" list="symlist" oninput="suggestSymbols(this)" autocomplete="off" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
@@ -442,6 +438,15 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
     return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${lock?' <span class="d">(locked while state saved)</span>':''}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
  }
  let lockedBalance=false;
+ const INPUT_CSS='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px';
+ function newsRowsHtml(){
+   const n=newsRules||{}, on=!!n.scraper_enabled;
+   const row=(label,input,unit)=>`<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${label}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit}</td></tr>`;
+   return row('news restriction (trading windows)',
+       `<select data-k="news.scraper_enabled" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${on?' selected':''}>on</option><option value="false"${!on?' selected':''}>off</option></select>`,'')
+     + row('minutes before each news event', `<input data-k="news.blackout_before_min" type="number" min="0" step="1" value="${n.blackout_before_min??''}" style="${INPUT_CSS}">`,'min')
+     + row('minutes after each news event', `<input data-k="news.blackout_after_min" type="number" min="0" step="1" value="${n.blackout_after_min??''}" style="${INPUT_CSS}">`,'min');
+ }
  const SYMBOLS=['EURUSD','GBPUSD','USDJPY','USDCHF','AUDUSD','USDCAD','NZDUSD','EURJPY','GBPJPY','EURGBP','AUDJPY','EURAUD','EURCHF','EURCAD','CHFJPY','CADJPY','NZDJPY','AUDNZD','AUDCAD','GBPCHF','GBPAUD','GBPCAD','XAUUSD','XAGUSD','US30','NAS100','SPX500','GER40'];
  function suggestSymbols(el){
   const parts=el.value.split(','); const typed=parts.pop().trim().toUpperCase();
@@ -451,7 +456,7 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
   SYMBOLS.filter(x=>x.startsWith(typed)&&!prefix.includes(x)).slice(0,10).forEach(x=>{const o=document.createElement('option');o.value=head+x;dl.appendChild(o)});
  }
  async function load(){
-  try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;
+  try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;newsRules=j.news||{};
    $('propprofile').textContent=j.profile+' · enforcement '+(j.enabled?'ON':'OFF');$('propdesc').textContent=j.description;
    $('proptitle').textContent=(j.rules&&j.rules.firm_name)?'Prop firm: '+j.rules.firm_name:'Prop firm rules';
    lockedBalance=!!(j.saved_state&&j.saved_state.profile===j.profile);render();setMsg('')

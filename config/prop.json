@@ -36,8 +36,8 @@
     "stale_after_hours": 192,
     "request_gap_seconds": 5,
     "blackout": [],
-    "blackout_before_min": 15,
-    "blackout_after_min": 15,
+    "blackout_before_min": 10,
+    "blackout_after_min": 10,
     "currencies": [
       "USD",
       "EUR",

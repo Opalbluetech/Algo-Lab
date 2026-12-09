@@ -257,9 +257,16 @@ def _perf(rows: list[dict]) -> dict:
     }
 
 
-def news(root: Path = ROOT) -> dict:
-    """Restricted trading windows from the news calendar: the scraper status and the next events whose window has
-    not ended. Times are UTC, as stored. Nothing is fetched here: it reads the cache the scraper wrote."""
+def _symbol_currencies(symbol: str) -> list[str]:
+    """EURUSD -> [EUR, USD]. Anything that is not a six-letter pair gives nothing (no news match)."""
+    sym = str(symbol).upper()
+    return [sym[:3], sym[3:]] if len(sym) == 6 and sym.isalpha() else []
+
+
+def news(root: Path = ROOT, now: datetime | None = None) -> dict:
+    """The next two news events (start not yet reached) for the currencies of the traded symbols, with times in IST.
+    Nothing is fetched here: it reads the cache the scraper wrote."""
+    from algolab.dashboard import trade_setup
     from algolab.framework import prop as PR
     from algolab.ops import news_scraper as NS
     raw = (_read(Path(root) / "config" / "prop.json", {}) or {}).get("news")
@@ -269,23 +276,22 @@ def news(root: Path = ROOT) -> dict:
         rules = PR.NewsRules.from_dict(raw)
     except Exception as e:                                   # a bad news block is shown, not hidden
         return {"status": "error", "events": [], "note": str(e)}
-    _, status = NS.windows_for_gate(rules)
+    _, status = NS.windows_for_gate(rules, now)
     cache = st.read_json(NS.NEWS_STATE, {}) or {}
-    now = PR.utc_naive(datetime.now(timezone.utc))
-    before, after = timedelta(minutes=rules.blackout_before_min), timedelta(minutes=rules.blackout_after_min)
+    symbols = (trade_setup.read_setup(root) or {}).get("symbols") or []
+    wanted = {c for sym in symbols for c in _symbol_currencies(sym)}
+    now_ist = PR.utc_naive(now or datetime.now(timezone.utc)) + PR.IST_OFFSET
     events = []
     for ev in cache.get("events", []) or []:
-        if ev.get("currency") not in rules.currencies:
+        if ev.get("currency") not in wanted:
             continue
         t = datetime.fromisoformat(ev["time_utc"])
-        if t + after < now:
+        if t < PR.utc_naive(now or datetime.now(timezone.utc)):
             continue
-        events.append({"time_utc": ev["time_utc"], "currency": ev["currency"], "title": ev.get("title", ""),
-                       "window_start": (t - before).isoformat(), "window_end": (t + after).isoformat(),
-                       "active": t - before <= now <= t + after})
+        events.append({"title": ev.get("title", ""), "currency": ev["currency"], "time_utc": ev["time_utc"],
+                       "time_ist": (t + PR.IST_OFFSET).strftime("%b %d %H:%M IST")})
     events.sort(key=lambda e: e["time_utc"])
-    return {"status": status, "fetched_at": cache.get("fetched_at"), "source": cache.get("source"),
-            "events": events[:12]}
+    return {"status": status, "symbols": symbols, "events": events[:2], "as_of_ist": now_ist.strftime("%H:%M IST")}
 
 
 def home(root: Path = ROOT) -> dict:
@@ -401,18 +407,41 @@ def neural_nodes(rows: list[dict], root: Path = ROOT) -> list[dict]:
 
 # ---------- signals, equity, alerts ----------
 
-def signals(limit: int = 50, root: Path = ROOT) -> list[dict]:
+def signals(limit: int = 50, root: Path = ROOT, now: datetime | None = None) -> list[dict]:
+    """Scanner log: live entries only. A cycle report or the last framework cycle counts only when it is newer than
+    scanner_log_max_age_minutes (config/dashboard.json), and an entry with no symbol is left out."""
+    cfg = _read(Path(root) / "config" / "dashboard.json", {}) or {}
+    max_age = timedelta(minutes=float(cfg.get("scanner_log_max_age_minutes", 60)))
+    now = now or datetime.now(timezone.utc)
+
+    def fresh(ts) -> bool:
+        try:
+            t = datetime.fromisoformat(str(ts))
+        except (TypeError, ValueError):
+            return False
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        return timedelta(0) <= now - t <= max_age
+
     out: list[dict] = []
     for f in sorted(glob(str(Path(root) / "reports" / "cycle_*.json")))[-20:]:
-        for hit in (_read(Path(f), {}) or {}).get("take", []):
-            out.append({"time": hit.get("time") or "", "symbol": hit.get("symbol"), "side": hit.get("side"),
-                        "rsi": hit.get("rsi", ""), "confidence": hit.get("confidence", ""),
-                        "reason": hit.get("reason", "")})
+        rep = _read(Path(f), {}) or {}
+        if not fresh(rep.get("ts")):
+            continue
+        for hit in rep.get("take", []):
+            if not hit.get("symbol"):
+                continue
+            out.append({"time": hit.get("time") or rep.get("ts") or "", "symbol": hit.get("symbol"),
+                        "side": hit.get("side"), "rsi": hit.get("rsi", ""),
+                        "confidence": hit.get("confidence", ""), "reason": hit.get("reason", "")})
     fw = st.read_json("framework_last_cycle.json", {}) or {}
-    for r in (fw.get("framework") or {}).get("results", []):
-        verdict = "EXECUTED" if r.get("executed") else (r.get("why") or "not placed")
-        out.append({"time": fw.get("ts") or "", "symbol": r.get("symbol"), "side": r.get("side"),
-                    "rsi": "", "confidence": "", "reason": f"{verdict} ({r.get('strategy', '')})"})
+    if fresh(fw.get("ts")):
+        for r in (fw.get("framework") or {}).get("results", []):
+            if not r.get("symbol"):
+                continue
+            verdict = "EXECUTED" if r.get("executed") else (r.get("why") or "not placed")
+            out.append({"time": fw.get("ts") or "", "symbol": r.get("symbol"), "side": r.get("side"),
+                        "rsi": "", "confidence": "", "reason": f"{verdict} ({r.get('strategy', '')})"})
     out.sort(key=lambda x: str(x.get("time") or ""), reverse=True)
     return out[:limit]
 
