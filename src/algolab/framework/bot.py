@@ -106,7 +106,8 @@ class Bot:
                 price = res.get("fill_price", res.get("price"))       # market orders: fill_price; peg: price
                 if price is None:
                     raise KeyError("fill price missing from the broker result")
-                group.add_fill(ticket=int(res["ticket"]), lots=filled["lots"], price=float(price))
+                group.add_fill(ticket=int(res["ticket"]), lots=filled["lots"], price=float(price),
+                               stop=rec.get("sl"))                                  # audit A6: the broker stop
                 filled["group_id"] = group.group_id
         except Exception as e:                  # the position exists: report, the group check catches it
             log.critical("fill %s not added to its group: %s", res.get("ticket"), e)

@@ -40,7 +40,7 @@ def group(gid="seq_ocl|EURUSD|t1", htf_low=1.0900, children=((1, 0.10, 1.1000),)
     g = PositionGroup(group_id=gid, symbol="EURUSD", htf_low=htf_low, protection=Protection(),
                       pip=0.0001, ltf="M5")
     for ticket, lots, price in children:
-        g.add_fill(ticket=ticket, lots=lots, price=price)
+        g.add_fill(ticket=ticket, lots=lots, price=price, stop=htf_low)   # broker stop (audit A6)
     return g
 
 

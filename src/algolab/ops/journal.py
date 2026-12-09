@@ -55,12 +55,15 @@ def read(limit: int | None = None) -> list[dict[str, Any]]:
 
 
 def record_open(*, source: str, strategy: str, symbol: str, side: str, ticket: int | None,
-                lots: float, entry: float, sl: float, tp: float | None, setup: str | None = None) -> dict:
+                lots: float, entry: float, sl: float, tp: float | None, setup: str | None = None,
+                risk: float | None = None) -> dict:
     """setup: the setup a ladder child belongs to (its group_id). Children of one setup share it, so the
-    entry gate's warm-up counts the setup once (see entry_gate). None for plain strategies."""
+    entry gate's warm-up counts the setup once (see entry_gate). None for plain strategies.
+    risk: the planned loss at the stop in ACCOUNT currency (lots x distance x contract size x rate). It is the
+    unit of R (audit A5). None when the conversion is unknown: the trade then has no R and is not used."""
     return _append({"kind": "open", "source": source, "strategy": strategy, "symbol": symbol,
                     "side": side, "ticket": ticket, "lots": lots, "entry": entry, "sl": sl, "tp": tp,
-                    "setup": setup})
+                    "setup": setup, "risk": None if risk is None else float(risk)})
 
 
 def _open_for(ticket) -> dict | None:
@@ -77,9 +80,9 @@ def record_close(event: dict) -> dict:
     pnl = event.get("pnl")
     pnl = None if pnl is None else float(pnl)
     r = None
-    if pnl is not None and opened is not None:
-        risk = abs(float(opened["entry"]) - float(opened["sl"])) or 1e-12
-        r = pnl / risk
+    risk = None if opened is None else opened.get("risk")
+    if pnl is not None and risk is not None and float(risk) > 0:
+        r = pnl / float(risk)                  # money over money: the same for every symbol (audit A5)
     return _append({"kind": "close", "strategy": event["strategy"], "symbol": event["symbol"],
                     "ticket": event.get("ticket"), "reason": event["reason"],
                     "price": float(event["price"]), "pnl": pnl, "r": r,

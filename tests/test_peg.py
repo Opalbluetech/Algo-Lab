@@ -352,7 +352,7 @@ class _Grp:
     def __init__(self, gid, closed=False):
         self.group_id, self.closed, self.fills = gid, closed, []
 
-    def add_fill(self, ticket, lots, price):
+    def add_fill(self, ticket, lots, price, stop=None):
         self.fills.append((ticket, lots, price))
 
 
@@ -425,7 +425,7 @@ def test_a_top_up_joins_its_open_group():
         def __init__(self):
             self.group_id, self.closed, self.fills = "G1", False, []
 
-        def add_fill(self, ticket, lots, price):
+        def add_fill(self, ticket, lots, price, stop=None):
             self.fills.append((ticket, lots, price))
 
     class Ad(ScriptedAd):
@@ -450,7 +450,7 @@ def test_a_market_fill_joins_its_group_using_the_broker_fill_price():
         def __init__(self):
             self.fills = []
 
-        def add_fill(self, ticket, lots, price):
+        def add_fill(self, ticket, lots, price, stop=None):
             self.fills.append((ticket, lots, price))
 
     class Ad:
