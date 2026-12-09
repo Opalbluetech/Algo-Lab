@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from glob import glob
 from pathlib import Path
 from typing import Any
@@ -193,9 +193,11 @@ def risk(root: Path = ROOT) -> dict:
     """Daily loss and drawdown used against the limits in ops.json, and the prop-firm limits when a profile is
     active. The figures are the kill switch's own (kill_figures): they lag by one cycle, like the kill switch."""
     ops_risk = (_read(Path(root) / "config" / "ops.json", {}) or {}).get("risk", {})
+    prop = _read(Path(root) / "config" / "prop.json", {}) or {}
+    mode = "prop" if prop.get("enabled") else "personal"      # the account type decides which rules are shown
     fw = st.read_json("framework_last_cycle.json", {}) or {}
     if fw.get("equity") is None:
-        return {"equity": None, "items": [], "note": "no cycle has run yet"}
+        return {"equity": None, "items": [], "mode": mode, "note": "no cycle has run yet"}
     figs, why = kill_figures(fw)
     items = []
 
@@ -216,19 +218,21 @@ def risk(root: Path = ROOT) -> dict:
     def drawdown(f) -> float:
         return (f["peak"] - f["adj"]) / f["peak"] if f["peak"] else 0.0
 
-    add("Daily loss (ops)", daily, ops_risk.get("max_daily_loss"), "since today's first cycle")
-    add("Drawdown (ops, kill switch)", drawdown, ops_risk.get("max_drawdown_kill"), "from the highest equity seen")
+    if mode == "personal":
+        add("Daily loss (ops)", daily, ops_risk.get("max_daily_loss"), "since today's first cycle")
+        add("Drawdown (ops, kill switch)", drawdown, ops_risk.get("max_drawdown_kill"),
+            "from the highest equity seen")
 
-    prop = _read(Path(root) / "config" / "prop.json", {}) or {}
     firm = prop.get("firm")
-    if firm:
+    if mode == "prop" and firm:
         add("Daily loss (prop)", daily, (prop.get("max_daily_loss_pct") or 0) / 100, f"firm {firm}"
             + ("" if prop.get("enabled") else ", enforcement off"))
         start_bal = float(prop.get("account_size_usd") or 0)
         if start_bal and prop.get("max_drawdown_pct"):
             add("Drawdown (prop)", lambda f: (start_bal - f["adj"]) / start_bal,
                 float(prop["max_drawdown_pct"]) / 100, f"vs account size, {prop.get('drawdown_type') or 'not set'}")
-    return {"equity": round(float(fw["equity"]), 2), "items": items, "note": "" if figs else why}
+    return {"equity": round(float(fw["equity"]), 2), "items": items, "mode": mode,
+            "note": "" if figs else why}
 
 
 # ---------- home page (audit D1, D8) ----------
@@ -251,6 +255,37 @@ def _perf(rows: list[dict]) -> dict:
         "r_multiple": round(sum(rs), 2) if rs else None,
         "pnl_total": round(sum(pnls), 2) if pnls else None,
     }
+
+
+def news(root: Path = ROOT) -> dict:
+    """Restricted trading windows from the news calendar: the scraper status and the next events whose window has
+    not ended. Times are UTC, as stored. Nothing is fetched here: it reads the cache the scraper wrote."""
+    from algolab.framework import prop as PR
+    from algolab.ops import news_scraper as NS
+    raw = (_read(Path(root) / "config" / "prop.json", {}) or {}).get("news")
+    if not raw:
+        return {"status": "off", "events": []}
+    try:
+        rules = PR.NewsRules.from_dict(raw)
+    except Exception as e:                                   # a bad news block is shown, not hidden
+        return {"status": "error", "events": [], "note": str(e)}
+    _, status = NS.windows_for_gate(rules)
+    cache = st.read_json(NS.NEWS_STATE, {}) or {}
+    now = PR.utc_naive(datetime.now(timezone.utc))
+    before, after = timedelta(minutes=rules.blackout_before_min), timedelta(minutes=rules.blackout_after_min)
+    events = []
+    for ev in cache.get("events", []) or []:
+        if ev.get("currency") not in rules.currencies:
+            continue
+        t = datetime.fromisoformat(ev["time_utc"])
+        if t + after < now:
+            continue
+        events.append({"time_utc": ev["time_utc"], "currency": ev["currency"], "title": ev.get("title", ""),
+                       "window_start": (t - before).isoformat(), "window_end": (t + after).isoformat(),
+                       "active": t - before <= now <= t + after})
+    events.sort(key=lambda e: e["time_utc"])
+    return {"status": status, "fetched_at": cache.get("fetched_at"), "source": cache.get("source"),
+            "events": events[:12]}
 
 
 def home(root: Path = ROOT) -> dict:
@@ -282,10 +317,21 @@ def home(root: Path = ROOT) -> dict:
         "equity_rows": equity(500),
         "strategies": strategies(rows, root),
         "neural": neural_nodes(rows, root),
+        "news": news(root),
     }
 
 
 # ---------- neural shell: strategies and the pipeline nodes, from config and the journal ----------
+
+# Short labels for the dashboard only. config/framework.json and the journal keep the full names.
+SHORT_NAMES = {
+    "seq_engulfing": "Engulf",
+    "seq_engulfing_fail": "Engulf fail",
+    "seq_ocl": "OCL",
+    "seq_ocl_sell_fail_top": "OCL sell top",
+    "seq_ocl_sell_fail_bottom": "OCL sell bottom",
+}
+
 
 def strategies(rows: list[dict], root: Path = ROOT) -> list[dict]:
     """Every strategy in config/framework.json with its closed-trade figures from the journal. A figure with nothing
@@ -299,7 +345,8 @@ def strategies(rows: list[dict], root: Path = ROOT) -> list[dict]:
         closes = [r for r in rows if r.get("kind") == "close" and r.get("strategy") == name]
         pnls = [float(r["pnl"]) for r in closes if r.get("pnl") is not None]
         lr = last.get(name)
-        out.append({"name": name, "enabled": bool(s.get("enabled")), "trades": len(closes),
+        out.append({"name": name, "short": SHORT_NAMES.get(name, name), "enabled": bool(s.get("enabled")),
+                    "trades": len(closes),
                     "win_rate_pct": round(100 * sum(p > 0 for p in pnls) / len(pnls), 1) if pnls else None,
                     "pnl": round(sum(pnls), 2) if pnls else None,
                     "last": (("EXECUTED" if lr.get("executed") else (lr.get("why") or "not placed")) if lr else None)})

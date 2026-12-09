@@ -119,7 +119,19 @@ def test_risk_breach_at_the_limit(root):
 
 
 def test_risk_with_no_cycle_says_so(root):
-    assert panels.risk(root) == {"equity": None, "items": [], "note": "no cycle has run yet"}
+    r = panels.risk(root)
+    assert r["equity"] is None and r["items"] == [] and r["note"] == "no cycle has run yet"
+    assert r["mode"] in ("prop", "personal")
+
+
+def test_news_panel_is_off_without_a_news_block(root):
+    assert panels.news(root) == {"status": "off", "events": []}
+
+
+def test_short_names_are_for_display_only():
+    assert panels.SHORT_NAMES["seq_ocl_sell_fail_bottom"] == "OCL sell bottom"
+    rows = panels.strategies([])
+    assert all("short" in r and "name" in r for r in rows)
 
 
 # ---------- equity history ----------
