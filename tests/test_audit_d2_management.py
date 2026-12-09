@@ -187,3 +187,13 @@ def test_cycle_with_automation_on_and_valid_state_may_enter(state, monkeypatch):
     _no_positions(state)
     seen = _run_cycle(monkeypatch, automation_on=True)
     assert seen["allow_entries"] is True
+
+
+def test_the_scheduled_task_flag_is_accepted(state, monkeypatch):
+    """install_windows.ps1 registers `-m algolab.live.pipeline --framework`. Before this flag was accepted, every
+    scheduled run exited with an argument error, so no cycle managed open positions."""
+    automation.set_enabled(True, "test")
+    ran = []
+    monkeypatch.setattr(pipeline, "run_once", lambda: ran.append(1) or 0)
+    assert pipeline.main(["--framework"]) == 0
+    assert ran == [1]

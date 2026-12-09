@@ -175,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="run cycles until nothing needs one (the dashboard's Start)")
     ap.add_argument("--pause", type=float, default=DEFAULT_PAUSE_SECONDS,
                     help="seconds between cycles in --loop mode")
+    ap.add_argument("--framework", action="store_true",
+                    help="accepted for the scheduled tasks (install_windows.ps1); one framework cycle is the default")
     args = ap.parse_args(argv)
     if args.loop:
         return run_loop(args.pause)
