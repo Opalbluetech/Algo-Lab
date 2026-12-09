@@ -97,20 +97,16 @@ class SimBroker:
     async def candles(self, symbol: str, tf_name: str, count: int) -> pd.DataFrame:
         """Closed bars plus a forming row. The forming row carries only its OPEN, so no future data leaks."""
         df = self.data[symbol][tf_name]
-        if tf_name == self.ltf:
-            rows = df.iloc[: self.i + 1].copy()
-            pos = self.i
-        else:
-            pos = df.index.searchsorted(self.now, side="right") - 1
-            rows = df.iloc[: pos + 1].copy()
+        pos = self.i if tf_name == self.ltf else df.index.searchsorted(self.now, side="right") - 1
         if pos < 0:
             raise AdapterError(f"no {tf_name} bar for {symbol} at {self.now}")
+        # Copy only the window the caller reads, not the whole history (audit A12: this copy was the replay's
+        # largest cost). Same frame as before: the last `count` closed-or-forming bars up to pos.
+        rows = df.iloc[max(pos + 1 - count, 0): pos + 1].copy()
         o = float(df["open"].iloc[pos])
-        rows.iloc[-1, rows.columns.get_loc("high")] = o
-        rows.iloc[-1, rows.columns.get_loc("low")] = o
-        rows.iloc[-1, rows.columns.get_loc("close")] = o
-        rows.iloc[-1, rows.columns.get_loc("open")] = o
-        return rows.iloc[-count:]
+        hlc = [rows.columns.get_loc(c) for c in ("high", "low", "close")]
+        rows.iloc[-1, hlc] = o                        # the forming bar: its open is the only known price
+        return rows
 
     def market_order(self, symbol: str, side: str, lots: float, sl: float, tp: float,
                      magic: int, deviation: int) -> dict:
