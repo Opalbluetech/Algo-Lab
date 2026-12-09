@@ -31,9 +31,9 @@
   "buffer_of_daily_room_pct": 8.0,
   "per_order_max_pct": 0.4,
   "news": {
-    "scraper_enabled": false,
+    "scraper_enabled": true,
     "fetch_time_ist": "03:00",
-    "stale_after_hours": 24,
+    "stale_after_hours": 192,
     "request_gap_seconds": 5,
     "blackout": [],
     "blackout_before_min": 15,
@@ -45,6 +45,8 @@
       "JPY"
     ],
     "source_url": "https://www.forexfactory.com/calendar",
+    "fallback_url": "https://nfs.faireconomy.media/ff_calendar_thisweek.xml",
+    "fallback_impact": "High",
     "source_tz": "UTC",
     "login": null
   }

@@ -44,7 +44,7 @@ OPTIONAL = ("drawdown_type", "max_drawdown_pct", "drawdown_basis", "allowed_inst
 ADDED = ("weekend_close_utc", "buffer_of_daily_room_pct", "per_order_max_pct", "firm_name")
 NEWS_REQUIRED = ("scraper_enabled", "fetch_time_ist", "stale_after_hours", "request_gap_seconds")
 NEWS_OPTIONAL = ("blackout", "blackout_before_min", "blackout_after_min", "currencies",
-                 "source_url", "source_tz", "login")
+                 "source_url", "source_tz", "login", "fallback_url", "fallback_impact")
 TOP_LEVEL = ("enabled",) + REQUIRED + OPTIONAL + ADDED
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -112,6 +112,8 @@ class NewsRules:
     source_url: str = "https://www.forexfactory.com/calendar"
     source_tz: str = "UTC"                  # the timezone the source shows its times in
     login: dict | None = None               # {"url", "user_env", "password_env", "user_field", "password_field"}
+    fallback_url: str | None = None         # weekly XML feed used when the calendar page fails (UTC times)
+    fallback_impact: str = "High"           # impact level kept from the fallback feed
 
     def __post_init__(self) -> None:
         _hhmm(self.fetch_time_ist, "news.fetch_time_ist")
@@ -119,6 +121,8 @@ class NewsRules:
             raise PropError("news.stale_after_hours must be > 0")
         if self.request_gap_seconds < 5:
             raise PropError("news.request_gap_seconds must be >= 5 (plan 6.8)")
+        if self.fallback_url is not None and not str(self.fallback_url).startswith("https://"):
+            raise PropError("news.fallback_url must be an https URL")
         if self.blackout_before_min < 0 or self.blackout_after_min < 0:
             raise PropError("news blackout minutes must be >= 0")
         for item in self.blackout:
@@ -147,7 +151,8 @@ class NewsRules:
                    blackout_after_min=float(d.get("blackout_after_min", 15.0)),
                    currencies=tuple(d.get("currencies", ("USD", "EUR", "GBP", "JPY"))),
                    source_url=d.get("source_url", "https://www.forexfactory.com/calendar"),
-                   source_tz=d.get("source_tz", "UTC"), login=d.get("login"))
+                   source_tz=d.get("source_tz", "UTC"), login=d.get("login"),
+                   fallback_url=d.get("fallback_url"), fallback_impact=d.get("fallback_impact", "High"))
 
 
 @dataclass(frozen=True)

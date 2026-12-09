@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -157,12 +158,54 @@ def fetch_calendar(rules: NewsRules, sleep: Callable[[float], None] = time.sleep
     return page
 
 
-# ---------- daily run (ops path) ----------
+# ---------- fallback feed (weekly XML, times in UTC) ----------
 
-def refresh(rules: NewsRules, *, now: datetime | None = None, fetch=fetch_calendar,
+def parse_feed(xml_bytes: bytes, impact: str = "High") -> list[dict]:
+    """High-impact events from the weekly XML feed, as the same dicts parse_calendar returns. Feed dates are
+    MM-DD-YYYY and times are UTC. Rows without a usable time (all day, tentative) are skipped."""
+    root = ET.fromstring(xml_bytes)
+    if root.tag != "weeklyevents":
+        raise NewsError("fallback feed is not a weekly calendar")
+    events: list[dict] = []
+    for ev in root.iter("event"):
+        if (ev.findtext("impact") or "").strip().lower() != impact.lower():
+            continue
+        try:
+            day = datetime.strptime((ev.findtext("date") or "").strip(), "%m-%d-%Y").date()
+        except ValueError:
+            continue
+        when = _parse_time((ev.findtext("time") or "").strip())
+        currency = (ev.findtext("country") or "").strip().upper()
+        if when is None or not currency:
+            continue
+        utc = datetime.combine(day, when, tzinfo=timezone.utc)
+        events.append({"time_utc": utc.replace(tzinfo=None).isoformat(), "currency": currency,
+                       "impact": "high", "title": (ev.findtext("title") or "").strip()[:120]})
+    return events
+
+
+def fetch_feed(rules: NewsRules, sleep: Callable[[float], None] = time.sleep) -> bytes:
+    """The weekly XML feed (no login). Returns the raw bytes; parse_feed reads them."""
+    req = urllib.request.Request(rules.fallback_url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=20.0) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as e:
+        raise NewsError(f"fallback feed fetch failed (HTTP {e.code})") from None
+
+
+def _week_key(ist: datetime) -> str:
+    year, week, _ = ist.isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+# ---------- weekly run (ops path) ----------
+
+def refresh(rules: NewsRules, *, now: datetime | None = None, fetch=fetch_calendar, feed=fetch_feed,
             sleep: Callable[[float], None] = time.sleep) -> dict | None:
-    """Fetch once per day, after fetch_time_ist (IST). One attempt per day, success or not. Returns the new cache
-    on success, else None. A failure alerts and leaves the manual list in charge."""
+    """Fetch once per ISO week, after fetch_time_ist (IST). The calendar page is tried first; if it fails, the weekly
+    XML feed is used. One attempt per day after a failure. Returns the new cache on success, else None. A failure
+    alerts and leaves the manual list in charge."""
     if not rules.scraper_enabled:
         return None
     now = now or now_utc()
@@ -170,23 +213,33 @@ def refresh(rules: NewsRules, *, now: datetime | None = None, fetch=fetch_calend
     fetch_h, fetch_m = (int(x) for x in rules.fetch_time_ist.split(":"))
     if (ist.hour, ist.minute) < (fetch_h, fetch_m):
         return None
-    today = ist.date().isoformat()
+    today, week = ist.date().isoformat(), _week_key(ist)
     cache = read_json(NEWS_STATE, None) or {}
+    if cache.get("week") == week and cache.get("fetched_at"):
+        return None
     if cache.get("attempt_for") == today:
         return None
     cache["attempt_for"] = today
     try:
-        page = fetch(rules, sleep)
-        events = parse_calendar(page, rules.source_tz, ist.year)
+        try:
+            events = parse_calendar(fetch(rules, sleep), rules.source_tz, ist.year)
+            source = rules.source_url
+        except Exception as page_err:
+            if not rules.fallback_url:
+                raise
+            log.warning("news calendar page failed (%s); using the weekly feed", type(page_err).__name__)
+            sleep(rules.request_gap_seconds)
+            events = parse_feed(feed(rules, sleep), rules.fallback_impact)
+            source = rules.fallback_url
     except Exception as e:                              # any failure: alert, keep the manual list in charge
         log.error("news scraper failed: %s", type(e).__name__)
         alerts.send(f"News scraper failed ({type(e).__name__}: {e}). Using the manual blackout list until the next "
                     f"good fetch.", "WARNING", key="news-scraper-failed", cooldown_min=600)
         write_json(NEWS_STATE, cache)
         return None
-    cache.update(fetched_at=utc_naive(now).isoformat(), events=events, source=rules.source_url)
+    cache.update(fetched_at=utc_naive(now).isoformat(), week=week, events=events, source=source)
     write_json(NEWS_STATE, cache)
-    log.info("news calendar: %d high-impact events", len(events))
+    log.info("news calendar: %d high-impact events from %s", len(events), source)
     return cache
 
 
