@@ -69,13 +69,16 @@ def _snap_volume(lots: float, info: dict) -> float:
 
 
 def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float, *, entry: float, equity: float,
-                 account_ccy: str, now, exposure=None, news=()):
+                 account_ccy: str, now, exposure=None, news=(), max_lots: float | None = None):
     """Sizer for a ladder child (plan 6.5). The ladder book already sized the lots and placed the broker stop
     at the HTF low. This checks the volume floor and the margin share, and under prop the flat rules (6.7)
     with the planned stop risk of the child order (lots x distance to the HTF low)."""
     lots = float(rec["lots"])
     if not lots > 0 or lots < float(info["volume_min"]):
         return None
+    if max_lots is not None and lots > float(max_lots) + 1e-9:
+        # Audit A3: the framework max_lots caps every order, ladder children included (fail closed).
+        return {"skip": f"lots {lots:g} above max_lots {float(max_lots):g} (fail closed)"}
     if guard is not None:
         open_risk, open_lots, n_open = exposure()
         rate = quote_to_account_rate(ad, rec["symbol"], account_ccy)
@@ -122,7 +125,8 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
 
         if rec.get("ladder"):
             return _ladder_plan(ad, rec, info, guard, max_margin_use, entry=entry, equity=equity,
-                                account_ccy=account_ccy, now=now, exposure=exposure, news=news)
+                                account_ccy=account_ccy, now=now, exposure=exposure, news=news,
+                                max_lots=cfg.get("max_lots"))
 
         seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
         if seq_stop:
@@ -268,7 +272,7 @@ def open_exposure(ad, tracked: dict, groups: dict, account_ccy: str) -> tuple[fl
 
 
 def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
-                    allocation_pct: float, buffer_room: float) -> LadderContext | None:
+                    allocation_pct: float, buffer_room: float, max_lots: float | None = None) -> LadderContext | None:
     """The ladder inputs for one symbol, from the broker spec and the personal settings. None when the
     conversion rate is unknown: the strategy is then not run for that symbol (fail closed)."""
     rate = quote_to_account_rate(ad, symbol, account_ccy)
@@ -280,8 +284,10 @@ def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, acc
         # A missing maximum would cap every order at zero and drop each entry silently. Fail closed, loudly.
         log.error("[%s] volume_max unknown; ladder not run for this symbol (fail closed)", symbol)
         return None
+    # Audit A3: the framework max_lots is a cap too, not only the broker maximum.
+    cap = float(info["volume_max"]) if max_lots is None else min(float(info["volume_max"]), float(max_lots))
     spec = LotSpec(contract_size=float(info["contract_size"]), lot_step=float(info.get("volume_step") or 0.01),
-                   min_lot=float(info["volume_min"]), max_lots=float(info["volume_max"]), rate=rate)
+                   min_lot=float(info["volume_min"]), max_lots=cap, rate=rate)
     return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct,
                          aggressive_share=personal.aggressive_share_pct / 100.0,
                          loss_ceiling=personal.per_cycle_loss_ceiling_pct / 100.0,
@@ -458,7 +464,8 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                     log.error("[%s] %s not run: personal settings invalid (fail closed)", s, obj.name)
                     continue
                 ctx = _ladder_context(ad, s, personal, equity, account_ccy,
-                                      symbol_allocation_pct(len(symbols)), buffer_room)
+                                      symbol_allocation_pct(len(symbols)), buffer_room,
+                                      max_lots=cfg.get("max_lots"))
                 if ctx is None:
                     continue
                 obj.ladder = ctx
