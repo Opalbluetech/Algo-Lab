@@ -36,8 +36,11 @@ def test_status_lists_every_reason_trading_is_stopped(root):
 
 def test_status_with_no_halts_when_validated_and_no_kill(root, monkeypatch):
     from algolab.backtest import validate as v
+    from algolab.ops import automation
     monkeypatch.setattr(v, "config_fingerprint", lambda: "abc")
     _write(root / "reports" / "validation.json", {"passed": True, "reasons": [], "fingerprint": "abc"})
+    _write(root / "config" / "framework.json", {"enabled": True})
+    automation.set_enabled(True, "test")                  # can_trade needs automation and the framework on (D5)
     s = panels.status(root)
     assert s["halts"] == [] and s["trading_enabled"] is True and s["validation"]["state"] == "passed"
     assert s["can_trade"] is True
@@ -99,7 +102,7 @@ def test_unknown_pnl_is_shown_as_unknown_not_zero(root):
 
 def test_risk_ratios_and_status(root):
     st.write_json("risk.json", {"peak": 10000.0, "day": panels._today(), "day_start": 10000.0})
-    st.write_json("framework_last_cycle.json", {"ts": "t", "equity": 9750.0})   # 2.5% down today
+    st.write_json("framework_last_cycle.json", {"ts": "t", "equity": 9750.0, "net_deposits": 0.0})   # 2.5% down today
     r = panels.risk(root)
     daily = next(i for i in r["items"] if i["name"] == "Daily loss (ops)")
     assert daily["used_pct"] == 2.5 and daily["limit_pct"] == 3.0
@@ -110,7 +113,7 @@ def test_risk_ratios_and_status(root):
 
 def test_risk_breach_at_the_limit(root):
     st.write_json("risk.json", {"peak": 10000.0, "day": panels._today(), "day_start": 10000.0})
-    st.write_json("framework_last_cycle.json", {"ts": "t", "equity": 9700.0})   # exactly 3% down
+    st.write_json("framework_last_cycle.json", {"ts": "t", "equity": 9700.0, "net_deposits": 0.0})   # exactly 3% down
     daily = next(i for i in panels.risk(root)["items"] if i["name"] == "Daily loss (ops)")
     assert daily["status"] == "breach"
 

@@ -55,7 +55,8 @@ def algo_status() -> dict:
 
 
 def stop_algo(reason: str = "stopped from dashboard") -> dict:
-    """Turns automation off (no more scheduled cycles) and engages the kill switch (no orders)."""
+    """Turns automation off and engages the kill switch: no new entries. Position management is not stopped:
+    the cycle still runs while any position may be open (live/pipeline.py, audit D2)."""
     automation.set_enabled(False, "dashboard stop")
     st.engage_kill(reason)
     return algo_status()
