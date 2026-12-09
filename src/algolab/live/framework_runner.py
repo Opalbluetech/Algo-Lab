@@ -198,9 +198,13 @@ def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
     x rate. If any conversion is unknown the total is infinite, so the buffer room is zero (fail closed)."""
     total = 0.0
     for g in groups.values():
-        dist, lots = g.risk, g.open_lots
-        if dist is None or lots <= 0:
+        if g.open_lots <= 0:
             continue
+        # Audit A6: each child is priced at its broker stop (lots x (entry - stop)), not at the HTF low.
+        dist = g.planned_loss_distance
+        if dist is None:
+            log.error("open risk of %s unknown: a child has no broker stop (fail closed)", g.group_id)
+            return float("inf")
         try:
             rate = quote_to_account_rate(ad, g.symbol, account_ccy)
             size = float(ad.symbol_info(g.symbol)["contract_size"])
@@ -210,7 +214,7 @@ def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
         if rate is None:
             log.error("no %s conversion for %s: open risk unknown (fail closed)", account_ccy, g.symbol)
             return float("inf")
-        total += dist * lots * size * rate
+        total += dist * size * rate
     return total
 
 

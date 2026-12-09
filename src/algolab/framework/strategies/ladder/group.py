@@ -26,6 +26,7 @@ class Child:
     ticket: int
     lots: float
     price: float
+    stop: Optional[float] = None     # the broker stop this child was sent with (audit A6: planned risk uses it)
 
 
 @dataclass
@@ -80,6 +81,18 @@ class PositionGroup:
         return avg - self.htf_low
 
     @property
+    def planned_loss_distance(self) -> Optional[float]:
+        """Sum over the open children of lots x (entry - broker stop), in price x lots. This is the planned stop
+        risk (audit A6): the broker stop sits beyond the HTF low, so the HTF-low distance understates it. None when a
+        child has no stop or a stop that is not below its entry (a BUY): the risk is unknown (fail closed)."""
+        total = 0.0
+        for c in self.children:
+            if c.stop is None or not c.stop < c.price:
+                return None
+            total += c.lots * (c.price - c.stop)
+        return total
+
+    @property
     def target(self) -> Optional[float]:
         r = self.risk
         if self.target_rr is None or r is None:
@@ -110,12 +123,13 @@ class PositionGroup:
             raise ValueError("requested lots must be > 0")
         self.pending_lots = round(self.pending_lots + lots, 8)
 
-    def add_fill(self, ticket: int, lots: float, price: float) -> None:
+    def add_fill(self, ticket: int, lots: float, price: float, stop: Optional[float] = None) -> None:
         if self.closed:
             raise RuntimeError("group is closed")
         if lots <= 0 or price <= 0:
             raise ValueError("fill needs lots > 0 and price > 0")
-        self.children.append(Child(ticket=ticket, lots=float(lots), price=float(price)))
+        self.children.append(Child(ticket=ticket, lots=float(lots), price=float(price),
+                                   stop=None if stop is None else float(stop)))
         self.pending_lots = max(0.0, round(self.pending_lots - lots, 8))
 
     # ---- exits ----
@@ -172,7 +186,8 @@ class PositionGroup:
         return {"group_id": self.group_id, "symbol": self.symbol, "htf_low": self.htf_low,
                 "protection": self.protection.to_dict(), "target_rr": self.target_rr, "pip": self.pip,
                 "ltf": self.ltf, "atr_period": self.atr_period,
-                "children": [{"ticket": c.ticket, "lots": c.lots, "price": c.price} for c in self.children],
+                "children": [{"ticket": c.ticket, "lots": c.lots, "price": c.price, "stop": c.stop}
+                             for c in self.children],
                 "pending_lots": self.pending_lots, "cancelled_lots": self.cancelled_lots,
                 "closed_lots": self.closed_lots, "stop": self.stop, "be_armed": self.be_armed,
                 "best_close": self.best_close, "trail": self.trail, "closed": self.closed}
@@ -182,7 +197,8 @@ class PositionGroup:
         g = cls(group_id=d["group_id"], symbol=d["symbol"], htf_low=float(d["htf_low"]),
                 protection=Protection.from_dict(d["protection"]), target_rr=d.get("target_rr"),
                 pip=float(d.get("pip") or 0.0), ltf=d.get("ltf", "M5"), atr_period=int(d.get("atr_period", 14)))
-        g.children = [Child(ticket=int(c["ticket"]), lots=float(c["lots"]), price=float(c["price"]))
+        g.children = [Child(ticket=int(c["ticket"]), lots=float(c["lots"]), price=float(c["price"]),
+                            stop=None if c.get("stop") is None else float(c["stop"]))
                       for c in d.get("children", [])]
         g.pending_lots = float(d.get("pending_lots", 0.0))
         g.cancelled_lots = float(d.get("cancelled_lots", 0.0))
