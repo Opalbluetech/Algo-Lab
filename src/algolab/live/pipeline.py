@@ -21,8 +21,10 @@ import time
 from algolab.backtest.validate import validation_gate
 from algolab.live.adapter import AccountState, AdapterError, Mt5Adapter
 from algolab.framework.schedule import check_interval
-from algolab.live.framework_runner import load_config, run_framework
+from algolab.live import groups as groupstore
+from algolab.live.framework_runner import POSITIONS_STATE, load_config, run_framework
 from algolab.ops import alerts, automation
+from algolab.ops import state as st
 from algolab.ops.risk import check_limits
 from algolab.ops.state import (ROOT, LockBusy, append_equity, cycle_lock, engage_kill, kill_switch_on,
                                now_utc, ops_config, write_json)
@@ -81,7 +83,10 @@ async def framework_cycle() -> dict:
             raise AdapterError("MT5 contract failed: " + "; ".join(problems))
         acct = await ad.account()
         ok, reason = guard(acct, ops)
-        report.update(may_trade=ok, reason=reason, equity=acct.equity, open_positions=acct.open_positions)
+        if not automation.is_enabled():            # Stop: no new entries, management still runs (audit D2)
+            ok, reason = False, "automation is off: no new entries (open positions are still managed)"
+        report.update(may_trade=ok, reason=reason, equity=acct.equity, open_positions=acct.open_positions,
+                      net_deposits=acct.net_deposits)
         if not ok:
             log.warning("new entries blocked: %s (open positions are still managed)", reason)
         fw = await run_framework(ad, p, symbols, acct.equity, allow_entries=ok, entry_block_reason=reason)
@@ -118,26 +123,44 @@ def run_once() -> int:
         return 1
 
 
-def _running() -> bool:
+def positions_may_be_open() -> bool:
+    """True when tracked positions or ladder groups say something may be open. An unreadable state file also
+    counts as open (fail closed). Reads the state files only: no broker call."""
+    try:
+        if st.read_json(POSITIONS_STATE, {}, strict=True):
+            return True
+        return bool(st.read_json(groupstore.GROUPS_STATE, {}, strict=True))
+    except st.StateCorrupt:
+        return True
+
+
+def _keep_going() -> bool:
+    """The loop goes on while new entries may be placed (automation on, no kill switch), and also while any
+    position may be open, so management never stops with a position open (audit D2)."""
+    if positions_may_be_open():
+        return True
     return automation.is_enabled() and not kill_switch_on()
 
 
 def _pause(seconds: float, sleep=time.sleep) -> None:
-    """Waits between cycles, stopping early when the kill switch comes on or automation is turned off."""
+    """Waits between cycles, stopping early when nothing more needs a cycle (see _keep_going)."""
     left = float(seconds)
-    while left > 0 and _running():
+    while left > 0 and _keep_going():
         step = min(CYCLE_CHECK_SECONDS, left)
         sleep(step)
         left -= step
 
 
 def run_loop(pause_seconds: float, sleep=time.sleep) -> int:
-    """Runs cycles back to back until the kill switch is on, automation is off, or a cycle fails.
-    A failed cycle ends the loop (it is alerted); press Start again to resume."""
-    while _running():
+    """Runs cycles back to back while _keep_going(). A failed cycle ends the loop (it is alerted) unless a
+    position may be open: then it waits and tries again, so management is not left switched off."""
+    while _keep_going():
         if run_once() != 0:
-            log.error("cycle loop stopped after a failed cycle; press Start in the dashboard to resume")
-            return 1
+            if positions_may_be_open():
+                log.error("cycle failed with positions open: retrying after the pause (management continues)")
+            else:
+                log.error("cycle loop stopped after a failed cycle; press Start in the dashboard to resume")
+                return 1
         _pause(pause_seconds, sleep)
     log.info("cycle loop ended (kill switch %s, automation %s)",
              "on" if kill_switch_on() else "off", "on" if automation.is_enabled() else "off")
@@ -149,15 +172,16 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     ap = argparse.ArgumentParser(prog="algolab.live.pipeline")
     ap.add_argument("--loop", action="store_true",
-                    help="run cycles until the kill switch is on or automation is off (the dashboard's Start)")
+                    help="run cycles until nothing needs one (the dashboard's Start)")
     ap.add_argument("--pause", type=float, default=DEFAULT_PAUSE_SECONDS,
                     help="seconds between cycles in --loop mode")
     args = ap.parse_args(argv)
-    if not automation.is_enabled():                # checked first: off means no lock, no MT5, nothing
-        log.info("automation is off: the live cycle does not run (press Start in the dashboard)")
-        return 0
     if args.loop:
         return run_loop(args.pause)
+    if not automation.is_enabled() and not positions_may_be_open():
+        # Off and nothing open: no lock, no MT5, nothing. With a position open the cycle runs to manage it.
+        log.info("automation is off and no position is open: the live cycle does not run")
+        return 0
     return run_once()
 
 
