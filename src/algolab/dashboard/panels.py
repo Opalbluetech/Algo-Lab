@@ -280,7 +280,76 @@ def home(root: Path = ROOT) -> dict:
         "positions": positions,
         "signals": signals(8, root),
         "equity_rows": equity(500),
+        "strategies": strategies(rows, root),
+        "neural": neural_nodes(rows, root),
     }
+
+
+# ---------- neural shell: strategies and the pipeline nodes, from config and the journal ----------
+
+def strategies(rows: list[dict], root: Path = ROOT) -> list[dict]:
+    """Every strategy in config/framework.json with its closed-trade figures from the journal. A figure with nothing
+    to count is None. Enabled strategies are listed first."""
+    cfg = _read(Path(root) / "config" / "framework.json", {}) or {}
+    fw = st.read_json("framework_last_cycle.json", {}) or {}
+    last = {r.get("strategy"): r for r in (fw.get("framework") or {}).get("results", [])}
+    out = []
+    for s in cfg.get("strategies", []) or []:
+        name = str(s.get("type", ""))
+        closes = [r for r in rows if r.get("kind") == "close" and r.get("strategy") == name]
+        pnls = [float(r["pnl"]) for r in closes if r.get("pnl") is not None]
+        lr = last.get(name)
+        out.append({"name": name, "enabled": bool(s.get("enabled")), "trades": len(closes),
+                    "win_rate_pct": round(100 * sum(p > 0 for p in pnls) / len(pnls), 1) if pnls else None,
+                    "pnl": round(sum(pnls), 2) if pnls else None,
+                    "last": (("EXECUTED" if lr.get("executed") else (lr.get("why") or "not placed")) if lr else None)})
+    out.sort(key=lambda x: (not x["enabled"], -(x["pnl"] or 0)))
+    return out
+
+
+def neural_nodes(rows: list[dict], root: Path = ROOT) -> list[dict]:
+    """The pipeline shown in the neural shell, one node per stage. state is ok, warn, bad, off or nodata. Nothing
+    here is invented: a stage with no record says nodata."""
+    from algolab.dashboard import neural, trade_setup
+    fw = st.read_json("framework_last_cycle.json", {}) or {}
+    s = status(root)
+    nodes = []
+    age = None
+    if fw.get("ts"):
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(fw["ts"]).replace("Z", "+00:00"))).total_seconds()
+        except ValueError:
+            age = None
+    if age is None:
+        nodes.append({"label": "DATA", "state": "nodata", "text": "no data"})
+    else:
+        nodes.append({"label": "DATA", "state": "ok" if 0 <= age < 900 else "warn",
+                      "text": f"last cycle {int(max(age, 0) // 60)} min ago"})
+    enabled = [x for x in strategies(rows, root) if x["enabled"]]
+    nodes.append({"label": "STRATEGIES", "state": "ok" if enabled else "off",
+                  "text": f"{len(enabled)} enabled" if enabled else "none enabled"})
+    v = s["validation"]["state"]
+    nodes.append({"label": "GATE", "state": {"passed": "ok", "not_run": "warn"}.get(v, "bad"), "text": v})
+    if s["kill"]:
+        bot = ("bad", "kill switch on")
+    elif s["automation"]:
+        bot = ("ok", "automation on")
+    else:
+        bot = ("warn", "automation off")
+    nodes.append({"label": "BOT", "state": bot[0], "text": bot[1]})
+    opens = [r for r in rows if r.get("kind") == "open"]
+    nodes.append({"label": "ORDER", "state": "ok" if opens else "nodata",
+                  "text": f"last open {opens[-1].get('ts', '')}" if opens else "no data"})
+    accts = [a for a in neural.read_accounts(root) if a.get("enabled")]
+    nodes.append({"label": "ACCOUNTS", "state": "ok" if accts else "off",
+                  "text": f"{len(accts)} enabled" if accts else "none enabled"})
+    try:
+        syms = (trade_setup.read_setup(root) or {}).get("symbols") or []
+    except (OSError, ValueError, KeyError, TypeError):
+        syms = []
+    nodes.append({"label": "SYMBOLS", "state": "ok" if syms else "off",
+                  "text": ", ".join(syms) if syms else "none set"})
+    return nodes
 
 
 # ---------- signals, equity, alerts ----------
