@@ -29,7 +29,8 @@ def root(tmp_path):
 def _close(ticket, pnl, r_entry_sl=(1.10, 1.09)):
     """A closed trade written through the journal. Its r is computed by the journal (not by this test)."""
     journal.record_open(source="framework", strategy="seq_x", symbol="EURUSD", side="BUY", ticket=ticket,
-                        lots=0.1, entry=r_entry_sl[0], sl=r_entry_sl[1], tp=None)
+                        lots=0.1, entry=r_entry_sl[0], sl=r_entry_sl[1], tp=None,
+                        risk=100.0)            # planned loss at the stop, account currency (audit A5)
     journal.record_close({"strategy": "seq_x", "symbol": "EURUSD", "reason": "SL", "price": 1.09,
                           "ticket": ticket, "pnl": pnl})
 
@@ -45,7 +46,7 @@ def test_with_no_data_every_headline_value_is_none(root):
 
 
 def test_headline_figures_come_from_the_journal(root):
-    _close(1, 20.0)        # the journal records r = pnl / (entry - sl) for this trade
+    _close(1, 20.0)        # the journal records r = pnl / planned risk (100) for this trade
     _close(2, -10.0)
     _close(3, 30.0)
     h = panels.home(root)

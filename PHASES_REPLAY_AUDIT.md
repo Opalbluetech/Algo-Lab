@@ -12,21 +12,21 @@ Last updated: 2026-12-09. Nothing here enables a strategy. `framework.enabled` s
 
 | # | Severity | Finding | Evidence | Status |
 |---|---|---|---|---|
-| A1 | Critical | Ladder "breakeven" stop used `round_trip_cost_pct = 0.20` (percent of price): about 22 pips on EURUSD, 30 on USDJPY. The stop could sit above the market and force an exit. | Replay trace: R 11.5 pips, high +19.4, stop set to +22.0 | Fixed in phase 1 (config) |
-| A2 | High | A corrupt `framework_groups.json` loaded as empty. Open groups lost their exit management and the file was then overwritten. | Repro: bad file loads as `{}` | Fixed in phase 1 |
-| A3 | High | Ladder orders ignore `max_lots` from `framework.json`. | 3.6 lots accepted with `max_lots` 0.5 | Open, phase 2 |
-| A4 | High | `per_symbol_cap_pct` and `max_open_lots_per_instrument` are validated but never enforced. | Only `framework/personal.py` reads them | Open, phase 2 |
-| A5 | High | Journal `r` is money divided by price distance. It differs 100x between EURUSD and USDJPY and feeds `optimize/selection.py`. | A -1R loss records -20000 and -200 | Open, phase 2 |
-| A6 | Medium | Planned open risk stops at the HTF low; the broker stop sits beyond it. Portfolio and prop exposure are understated. | 20.0 pips counted, 25.5 at the broker | Open, phase 2 |
-| A7 | Medium | Personal buffer room is computed once per cycle, so several orders in one cycle can each use all of it. | Code reading (`build_bot`), not reproduced | Open, phase 2 |
-| A8 | Medium | Replay is optimistic: no gap slippage on stops, stop triggers ignore spread. | Stop filled at 1.0980 when the bar opened at 1.0900 | Open, phase 3 |
-| A9 | Medium | Replay converts only USD and JPY quote currencies, so USDCAD and USDCHF cannot be validated. | `SimBroker.rate` | Open, phase 3 |
-| A10 | Low | Group `BROKER_CLOSE` events record the entry price as the exit price; other group exits record the bar close, not the fill. | Code reading (`live/groups.py`) | Open, phase 3 |
-| A11 | Low | Pip size is 0.0001 for XAUUSD, so cost-in-pips settings are wrong for gold. | `framework/symbol.py` | Open, phase 2 |
-| A12 | Low | Replay is slow: about 57 % of a profiled run is under `patterns._arrays`. | cProfile at `77e1aeb`, 1200 bars. Commits `dd9b60a` and `2164a90` since changed this code | Re-measure, phase 3 |
-| A13 | High | Replay cannot generate M1 bars, which the current config needs. Present on `2164a90` before this change. | 5 tests in `test_seq_validation.py` fail | Open, next |
-| A14 | High | The five `seq_*` entries are `enabled: true` (commit `40fd738`) and the test that expects them disabled fails. No real-data validation is recorded. The top-level `enabled` is still `false`. | `test_all_five_are_disabled_in_the_framework_config` | Owner decision |
-| A15 | Low | Four `config/*.bak` files are committed. | `git ls-files '*.bak'` | Open |
+| A1 | Critical | Ladder "breakeven" stop used `round_trip_cost_pct = 0.20` (percent of price): about 22 pips on EURUSD, 30 on USDJPY. The stop could sit above the market and force an exit. | Replay trace: R 11.5 pips, high +19.4, stop set to +22.0 | Fixed (phase 1) |
+| A2 | High | A corrupt `framework_groups.json` loaded as empty. Open groups lost their exit management and the file was then overwritten. | Repro: bad file loads as `{}` | Fixed (phase 1) |
+| A3 | High | Ladder orders ignore `max_lots` from `framework.json`. | 3.6 lots accepted with `max_lots` 0.5 | Fixed |
+| A4 | High | `per_symbol_cap_pct` and `max_open_lots_per_instrument` are validated but never enforced. | Only `framework/personal.py` reads them | Fixed |
+| A5 | High | Journal `r` is money divided by price distance. It differs 100x between EURUSD and USDJPY and feeds `optimize/selection.py`. | A -1R loss records -20000 and -200 | Fixed |
+| A6 | Medium | Planned open risk stops at the HTF low; the broker stop sits beyond it. Portfolio and prop exposure are understated. | 20.0 pips counted, 25.5 at the broker | Fixed |
+| A7 | Medium | Personal buffer room is computed once per cycle, so several orders in one cycle can each use all of it. | Code reading (`build_bot`), not reproduced | Fixed |
+| A8 | Medium | Replay is optimistic: no gap slippage on stops, stop triggers ignore spread. | Stop filled at 1.0980 when the bar opened at 1.0900 | Fixed |
+| A9 | Medium | Replay converts only USD and JPY quote currencies, so USDCAD and USDCHF cannot be validated. | `SimBroker.rate` | Fixed |
+| A10 | Low | Group `BROKER_CLOSE` events record the entry price as the exit price; other group exits record the bar close, not the fill. | Code reading (`live/groups.py`) | Fixed |
+| A11 | Low | Pip size is 0.0001 for XAUUSD, so cost-in-pips settings are wrong for gold. | `framework/symbol.py` | Fixed |
+| A12 | Low | Replay is slow: about 57 % of a profiled run is under `patterns._arrays`. | cProfile at `77e1aeb`, 1200 bars. Commits `dd9b60a` and `2164a90` since changed this code | Partly fixed: 15% median faster; pattern scans still rescan history (structural fix open) |
+| A13 | High | Replay cannot generate M1 bars, which the current config needs. Present on `2164a90` before this change. | 5 tests in `test_seq_validation.py` fail | Fixed |
+| A14 | High | The five `seq_*` entries are `enabled: true` (commit `40fd738`) and the test that expects them disabled fails. No real-data validation is recorded. The top-level `enabled` is still `false`. | `test_all_five_are_disabled_in_the_framework_config` | Fixed: seq_* disabled in config; enabling is an owner decision |
+| A15 | Low | Four `config/*.bak` files are committed. | `git ls-files '*.bak'` | Fixed |
 
 ## Phases
 
@@ -79,14 +79,14 @@ MT5 sign-in was faked in the browser. Start was never pressed. No dashboard code
 
 | # | Severity | Finding | Evidence |
 |---|---|---|---|
-| D1 | Critical | The home page is a random-number demo. Trades, P&L and stats are generated in the browser. "Validation PASSED, 2d old" and "DRY_RUN = true" are fixed text. Limits are fixed at 2 % and 6 % (`ops.json` has 3 % and 15 %). The "SIMULATED FEED" tag is hidden after MT5 sign-in. | Seeded equity 9,900; page showed 100,000. Tag hidden after faked sign-in. `templates/live.html` |
-| D2 | Critical | Stop turns automation off, so no cycle runs and open positions are no longer managed: trailing and close-based stops, prop flatten, weekend close. Only the broker stop remains. In the Start loop, an automatic drawdown kill also ends the loop. | After Stop: 0 scheduled and 0 loop cycles. After a kill inside the loop: it ended after 1 cycle. `ops/automation.py`, `live/pipeline.py` |
-| D3 | High | Monitor risk panel ignores the deposit baseline the kill switch uses. | Withdraw 2,000: bot ok, panel 20 % breach. Deposit 5,000 after an 800 loss: bot paused on daily loss, panel 0 % ok |
-| D4 | High | A corrupt `risk.json` shows 0 % used and "ok" instead of unknown. | Equity 7,000 with a bad file |
-| D5 | High | Status reports `can_trade: true` with the framework and automation both off. | Validation seeded as passed: no halts listed |
-| D6 | High | On a phone, Start, Stop and Reset are off screen. | 390 px wide: Stop starts at x = 447; page overflows sideways by 370 px |
-| D7 | Medium | The Trades panel shows the wrong R from A5. | A -1R loss shows -20000 |
-| D8 | Medium | The home page leads with today's P&L. The design goal is consistency, EV, profit factor and risk use first. | Screenshot at 390 px |
+| D1 | Critical | The home page is a random-number demo. Trades, P&L and stats are generated in the browser. "Validation PASSED, 2d old" and "DRY_RUN = true" are fixed text. Limits are fixed at 2 % and 6 % (`ops.json` has 3 % and 15 %). The "SIMULATED FEED" tag is hidden after MT5 sign-in. | Fixed |
+| D2 | Critical | Stop turns automation off, so no cycle runs and open positions are no longer managed: trailing and close-based stops, prop flatten, weekend close. Only the broker stop remains. In the Start loop, an automatic drawdown kill also ends the loop. | Fixed |
+| D3 | High | Monitor risk panel ignores the deposit baseline the kill switch uses. | Fixed |
+| D4 | High | A corrupt `risk.json` shows 0 % used and "ok" instead of unknown. | Fixed |
+| D5 | High | Status reports `can_trade: true` with the framework and automation both off. | Fixed |
+| D6 | High | On a phone, Start, Stop and Reset are off screen. | Fixed |
+| D7 | Medium | The Trades panel shows the wrong R from A5. | Fixed |
+| D8 | Medium | The home page leads with today's P&L. The design goal is consistency, EV, profit factor and risk use first. | Fixed |
 
 ### Checks that passed
 
