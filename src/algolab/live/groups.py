@@ -18,6 +18,7 @@ from algolab.framework.strategies.ladder.group import PositionGroup
 from algolab.framework.symbol import ForexSymbol
 from algolab.framework.timeframe import TimeFrame
 from algolab.live import positions
+from algolab.live.adapter import AdapterError
 from algolab.ops import alerts
 
 log = logging.getLogger("algolab.groups")
@@ -68,23 +69,44 @@ async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int,
     return events
 
 
+def _exit_price(ad, ticket: int) -> float | None:
+    """The broker's exit price of a closed position, or None when it cannot be read (audit A10)."""
+    try:
+        return ad.closed_price(int(ticket))
+    except AdapterError as e:
+        log.error("exit price for ticket %s unavailable: %s", ticket, e)
+        return None
+
+
+def _exit_event(strategy: str, symbol: str, ticket: int, reason: str, price: float, source: str,
+                pnl: float | None) -> dict:
+    """source says where the price came from: "fill" (the close order's fill), "deal" (the broker's closing
+    deal) or "bar_close" (neither was known; the last closed bar's close stands in for it)."""
+    ev = positions._event({"ticket": ticket, "strategy": strategy, "symbol": symbol}, reason, price, pnl)
+    ev["price_source"] = source
+    return ev
+
+
 async def _manage_one_group(ad, groups: dict, gid: str, g, tracked: dict, live: set, magic: int,
                             deviation: int, dry_run: bool) -> list[dict]:
     events: list[dict] = []
     strategy = gid.split("|", 1)[0]
+    df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)   # fetched before any state changes
+    closed = df.iloc[:-1]                                # the last row is still forming
+    last = closed.iloc[-1]
+    bar_close = float(last["close"])
     for c in list(g.children):                           # closed at the broker outside this bot
         if c.ticket not in live:
             tracked.pop(str(c.ticket), None)
             g.children = [x for x in g.children if x.ticket != c.ticket]
-            events.append({"strategy": strategy, "symbol": g.symbol, "reason": "BROKER_CLOSE",
-                           "price": c.price, "ticket": c.ticket, "pnl": positions._realized(ad, c.ticket)})
+            exit_px = _exit_price(ad, c.ticket)
+            price, source = (exit_px, "deal") if exit_px is not None else (bar_close, "bar_close")
+            events.append(_exit_event(strategy, g.symbol, c.ticket, "BROKER_CLOSE", price, source,
+                                      positions._realized(ad, c.ticket)))
     if not g.children:
         g.closed = True
         del groups[gid]
         return events
-    df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)
-    closed = df.iloc[:-1]                                # the last row is still forming
-    last = closed.iloc[-1]
     a = atr_series(closed, g.atr_period).iloc[-1]
     atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
     if dry_run:
@@ -103,8 +125,10 @@ async def _manage_one_group(ad, groups: dict, gid: str, g, tracked: dict, live: 
                                     close=float(last["close"]), atr=atr)
     for ticket in set(before) - {c.ticket for c in g.children}:
         tracked.pop(str(ticket), None)
-        events.append(positions._event({"ticket": ticket, "strategy": strategy, "symbol": g.symbol},
-                                       reason, float(last["close"]), positions._realized(ad, ticket)))
+        fill = bot.fills.get(ticket)
+        price, source = (fill, "fill") if fill is not None else (bar_close, "bar_close")
+        events.append(_exit_event(strategy, g.symbol, ticket, reason, price, source,
+                                  positions._realized(ad, ticket)))
     if g.closed:
         del groups[gid]
     return events

@@ -18,11 +18,13 @@ def bars(low=1.0960, high=1.1000, close=1.0990, n=40):
 
 
 class FakeAd:
-    def __init__(self, live_tickets, fail_close=(), df=None):
+    def __init__(self, live_tickets, fail_close=(), df=None, fill_price=None, exit_prices=None):
         self.live = set(live_tickets)
         self.fail_close = set(fail_close)
         self.closed = []
         self.df = df if df is not None else bars()
+        self.fill_price = fill_price                 # what close_position reports as the fill (None: not reported)
+        self.exit_prices = exit_prices or {}         # ticket -> exit price in the broker's deal history
 
     def positions_by_magic(self, magic):
         return [{"ticket": t, "side": 1} for t in self.live]
@@ -35,7 +37,10 @@ class FakeAd:
             raise RuntimeError("refused")
         self.closed.append(ticket)
         self.live.discard(ticket)
-        return {"ticket": ticket}
+        return {"ticket": ticket} if self.fill_price is None else {"ticket": ticket, "fill_price": self.fill_price}
+
+    def closed_price(self, ticket):
+        return self.exit_prices.get(ticket)
 
     def realized_pnl(self, ticket):
         return 12.5
@@ -111,3 +116,33 @@ def test_no_exit_on_a_quiet_bar():
     ad = FakeAd(live_tickets=[1], df=bars())
     assert asyncio.run(G.manage(ad, groups, tracked, magic=7, deviation=20)) == []
     assert ad.closed == [] and g.closed is False
+
+
+def test_a_group_exit_records_the_broker_fill_not_the_bar_close():
+    # The bar closed at 1.0949 but the stop fill was 1.0944: the event records the fill (audit A10).
+    g = group_with([1, 2])
+    groups = {g.group_id: g}
+    tracked = tracked_for([1, 2])
+    ad = FakeAd(live_tickets=[1, 2], df=bars(low=1.0940, high=1.0960, close=1.0949), fill_price=1.0944)
+    events = asyncio.run(G.manage(ad, groups, tracked, magic=7, deviation=20))
+    assert sorted(e["price"] for e in events) == [1.0944, 1.0944]
+    assert {e["price_source"] for e in events} == {"fill"}
+
+
+def test_a_broker_close_records_the_exit_price_not_the_entry_price():
+    g = group_with([1, 2])                                    # entry price 1.1000 for both children
+    groups = {g.group_id: g}
+    tracked = tracked_for([1, 2])
+    ad = FakeAd(live_tickets=[2], df=bars(), exit_prices={1: 1.1010})
+    events = asyncio.run(G.manage(ad, groups, tracked, magic=7, deviation=20))
+    assert [(e["ticket"], e["reason"], e["price"], e["price_source"]) for e in events] == \
+        [(1, "BROKER_CLOSE", 1.1010, "deal")]
+
+
+def test_a_broker_close_without_a_known_exit_price_says_it_used_the_bar_close():
+    g = group_with([1, 2])
+    groups = {g.group_id: g}
+    tracked = tracked_for([1, 2])
+    ad = FakeAd(live_tickets=[2], df=bars(close=1.0990))      # no deal price: the bar close is the stand-in
+    events = asyncio.run(G.manage(ad, groups, tracked, magic=7, deviation=20))
+    assert [(e["reason"], e["price"], e["price_source"]) for e in events] == [("BROKER_CLOSE", 1.0990, "bar_close")]

@@ -379,6 +379,18 @@ class Mt5Adapter:
                          + float(getattr(d, "swap", 0.0)) + float(getattr(d, "fee", 0.0))
                          for d in deals))
 
+    def closed_price(self, ticket: int) -> float | None:
+        """Exit price of a closed position: the volume-weighted price of its closing deals in the broker's
+        history. None when there is no closing deal yet (audit A10: the caller then says it has no fill)."""
+        deals = self._sync(self.mt5.history_deals_get, position=int(ticket))
+        if deals is None:
+            raise self._err(f"history_deals_get(position={ticket})")
+        closing = [d for d in deals if int(getattr(d, "entry", -1)) in CLOSING_ENTRIES]
+        vol = sum(float(getattr(d, "volume", 0.0)) for d in closing)
+        if not closing or vol <= 0:
+            return None
+        return float(sum(float(d.price) * float(d.volume) for d in closing) / vol)
+
     def tick(self, symbol: str) -> dict:
         t = self._sync(self.mt5.symbol_info_tick, symbol)
         if t is None:

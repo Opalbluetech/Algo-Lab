@@ -48,6 +48,7 @@ class Bot:
     seen: set = field(default_factory=set, repr=False)
     group_factory: Callable[[dict], PositionGroup | None] | None = None   # rec -> the MTF cycle's group, or None
     groups: dict = field(default_factory=dict, repr=False)               # group_id -> PositionGroup
+    fills: dict = field(default_factory=dict, repr=False)                # ticket -> broker fill of a group close (A10)
 
     def add(self, strategy: Strategy) -> "Bot":
         self.strategies.append(strategy)
@@ -161,8 +162,10 @@ class Bot:
         failed = []
         for child in list(g.children):
             try:
-                await asyncio.to_thread(self.adapter.close_position, child.ticket, g.symbol, side,
-                                        child.lots, self.magic, self.deviation)
+                res = await asyncio.to_thread(self.adapter.close_position, child.ticket, g.symbol, side,
+                                              child.lots, self.magic, self.deviation)
+                if isinstance(res, dict) and res.get("fill_price") is not None:
+                    self.fills[child.ticket] = float(res["fill_price"])     # the real exit, not the bar close
                 g.children = [c for c in g.children if c.ticket != child.ticket]   # closed: no longer open
             except Exception as e:
                 failed.append(child.ticket)
