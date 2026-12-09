@@ -418,6 +418,12 @@ def risk_panel():
     return panels.risk(ROOT)
 
 
+@app.get("/api/home")
+def home_panel():
+    """Everything the home page shows (audit D1). Read-only; a value with no data is null."""
+    return panels.home(ROOT)
+
+
 @app.get("/api/signals")
 def signals_panel(limit: int = 50):
     return {"rows": panels.signals(max(1, min(limit, 200)), ROOT)}

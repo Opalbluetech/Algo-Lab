@@ -231,6 +231,58 @@ def risk(root: Path = ROOT) -> dict:
     return {"equity": round(float(fw["equity"]), 2), "items": items, "note": "" if figs else why}
 
 
+# ---------- home page (audit D1, D8) ----------
+
+def _perf(rows: list[dict]) -> dict:
+    """Headline figures from the journal. Win rate and profit factor use broker P&L only (closes with pnl None are
+    left out). EV and R multiple add up the journal's own r values: R is never computed here (audit D7).
+    A figure with nothing to count is None, shown as "no data"."""
+    closes = [r for r in rows if r.get("kind") == "close"]
+    pnls = [float(r["pnl"]) for r in closes if r.get("pnl") is not None]
+    rs = [float(r["r"]) for r in closes if r.get("r") is not None]
+    won = sum(p for p in pnls if p > 0)
+    lost = -sum(p for p in pnls if p < 0)
+    return {
+        "closed_trades": len(pnls),                       # with broker P&L, the ones the stats use
+        "unknown_pnl_closes": sum(1 for r in closes if r.get("pnl") is None),
+        "win_rate_pct": round(100 * sum(1 for p in pnls if p > 0) / len(pnls), 1) if pnls else None,
+        "profit_factor": round(won / lost, 2) if lost > 0 else None,
+        "ev_r": round(sum(rs) / len(rs), 2) if rs else None,
+        "r_multiple": round(sum(rs), 2) if rs else None,
+        "pnl_total": round(sum(pnls), 2) if pnls else None,
+    }
+
+
+def home(root: Path = ROOT) -> dict:
+    """Everything the home page shows, read from state files and the journal. Nothing is simulated: a value
+    with no data is None and the page says "no data". `source` is always "state"."""
+    from algolab.ops import journal
+    s = status(root)
+    rk = risk(root)
+    fw = st.read_json("framework_last_cycle.json", {}) or {}
+    rows = journal.read()
+    eq_now = round(float(fw["equity"]), 2) if fw.get("equity") is not None else None
+    figs = kill_figures(fw)[0] if eq_now is not None else None
+    today = round(figs["adj"] - figs["day_start"], 2) if figs else None
+    positions = open_positions()
+    return {
+        "source": "state",
+        "has_data": bool(rows) or eq_now is not None,
+        "as_of": fw.get("ts"),
+        "dry_run": s["dry_run"], "can_trade": s["can_trade"], "halts": s["halts"],
+        "automation": s["automation"], "kill": s["kill"], "validation": s["validation"]["state"],
+        "perf": _perf(rows),
+        "equity": eq_now, "today_pnl": today,
+        "open_positions": len(positions),
+        "risk": {"items": rk["items"], "note": rk.get("note", "")},
+        "tokens": tokens(root),
+        "trades": trades(12),
+        "positions": positions,
+        "signals": signals(8, root),
+        "equity_rows": equity(500),
+    }
+
+
 # ---------- signals, equity, alerts ----------
 
 def signals(limit: int = 50, root: Path = ROOT) -> list[dict]:
