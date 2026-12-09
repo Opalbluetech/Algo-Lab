@@ -25,6 +25,9 @@ GROUPS_STATE = "framework_groups.json"
 
 
 def load(read_json) -> dict:
+    """read_json must be strict (ops.state.read_json with strict=True): a corrupt groups file must raise
+    StateCorrupt. Loading it as empty (audit A2) would drop the exit management of open groups, and the next
+    save would overwrite the file."""
     raw = read_json(GROUPS_STATE, {}) or {}
     return {gid: PositionGroup.from_dict(d) for gid, d in raw.items()}
 

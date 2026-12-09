@@ -490,7 +490,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         except PersonalError as e:
             log.error("personal settings invalid: %s (ladder strategies off, fail closed)", e)
             personal = None
-    group_book = groupstore.load(read_json)
+    group_book = groupstore.load(lambda name, default: read_json(name, default, strict=True))  # audit A2
 
     guard, changes = None, []
     if prop_cfg.get("enabled"):

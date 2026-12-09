@@ -9,6 +9,9 @@
   "magic": 20262002,
   "deviation_points": 20,
   "max_spread_atr": 1.0,
+  "protect": {
+    "round_trip_cost_pips": 2.5
+  },
   "strategies": [
     {
       "type": "seq_engulfing",
