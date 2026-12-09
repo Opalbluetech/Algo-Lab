@@ -22,8 +22,16 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 - Prop mode and the Bot's default gate must both pass. Return the first failure.
 - Replay and e2e must use the active prop profile and the costs from `config/backtest.json`.
 
+## Replay speed contract (audit A12)
+The replay and the live cycle share one code path, so these caches must never change a decision. Each one is exact:
+- **Pattern memo** (`seq/patterns.py`): `ocl_rrg` and `swing_pattern` are cached by the content of the closed bars they read. `ocl_rrg(df, last)` reads bars `last-4..last`. `swing_pattern(df, i)` reads `i-4..i+3` and is cached only when `i+4 <= len(df)`, so a bar still forming never fills the cache. Stored answers are relative to the index and rebuilt for the caller. Keys are bar bytes, so symbols and timeframes never collide.
+- **Scan memo** (`seq/cycle.py`): `mtf_touch`, `first_sweep_after` and `htf_stage` read one frame each. Their results are kept per frame content (exact arrays, compared bar by bar, never by identity or timestamp alone) for the last 32 frames. A new bar is new content and is scanned again. The raw scans are `_mtf_touch_raw`, `_first_sweep_after_raw` and `_htf_stage_raw`. `htf_stage` starts at the first bar at or after its start time (binary search), and its forward scans are vectorised.
+- **Unchanged state writes** (`ops/state.py`): `skip_unchanged_writes()` is entered only by `run_e2e`. Inside it, a `write_json` whose text equals the last text this run wrote to that file is skipped. The replay's state folder is private to the run. Live code never enters that block, so every live write still happens.
+- **Not incremental yet:** `ltf_loop`, `newest_setup` and the ATR tail still run per cycle. Measured cost is about 4.5 ms per bar, flat from 15k to 20k bars on EURUSD M1 (single strategy, prop on).
+- **Parity:** `tests/test_seq_cycle_parity.py`, `tests/test_seq_pattern_memo.py`, `tests/test_replay_state_writes.py` and `tests/test_replay_fixed_seed_output.py` pin these caches against the original loops. Any change to these paths must keep the replay trade log byte-identical.
+
 ## Open audit items (not re-verified against the code)
-- **C3**: Prop FAILED flatten leaves untracked positions open (see `live.md`).
+- **C3** (fixed; see `live.md`): prop FAILED and weekend flatten cancel resting orders, clear peg remainders on FAILED, and close orphans.
 - **M1**: The replay runs with prop disabled and uses hard-coded spreads (0.0002 default) instead of the costs config.
 - **M4**: `combined_gate()` may skip the Bot's default gate. Confirm in `framework/bot.py`.
 

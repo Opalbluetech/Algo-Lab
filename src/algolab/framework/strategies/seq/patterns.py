@@ -64,7 +64,7 @@ def is_red_green_engulf(df: pd.DataFrame, i: int) -> bool:
                 and c[i] > h[i - 1])
 
 
-def ocl_rrg(df: pd.DataFrame, last: int, ltf: bool = False) -> Optional[dict]:
+def _ocl_rrg_raw(df: pd.DataFrame, last: int, ltf: bool = False) -> Optional[dict]:
     """OCL check on closed bars; `last` is the newest closed bar (the trigger candle).
     ltf=False (HTF and MTF) never returns the 5-candle break. Conservative = lowest body bottom of the pattern.
     Returns {"break", "key_level", "conservative", "trigger_index"} or None."""
@@ -92,6 +92,73 @@ def ocl_rrg(df: pd.DataFrame, last: int, ltf: bool = False) -> Optional[dict]:
         return {"break": "5-candle", "key_level": float(c[a + 3]),
                 "conservative": conservative(a, 4), "trigger_index": last}
     return None
+
+
+# ---- closed-bar memo (audit A12) ---------------------------------------------------------------------------
+# A check on closed bars is a pure function of the bars it reads. Those bars never change once closed, so the
+# answer can be reused, keyed by the content of those bars. The key holds the bars' bytes, so two frames that
+# hold the same bars share one entry and a different symbol or timeframe can never collide. The stored answer is
+# relative to the check's own index, so it is rebuilt at the absolute position of the caller.
+#   ocl_rrg(df, last) reads only bars last-4..last: cacheable as soon as bar `last` is closed.
+#   swing_pattern(df, i) reads bars i-4..i+3 and depends on the frame end: cached only when i+4 <= len(df).
+_MEMO: dict = {}
+_MEMO_MAX = 2_000_000
+_MEMO_ON = True
+_MISS = object()
+
+
+def clear_memo() -> None:
+    _MEMO.clear()
+
+
+def memo_size(kind: str) -> int:
+    """Entries of one kind ("swing" or "ocl"). For tests."""
+    return sum(1 for k in _MEMO if k[0] == kind)
+
+
+def _store(key, value) -> None:
+    if len(_MEMO) >= _MEMO_MAX:
+        _MEMO.clear()
+    _MEMO[key] = value
+
+
+def ocl_rrg(df: pd.DataFrame, last: int, ltf: bool = False) -> Optional[dict]:
+    """Memoised _ocl_rrg_raw. Same result, same return value (the dict is a fresh copy)."""
+    if last < 2 or last >= len(df):
+        return None
+    if not _MEMO_ON:
+        return _ocl_rrg_raw(df, last, ltf)
+    o, _, _, c = _arrays(df)
+    lo = max(0, last - 4)
+    key = ("ocl", bool(ltf), min(last, 4), o[lo: last + 1].tobytes(), c[lo: last + 1].tobytes())
+    hit = _MEMO.get(key, _MISS)
+    if hit is _MISS:
+        got = _ocl_rrg_raw(df, last, ltf)
+        hit = None if got is None else {k: v for k, v in got.items() if k != "trigger_index"}
+        _store(key, hit)
+    if hit is None:
+        return None
+    return {**hit, "trigger_index": last}
+
+
+def swing_pattern(df: pd.DataFrame, i: int) -> Optional[tuple]:
+    """Memoised _swing_pattern_raw. Same result: (completion_index, level) or None."""
+    n = len(df)
+    if i < 0 or i >= n:
+        return None
+    if not _MEMO_ON or i + 4 > n:                 # bars i..i+3 not all closed in this frame: never cached
+        return _swing_pattern_raw(df, i)
+    o, h, l, c = _arrays(df)
+    lo, hi = max(0, i - 4), i + 4
+    key = ("swing", min(i, 4), o[lo:hi].tobytes(), h[lo:hi].tobytes(), l[lo:hi].tobytes(), c[lo:hi].tobytes())
+    hit = _MEMO.get(key, _MISS)
+    if hit is _MISS:
+        got = _swing_pattern_raw(df, i)
+        hit = None if got is None else (got[0] - i, got[1])
+        _store(key, hit)
+    if hit is None:
+        return None
+    return (i + hit[0], hit[1])
 
 
 def _with_span(ocl: dict, last: int) -> dict:
@@ -180,7 +247,7 @@ def ltf_patterns(df: pd.DataFrame, last: int) -> list:
     return out
 
 
-def swing_pattern(df: pd.DataFrame, i: int) -> Optional[tuple]:
+def _swing_pattern_raw(df: pd.DataFrame, i: int) -> Optional[tuple]:
     """Candle i is part of a break pattern on this timeframe (engulfing, 3- or 4-candle OCL). Returns
     (completion_index, level) for the earliest such break, or None. Level = the low of candle i for an
     engulfing, and the lowest low of C1..trigger for an OCL. A sweep counts only after completion_index."""

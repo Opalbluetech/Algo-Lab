@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
+import numpy as np
 import pandas as pd
 
 from algolab.framework.strategies.seq import patterns as P
@@ -45,7 +46,7 @@ def _ocl_start(end: int, ocl: dict) -> int:
     return end - _C1_OFFSET[ocl["break"]]
 
 
-def mtf_touch(kind: str, mtf: pd.DataFrame):
+def _mtf_touch_raw(kind: str, mtf: pd.DataFrame):
     """(touch_time, mtf_inval_time or None, pattern_low) for the newest touched MTF setup, else None."""
     if len(mtf) < 3:
         return None
@@ -81,7 +82,7 @@ def setup_low(mtf: pd.DataFrame, kind: str, end: int) -> Optional[float]:
     return float(min(ml[start: end + 1]))
 
 
-def first_sweep_after(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
+def _first_sweep_after_raw(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
     """The newest HTF swing low formed before the MTF touch that is broken at or after it: (swing_i, sweep_k)."""
     low = htf["low"].to_numpy(dtype=float)
     # The index is time-ordered, so "index[k] >= touch_time" is "k >= pos". One searchsorted replaces a pandas
@@ -93,29 +94,32 @@ def first_sweep_after(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
         if got is None:
             continue
         j, level = got
-        for k in range(max(i + 1, j + 1, pos), len(htf)):
-            if low[k] < level:
-                best = (i, k)
-                break
+        first = max(i + 1, j + 1, pos)
+        # The first bar from `first` on whose low is under the level: one vector compare (A12 step 2), the
+        # same bar the original Python loop stopped on.
+        hit = np.flatnonzero(low[first:] < level)
+        if hit.size:
+            best = (i, first + int(hit[0]))
     return best
 
 
-def htf_stage(htf: pd.DataFrame, start_time, floor: Optional[float]):
+def _htf_stage_raw(htf: pd.DataFrame, start_time, floor: Optional[float]):
     """First HTF OCL (oldest first) forming at or after start_time, with its key touched after it forms.
     With a floor, the key must sit below it. Returns (end_index, ocl, touch_index) or None."""
     _, hh, hl, _ = _arrays(htf)
-    for m in range(3, len(htf)):
-        if htf.index[m] < start_time:
-            continue
+    # The index is sorted, so "index[m] < start_time" is "m < first": one binary search, not a scan from bar 3.
+    first = max(3, int(htf.index.searchsorted(start_time, side="left")))
+    for m in range(first, len(htf)):
         o = P.ocl_rrg(htf, m)
         if o is None:
             continue
         if floor is not None and not (o["key_level"] < floor):
             continue
-        touches = [p for p in range(m + 1, len(htf)) if hl[p] <= o["key_level"] <= hh[p]]
-        if not touches:
+        key = o["key_level"]
+        hit = np.flatnonzero((hl[m + 1:] <= key) & (key <= hh[m + 1:]))   # first touch after m, vectorised
+        if not hit.size:
             return None                       # OCL formed, key not touched yet
-        return m, o, touches[0]
+        return m, o, m + 1 + int(hit[0])
     return None
 
 
@@ -219,6 +223,62 @@ def ltf_loop(ltf: pd.DataFrame, after_time, htf_low: float, htf_inval_time, mtf_
                 prev_low = None
     paused = prev_low is not None and status == "waiting"
     return status, end_time, paused, events
+
+
+# ---- A12 step 2: scans that read one frame only -------------------------------------------------------------
+# mtf_touch, first_sweep_after and htf_stage read one closed frame (MTF or HTF) and their own arguments. An LTF
+# cycle passes the same MTF and HTF bars again and again: they change only when their own timeframe closes a bar.
+# Results are kept per frame content (exact arrays, never identity or timestamps alone) for the last few frames,
+# so a repeat call on unchanged bars does no scan. A frame with a new bar is a new content and is scanned again.
+_SNAP_SLOTS = 32
+_SNAPS: list = []          # [(arrays, results)], most recent first
+
+
+def clear_scan_memo() -> None:
+    _SNAPS.clear()
+
+
+def _results_for(df: pd.DataFrame) -> dict:
+    o, h, l, c = _arrays(df)
+    arrs = (o, h, l, c, df.index.asi8)
+    for n_, (snap, res) in enumerate(_SNAPS):
+        if all(len(a) == len(b) and np.array_equal(a, b) for a, b in zip(snap, arrs)):
+            if n_:
+                _SNAPS.insert(0, _SNAPS.pop(n_))
+            return res
+    res: dict = {}
+    _SNAPS.insert(0, (tuple(np.array(a, copy=True) for a in arrs), res))
+    del _SNAPS[_SNAP_SLOTS:]
+    return res
+
+
+def mtf_touch(kind: str, mtf: pd.DataFrame):
+    """Memoised _mtf_touch_raw, keyed by the MTF bars and the setup kind."""
+    res = _results_for(mtf)
+    key = ("touch", kind)
+    if key not in res:
+        res[key] = _mtf_touch_raw(kind, mtf)
+    return res[key]
+
+
+def first_sweep_after(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
+    """Memoised _first_sweep_after_raw, keyed by the HTF bars and the touch time."""
+    res = _results_for(htf)
+    key = ("sweep", touch_time)
+    if key not in res:
+        res[key] = _first_sweep_after_raw(htf, touch_time)
+    return res[key]
+
+
+def htf_stage(htf: pd.DataFrame, start_time, floor: Optional[float]):
+    """Memoised _htf_stage_raw, keyed by the HTF bars, start and floor. Returns a fresh copy of the OCL dict."""
+    res = _results_for(htf)
+    key = ("stage", start_time, floor)
+    if key not in res:
+        got = _htf_stage_raw(htf, start_time, floor)
+        res[key] = None if got is None else (got[0], dict(got[1]), got[2])
+    got = res[key]
+    return None if got is None else (got[0], dict(got[1]), got[2])
 
 
 def run(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataFrame) -> Optional[CycleEvents]:

@@ -59,12 +59,36 @@ def read_json(name: str, default=None, *, strict: bool = False):
         return default
 
 
+# Set only inside a replay run (audit A12): path -> the text this run last wrote there. None means every write
+# happens, as in live trading.
+_LAST_WRITTEN: dict | None = None
+
+
+@contextmanager
+def skip_unchanged_writes():
+    """Replay only. Inside this block a write whose text equals the last text this run wrote to the same file
+    is skipped. The replay's state folder is private to the run, so nothing else can change the file between
+    writes. Live code never enters this block."""
+    global _LAST_WRITTEN
+    prev, _LAST_WRITTEN = _LAST_WRITTEN, {}
+    try:
+        yield
+    finally:
+        _LAST_WRITTEN = prev
+
+
 def write_json(name: str, obj) -> None:
     """Keeps the previous version as <name>.bak before replacing it (audit H3)."""
+    global _LAST_WRITTEN
     path = STATE_DIR / name
+    text = json.dumps(obj, indent=2, default=str)
+    if _LAST_WRITTEN is not None and _LAST_WRITTEN.get(path) == text and path.exists():
+        return
     if path.exists():
         shutil.copy2(path, path.with_name(name + ".bak"))
-    atomic_write_text(path, json.dumps(obj, indent=2, default=str))
+    atomic_write_text(path, text)
+    if _LAST_WRITTEN is not None:
+        _LAST_WRITTEN[path] = text
 
 
 class LockBusy(RuntimeError):

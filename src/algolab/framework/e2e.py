@@ -263,7 +263,8 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
         alerts.send = lambda text, *a, **k: recorded.append(text) or True
         spreads, commission = cost_model(symbols)
         sim = SimBroker(per, index, spreads, balance, ltf=tfs[0], commission_per_lot=commission)
-        out = asyncio.run(run_replay(sim, symbols, cfg, pcfg, warmup))   # always explicit: never the real config/prop.json
+        with ops_state.skip_unchanged_writes():                          # A12: private state folder, skip no-op writes
+            out = asyncio.run(run_replay(sim, symbols, cfg, pcfg, warmup))   # always explicit: never the real config/prop.json
         checks = check_invariants(sim, out["curve"], rules, cfg)
     finally:
         ops_state.STATE_DIR, alerts.send = old_state_dir, old_send
