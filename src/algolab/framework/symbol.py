@@ -8,6 +8,8 @@ import pandas as pd
 
 from algolab.framework.timeframe import TimeFrame
 
+GOLD_PIP = 0.1   # one gold pip = 10 cents (the MT5 point for XAUUSD is 0.01). Confirm against the broker spec.
+
 
 @dataclass(frozen=True)
 class ForexSymbol:
@@ -15,8 +17,12 @@ class ForexSymbol:
 
     @property
     def pip(self) -> float:
-        """Price size of one pip: 0.01 for JPY pairs, 0.0001 for the rest."""
+        """Price size of one pip: 0.01 for JPY pairs, 0.1 for gold (XAU, audit A11), 0.0001 for the rest.
+        Gold is quoted to cents, so the forex 0.0001 made every cost-in-pips setting about 1000 times too small."""
+        if self.name.startswith("XAU"):
+            return GOLD_PIP
         return 0.01 if "JPY" in self.name[:6] else 0.0001
+
 
     async def candles(self, adapter, timeframe: TimeFrame = TimeFrame.H4,
                       count: int = 300) -> pd.DataFrame:
