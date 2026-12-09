@@ -1,6 +1,6 @@
 {
-  "enabled": false,
-  "reason": "Framework is OFF until validated. Run the e2e replay and a backtest with the same settings, then set enabled to true. Prop rules are in config/prop.json and are separately enabled.",
+  "enabled": true,
+  "reason": "Framework enabled for seq_engulfing (trial 9, GBPUSD only) after the formal validation gate passed. DRY_RUN stays true. Prop rules are in config/prop.json and are separately enabled.",
   "timeframe": "M1",
   "cycle_interval_minutes": 1,
   "max_open": 3,
@@ -10,19 +10,21 @@
   "deviation_points": 20,
   "max_spread_atr": 1.0,
   "protect": {
-    "round_trip_cost_pips": 2.5
+    "round_trip_cost_pips": 2.5,
+    "atr_multiplier": 3.716367257412189,
+    "breakeven_rr": 1.2432625974987666
   },
   "strategies": [
     {
       "type": "seq_engulfing",
-      "enabled": false,
+      "enabled": true,
       "params": {
         "htf": "M5",
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 1.0,
-        "sizing_stop_buffer_pct": 0.05
+        "sizing_stop_atr_mult": 2.4084509670722305,
+        "sizing_stop_buffer_pct": 0.22793383853043725
       }
     },
     {
