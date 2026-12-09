@@ -36,6 +36,11 @@ class SimBroker:
         self.trades: list[dict] = []
         self.orders: list[dict] = []
         self._ticket = 1000
+        for sym in self.data:                         # fail closed: refuse a run that cannot convert P&L
+            try:
+                self._conversion_pair(sym)
+            except AdapterError as e:
+                raise ValueError(f"replay has no conversion to USD for {sym}: {e}") from e
 
     # ---- time ----
     def set_index(self, i: int) -> None:
@@ -49,14 +54,25 @@ class SimBroker:
     def _mid(self, sym: str) -> float:
         return self._ohlc(sym, self.ltf, self.i)[0]
 
-    def rate(self, sym: str) -> float:
-        """Account currency (USD) per unit of the pair's quote currency, at the current bar."""
+    def _conversion_pair(self, sym: str) -> tuple[str, bool] | None:
+        """The bar series that converts the quote currency of sym to USD, and whether it is quoted USD-first
+        (USDCAD: invert). None for a USD quote. Only the pairs in the replay data are used (audit A9)."""
         quote = sym[3:6]
         if quote == "USD":
+            return None
+        for pair, invert in ((f"USD{quote}", True), (f"{quote}USD", False)):
+            if pair in self.data and self.ltf in self.data[pair]:
+                return pair, invert
+        raise AdapterError(f"no USD conversion for quote {quote}: add USD{quote} or {quote}USD to the replay symbols")
+
+    def rate(self, sym: str) -> float:
+        """Account currency (USD) per unit of the pair's quote currency, at the current bar."""
+        conv = self._conversion_pair(sym)
+        if conv is None:
             return 1.0
-        if quote == "JPY":
-            return 1.0 / self._mid("USDJPY")
-        raise AdapterError(f"sim has no conversion for quote {quote}")
+        pair, invert = conv
+        mid = self._mid(pair)
+        return 1.0 / mid if invert else mid
 
     # ---- adapter surface used by the framework ----
     def tick(self, symbol: str) -> dict:
@@ -81,20 +97,16 @@ class SimBroker:
     async def candles(self, symbol: str, tf_name: str, count: int) -> pd.DataFrame:
         """Closed bars plus a forming row. The forming row carries only its OPEN, so no future data leaks."""
         df = self.data[symbol][tf_name]
-        if tf_name == self.ltf:
-            rows = df.iloc[: self.i + 1].copy()
-            pos = self.i
-        else:
-            pos = df.index.searchsorted(self.now, side="right") - 1
-            rows = df.iloc[: pos + 1].copy()
+        pos = self.i if tf_name == self.ltf else df.index.searchsorted(self.now, side="right") - 1
         if pos < 0:
             raise AdapterError(f"no {tf_name} bar for {symbol} at {self.now}")
+        # Copy only the window the caller reads, not the whole history (audit A12: this copy was the replay's
+        # largest cost). Same frame as before: the last `count` closed-or-forming bars up to pos.
+        rows = df.iloc[max(pos + 1 - count, 0): pos + 1].copy()
         o = float(df["open"].iloc[pos])
-        rows.iloc[-1, rows.columns.get_loc("high")] = o
-        rows.iloc[-1, rows.columns.get_loc("low")] = o
-        rows.iloc[-1, rows.columns.get_loc("close")] = o
-        rows.iloc[-1, rows.columns.get_loc("open")] = o
-        return rows.iloc[-count:]
+        hlc = [rows.columns.get_loc(c) for c in ("high", "low", "close")]
+        rows.iloc[-1, hlc] = o                        # the forming bar: its open is the only known price
+        return rows
 
     def market_order(self, symbol: str, side: str, lots: float, sl: float, tp: float,
                      magic: int, deviation: int) -> dict:
@@ -139,20 +151,26 @@ class SimBroker:
                             "entry": pos["price_open"], "exit": px, "pnl": net, "reason": reason})
 
     def intrabar(self, j: int) -> None:
-        """Broker stops and targets that fired inside bar j (its high and low)."""
+        """Broker stops and targets that fired inside bar j. A long closes on the bid (mid minus half the
+        spread), a short on the ask (mid plus half), so a stop triggers when that price reaches it (audit A8).
+        A stop that the bar opened through fills at the open (a gap), not at the stop. A target fills at its
+        price: no price improvement is credited on a gap, which is the conservative choice."""
         for t in list(self.positions):
             pos = self.positions.get(t)
             if pos is None:
                 continue
-            _, high, low, _ = self._ohlc(pos["symbol"], self.ltf, j)
-            if pos["side"] > 0:                       # long: stop below, target above
-                stop_hit = low <= pos["sl"]
-                tp_hit = pos["tp"] is not None and high >= pos["tp"]
-            else:                                     # short: stop above, target below
-                stop_hit = high >= pos["sl"]
-                tp_hit = pos["tp"] is not None and low <= pos["tp"]
+            o, high, low, _ = self._ohlc(pos["symbol"], self.ltf, j)
+            half = self.spreads[pos["symbol"]] / 2
+            if pos["side"] > 0:                       # long: stop below, target above, on the bid
+                stop_hit = low - half <= pos["sl"]
+                tp_hit = pos["tp"] is not None and high - half >= pos["tp"]
+                stop_px = min(o - half, pos["sl"])    # gapped through: the bid at the open
+            else:                                     # short: stop above, target below, on the ask
+                stop_hit = high + half >= pos["sl"]
+                tp_hit = pos["tp"] is not None and low + half <= pos["tp"]
+                stop_px = max(o + half, pos["sl"])
             if stop_hit:
-                self._close(t, pos["sl"], "DISASTER")
+                self._close(t, stop_px, "DISASTER")
             elif tp_hit:
                 self._close(t, pos["tp"], "TP")
 
@@ -180,6 +198,13 @@ class SimBroker:
         for t in reversed(self.trades):
             if t["ticket"] == int(ticket):
                 return float(t["pnl"])
+        return None
+
+    def closed_price(self, ticket: int) -> float | None:
+        """Exit price of a closed position (the fill the sim recorded), None while it is open."""
+        for t in reversed(self.trades):
+            if t["ticket"] == int(ticket):
+                return float(t["exit"])
         return None
 
     def close_all(self, reason: str) -> None:
