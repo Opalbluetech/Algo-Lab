@@ -15,7 +15,7 @@
   "strategies": [
     {
       "type": "seq_engulfing",
-      "enabled": true,
+      "enabled": false,
       "params": {
         "htf": "M5",
         "mtf": "M15",
@@ -27,7 +27,7 @@
     },
     {
       "type": "seq_engulfing_fail",
-      "enabled": true,
+      "enabled": false,
       "params": {
         "htf": "M5",
         "mtf": "M15",
@@ -39,7 +39,7 @@
     },
     {
       "type": "seq_ocl",
-      "enabled": true,
+      "enabled": false,
       "params": {
         "htf": "M5",
         "mtf": "M15",
@@ -51,7 +51,7 @@
     },
     {
       "type": "seq_ocl_sell_fail_top",
-      "enabled": true,
+      "enabled": false,
       "params": {
         "htf": "M5",
         "mtf": "M15",
@@ -63,7 +63,7 @@
     },
     {
       "type": "seq_ocl_sell_fail_bottom",
-      "enabled": true,
+      "enabled": false,
       "params": {
         "htf": "M5",
         "mtf": "M15",

@@ -63,23 +63,36 @@ def tf_file(data_dir: Path, symbol: str, tf: str) -> Path:
 
 
 def synthetic(symbol: str, n: int, seed: int, tfs: tuple[str, ...] = DEFAULT_TFS) -> dict[str, pd.DataFrame]:
+    """Random walk built at M1 when M1 is requested (the framework's LTF can be M1), otherwise at M5. Every
+    other timeframe is resampled from that base, so all of them show the same prices. n counts M5 bars: the base
+    series has n * (300 / base seconds) bars, and its per-bar volatility is scaled so each 5-minute span moves the
+    same as before."""
     start, vol = START.get(symbol, (1.0, 0.0004))
+    for tf in tfs:
+        if tf not in PANDAS_RULE and tf != "M1":
+            raise ValueError(f"synthetic data has no {tf}; use M1 or coarser")
+    base = "M1" if "M1" in tfs else "M5"
+    base_sec = TimeFrame(base).seconds
+    ratio = 300 // base_sec
+    m = n * ratio
+    bar_vol = vol / np.sqrt(ratio)
     rng = np.random.default_rng(seed + sum(map(ord, symbol)))
-    close = start + np.cumsum(rng.normal(0, vol, n))
+    close = start + np.cumsum(rng.normal(0, bar_vol, m))
     open_ = np.r_[close[0], close[:-1]]
-    high = np.maximum(open_, close) + rng.uniform(0, vol, n)
-    low = np.minimum(open_, close) - rng.uniform(0, vol, n)
-    idx = pd.date_range("2026-01-05 00:00", periods=n, freq="5min")
-    m5 = pd.DataFrame({"open": open_, "high": high, "low": low, "close": close}, index=idx)
+    high = np.maximum(open_, close) + rng.uniform(0, bar_vol, m)
+    low = np.minimum(open_, close) - rng.uniform(0, bar_vol, m)
+    rule = {"M1": "1min", **PANDAS_RULE}[base]
+    idx = pd.date_range("2026-01-05 00:00", periods=m, freq=rule)
+    fine = pd.DataFrame({"open": open_, "high": high, "low": low, "close": close}, index=idx)
     out = {}
     for tf in tfs:
-        if tf == "M5":
-            out[tf] = m5
+        if tf == base:
+            out[tf] = fine
         elif tf in PANDAS_RULE:
-            out[tf] = m5.resample(PANDAS_RULE[tf], label="left", closed="left").agg(
+            out[tf] = fine.resample(PANDAS_RULE[tf], label="left", closed="left").agg(
                 {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
         else:
-            raise ValueError(f"synthetic data has no {tf}; use M5 or coarser")
+            raise ValueError(f"synthetic data has no {tf}; use M1 or coarser")
     return out
 
 
