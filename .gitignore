@@ -20,3 +20,6 @@ prop_state.json
 # Build metadata from `pip install -e .` (regenerated on every install)
 *.egg-info/
 graphify-out/
+
+# Config backups written by the tools (audit A15): local only, never committed
+*.bak
