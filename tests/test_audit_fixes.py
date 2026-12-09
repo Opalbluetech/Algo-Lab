@@ -77,11 +77,11 @@ def test_lots_capped_and_zero_when_no_risk():
 # 3. journal and entry gate
 def test_journal_close_records_broker_pnl_and_r(state):
     journal.record_open(source="framework", strategy="ocl", symbol="EURUSD", side="BUY", ticket=7,
-                        lots=0.1, entry=1.10, sl=1.09, tp=None)
+                        lots=0.1, entry=1.10, sl=1.09, tp=None, risk=100.0)   # planned loss in USD (audit A5)
     ev = journal.record_close({"strategy": "ocl", "symbol": "EURUSD", "reason": "TRAIL",
-                               "price": 1.12, "ticket": 7, "pnl": 0.02})
-    assert ev["pnl"] == pytest.approx(0.02)
-    assert ev["r"] == pytest.approx(2.0)                       # risk was 0.01
+                               "price": 1.12, "ticket": 7, "pnl": 200.0})
+    assert ev["pnl"] == pytest.approx(200.0)
+    assert ev["r"] == pytest.approx(2.0)                       # 200 USD won on 100 USD planned risk
     assert ev["pnl_source"] == "broker" and ev["orphan"] is False
 
 

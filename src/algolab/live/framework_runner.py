@@ -242,6 +242,19 @@ def _record_risk(ad, rec: dict, account_ccy: str) -> float:
     return abs(entry - stop) * float(rec["volume"]) * size * rate
 
 
+def _planned_risk_money(ad, symbol: str, entry: float, stop: float, lots: float, account_ccy: str) -> float | None:
+    """Account-currency loss planned at the stop: |entry - stop| x lots x contract size x rate. The unit of R in the
+    journal (audit A5). None when the conversion or the spec is unknown (the journal then keeps no R)."""
+    try:
+        rate = quote_to_account_rate(ad, symbol, account_ccy)
+        size = float(ad.symbol_info(symbol)["contract_size"])
+    except (AdapterError, KeyError, TypeError, ValueError):
+        return None
+    if rate is None:
+        return None
+    return abs(float(entry) - float(stop)) * float(lots) * size * rate
+
+
 def open_exposure(ad, tracked: dict, groups: dict, account_ccy: str) -> tuple[float, float, int]:
     """(open stop risk, open lots, open position count) for the prop rules. Counts every tracked position."""
     risk = open_planned_risk(ad, groups, account_ccy)
@@ -380,11 +393,12 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                 rec, strategy=rec["strategy"], tf=obj.timeframe.value,
                 hold_bars=None if hold is None else int(hold))
         write_json(POSITIONS_STATE, tracked)
+        entry = float(rec.get("fill_price") or rec.get("entry") or 0.0)
         journal.record_open(source="framework", strategy=rec["strategy"], symbol=rec["symbol"],
                             side=rec["side"], ticket=rec.get("ticket"), lots=rec["lots"],
-                            entry=float(rec.get("fill_price") or rec.get("entry") or 0.0),
-                            sl=rec["sl"], tp=rec.get("tp") or None,
-                            setup=rec.get("group_id") if rec.get("ladder") else None)
+                            entry=entry, sl=rec["sl"], tp=rec.get("tp") or None,
+                            setup=rec.get("group_id") if rec.get("ladder") else None,
+                            risk=_planned_risk_money(ad, rec["symbol"], entry, rec["sl"], rec["lots"], account_ccy))
 
     def on_seen(key: str) -> None:
         keys = read_json(SEEN_STATE, {}, strict=True).get("keys", [])
