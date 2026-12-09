@@ -119,8 +119,10 @@ pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#
    <div><span>LLM tokens today</span><b id="k-tok">no data</b></div>
   </div></div><div class="cv"><canvas id="ce"></canvas><div class="d" id="ce-note"></div></div></div></section>
  <section class="pn guard"><h3>Live guards <span>fail closed</span></h3><div class="bd" id="gd" style="overflow:auto"></div></section>
- <section class="pn ring"><h3>Signals and orders <span>from the last cycle</span></h3><div class="bd" id="sig" style="overflow:auto"></div></section>
- <section class="pn tape"><h3>Trades <span>journal · R as recorded</span></h3><div class="bd" id="tb" style="overflow:auto"></div></section>
+ <section class="pn ring"><h3>Neural shell <span>data → strategies → gate → bot → order → accounts → symbols · real state</span></h3>
+  <div class="ringwrap"><div class="side" id="strats"></div><div class="cv"><canvas id="cr"></canvas></div>
+   <div class="side"><div class="card" style="flex:1;display:flex;flex-direction:column"><b>Scanner log</b><div class="log" id="log"></div></div></div></div></section>
+ <section class="pn tape"><h3>Execution tape <span>journal · broker P&amp;L only</span></h3><div class="bd" id="tb" style="overflow:auto"></div></section>
  <section class="pn risk"><h3>Risk use <span>kill switch figures</span></h3><div class="bd" id="rk" style="overflow:auto"></div></section>
  <section class="pn mc"><h3>Open positions</h3><div class="bd" id="opn" style="overflow:auto"></div></section>
 </div></div>
@@ -164,6 +166,41 @@ function drawEquity(rows){
   x.font='11px "JetBrains Mono",monospace';x.fillStyle='#5d7b94';x.textAlign='left';x.fillText('low '+lo.toFixed(2),4,h-4);
   x.textAlign='right';x.fillText('high '+hi.toFixed(2)+' · last '+ys[ys.length-1].toFixed(2),w-4,12);
 }
+/* Neural shell: one node per pipeline stage, coloured by state. Nothing is animated; the node state comes from h.neural. */
+const NSTATE={ok:'#2ee6a6',warn:'#ffb347',bad:'#ff4d6d',off:'#5d7b94',nodata:'#2a3a4c'};
+function drawRing(nodes){
+  const c=$('cr'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+  if(!nodes.length){x.font='12px sans-serif';x.fillStyle='#5d7b94';x.fillText('no data',8,16);return}
+  const n=nodes.length,pad=Math.min(48,w/(2*n)),step=(w-2*pad)/Math.max(n-1,1),cy=h/2;
+  x.strokeStyle='#17344d';x.lineWidth=1.5;x.beginPath();x.moveTo(pad,cy);x.lineTo(pad+step*(n-1),cy);x.stroke();
+  x.font='11px "JetBrains Mono",monospace';x.textAlign='center';
+  nodes.forEach((nd,i)=>{
+    const X=pad+step*i,col=NSTATE[nd.state]||NSTATE.nodata;
+    x.globalAlpha=.25;x.beginPath();x.arc(X,cy,11,0,Math.PI*2);x.fillStyle=col;x.fill();x.globalAlpha=1;
+    x.beginPath();x.arc(X,cy,6,0,Math.PI*2);x.fillStyle=col;x.fill();
+    x.fillStyle='#c3d8e8';x.fillText(nd.label,X,cy-18);
+    x.fillStyle='#5d7b94';x.fillText(String(nd.text||'no data').slice(0,22),X,cy+28);
+  });
+  x.textAlign='left';
+}
+/* Strategies from config/framework.json, with closed-trade figures from the journal. */
+function renderStrats(list){
+  const box=$('strats');box.replaceChildren();
+  if(!list.length){box.append(el('div',{class:'note',text:'no data: no strategies in config/framework.json'}));return}
+  list.forEach(s=>box.append(el('div',{class:'card',style:'border-color:'+(s.enabled?'var(--gr)':'var(--ln)')},[
+    el('b',{text:s.name+' '}),el('span',{class:'chip '+(s.enabled?'on':'warn'),text:s.enabled?'enabled':'disabled'}),
+    el('small',{text:s.trades+' closed · win '+(s.win_rate_pct==null?'no data':s.win_rate_pct+'%')+' · P&L '+money(s.pnl)}),
+    el('small',{text:'last: '+(s.last||'no data')})])));
+}
+/* Scanner log: the latest signals and framework decisions, newest first. */
+function renderLog(rows){
+  const box=$('log');box.replaceChildren();
+  if(!rows.length){box.append(el('div',{class:'note',text:'no data: no cycle has written a signal yet'}));return}
+  rows.forEach(r=>box.append(el('div',{},[el('span',{class:'d',text:r.time||'no data'}),document.createTextNode(' '),
+    el('b',{class:sideCls(r.side),text:(r.symbol||'no data')+' '+(r.side||'')}),document.createTextNode(' · '+(r.reason||'no data'))])));
+}
 function renderHome(h){
   const p=h.perf,nd=!h.has_data;
   setTxt('dryChip',h.dry_run?'DRY_RUN':'LIVE ORDERS',h.dry_run?'chip on':'chip bad');
@@ -189,7 +226,9 @@ function renderHome(h){
   row('Last cycle',ageText(h.as_of),'');
   h.halts.forEach(x=>g.append(el('div',{class:'note r',text:x})));
   if(nd)g.append(el('div',{class:'note',text:'no data: no cycle or trade has been recorded yet'}));
-  $('sig').replaceChildren(table(h.signals,[['time','time'],['symbol','symbol'],['side','side',sideCls],['reason','reason']]));
+  renderStrats(h.strategies||[]);
+  renderLog(h.signals||[]);
+  drawRing(h.neural||[]);
   $('tb').replaceChildren(table(h.trades,[['time','time'],['kind','kind'],['symbol','symbol'],['side','side',sideCls],['entry','entry'],['pnl','P&L',pnlCls],['R','R']]));
   $('opn').replaceChildren(table(h.positions,[['ticket','ticket'],['symbol','symbol'],['side','side',sideCls],['lots','lots'],['entry','entry'],['sl','sl'],['tp','tp']]));
   const r=$('rk');r.replaceChildren();
@@ -211,7 +250,8 @@ function renderUnavailable(msg){
   setTxt('trChip','NO LIVE DATA','chip bad');
   $('trChip').title=msg;
   KPI.forEach(id=>setTxt(id,'no data'));
-  ['gd','rk','tb','sig','opn'].forEach(id=>$(id).replaceChildren(el('div',{class:'note r',text:'no data: '+msg})));
+  ['gd','rk','tb','opn','strats','log'].forEach(id=>$(id).replaceChildren(el('div',{class:'note r',text:'no data: '+msg})));
+  drawRing([]);
   drawEquity([]);
 }
 async function refreshHome(){
