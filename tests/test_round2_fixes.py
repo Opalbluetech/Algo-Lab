@@ -1,3 +1,4 @@
+import time
 """Regression tests for the audit findings. Each test pins one specific failure that was found in the code."""
 import asyncio
 import json
@@ -312,7 +313,7 @@ def _mt5_for_orders(retcode, volume=None):
     return fake_mt5(
         symbol_info=lambda s: SimpleNamespace(filling_mode=2, volume_step=0.01, volume_min=0.01,
                                               volume_max=5.0, digits=5, trade_contract_size=100000),
-        symbol_info_tick=lambda s: SimpleNamespace(bid=1.0, ask=1.0001),
+        symbol_info_tick=lambda s: SimpleNamespace(bid=1.0, ask=1.0001, time=time.time()),
         order_send=lambda req: SimpleNamespace(retcode=retcode, order=5, price=1.0001,
                                                volume=volume, comment=""),
         TRADE_RETCODE_DONE=10009, TRADE_RETCODE_DONE_PARTIAL=10010,
@@ -323,6 +324,7 @@ def _mt5_for_orders(retcode, volume=None):
 def test_partial_fill_is_reported_with_the_volume_that_filled():
     ad = A.Mt5Adapter()
     ad.mt5 = _mt5_for_orders(10010, volume=0.3)
+    ad._server_offset = 0                       # C1: tick() needs the offset
     out = ad.market_order("EURUSD", "BUY", 0.5, 0.99, 0, 1, 20)
     assert out["volume"] == pytest.approx(0.3) and out["partial"] is True
 
@@ -330,6 +332,7 @@ def test_partial_fill_is_reported_with_the_volume_that_filled():
 def test_no_order_result_is_raised_as_unknown_state():
     ad = A.Mt5Adapter()
     ad.mt5 = _mt5_for_orders(10009)
+    ad._server_offset = 0                       # C1: tick() needs the offset
     ad.mt5.order_send = lambda req: None
     with pytest.raises(A.AdapterError, match="state unknown"):
         ad.market_order("EURUSD", "BUY", 0.5, 0.99, 0, 1, 20)
@@ -338,6 +341,7 @@ def test_no_order_result_is_raised_as_unknown_state():
 def test_partial_close_reports_the_volume_still_open():
     ad = A.Mt5Adapter()
     ad.mt5 = _mt5_for_orders(10010, volume=0.2)
+    ad._server_offset = 0                       # C1: tick() needs the offset
     with pytest.raises(A.PartialClose) as e:
         ad.close_position(9, "EURUSD", 1, 0.5, 1, 20)
     assert e.value.remaining == pytest.approx(0.3)

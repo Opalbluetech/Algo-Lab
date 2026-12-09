@@ -306,6 +306,35 @@ def flatten_orphans(ad, tracked: dict, *, magic: int, deviation: int, reason: st
     return events
 
 
+def cancel_pending(ad, *, magic: int, reason: str, dry_run: bool = False) -> list[int]:
+    """Cancel every resting (pending) order with this magic number (audit C3). Run on a prop FAILED or weekend
+    flatten BEFORE positions are closed, so a resting LIMIT cannot fill during the flatten. Returns the cancelled
+    tickets. A listing or cancel that fails leaves the order resting and raises a CRITICAL alert. In dry run
+    nothing is sent."""
+    cancelled: list[int] = []
+    try:
+        pending = ad.pending_orders_by_magic(magic)
+    except AdapterError as e:
+        log.critical("pending orders not listed on %s: %s", reason, e)
+        alerts.send(f"CRITICAL: pending orders could not be listed on {reason}: {e}. Resting orders may still "
+                    f"fill.", "CRITICAL", key=f"pending-list-{reason}", cooldown_min=15)
+        return cancelled
+    for order in pending:
+        ticket = int(order["ticket"])
+        if dry_run:
+            log.info("DRY_RUN: pending order %s (%s) would be cancelled on %s", ticket, order["symbol"], reason)
+            continue
+        try:
+            ad.cancel_order(ticket)
+        except AdapterError as e:
+            log.critical("pending order %s (%s) not cancelled on %s: %s", ticket, order["symbol"], reason, e)
+            alerts.send(f"CRITICAL: pending order {ticket} ({order['symbol']}) could not be cancelled on {reason}: "
+                        f"{e}. It may still fill.", "CRITICAL", key=f"pending-cancel-{ticket}", cooldown_min=15)
+            continue
+        cancelled.append(ticket)
+    return cancelled
+
+
 def flatten(ad, tracked: dict, *, magic: int, deviation: int, reason: str, dry_run: bool = False) -> list[dict]:
     """Close every tracked position now (prop-firm rule). Positions the broker already closed are
     recorded as BROKER_CLOSE and dropped. A position that could not be closed stays tracked."""

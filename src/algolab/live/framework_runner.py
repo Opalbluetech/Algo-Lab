@@ -603,6 +603,11 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         if why:
             # Audit C3: tracked positions and orphans (broker positions nothing tracks) are both closed.
             reason = "PROP" if FAILED in why else "WEEKEND"
+            # Audit C3: resting orders are cancelled first, so none can fill during the flatten.
+            positions.cancel_pending(ad, magic=cfg["magic"], reason=reason, dry_run=dry)
+            if FAILED in why:
+                # Owner decision: a FAILED account must not get peg top-ups. Their intent is dropped here.
+                peg.save_remainders([])
             if tracked:
                 events += positions.flatten(ad, tracked, magic=cfg["magic"],
                                             deviation=cfg["deviation_points"], reason=reason, dry_run=dry)

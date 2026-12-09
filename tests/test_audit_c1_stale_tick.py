@@ -77,3 +77,33 @@ def test_no_tick_time_fails_closed(monkeypatch):
 def test_limits_come_from_config():
     cfg = json.loads((A.ROOT / "config" / "live.json").read_text())
     assert cfg["max_tick_age_s"] == 5 and cfg["max_server_offset_h"] == 14
+
+
+# --- C1 gap: tick() itself must fail closed, so market_order, margin_for and sizing all inherit the check ---
+def _offset_known_adapter(monkeypatch, tick_time):
+    monkeypatch.setattr(A, "time", _Clock(UTC_NOW))
+    server_now = UTC_NOW + BROKER
+    ad = _adapter(server_now=server_now, tick_time=tick_time, bar_epoch=server_now)
+    ad._server_offset = BROKER                  # the offset was already computed this cycle
+    return ad
+
+
+def test_tick_refuses_a_stale_tick(monkeypatch):
+    ad = _offset_known_adapter(monkeypatch, tick_time=UTC_NOW + BROKER - 120)
+    with pytest.raises(A.AdapterError, match="stale"):
+        ad.tick("EURUSD")
+
+
+def test_tick_returns_a_fresh_tick(monkeypatch):
+    ad = _offset_known_adapter(monkeypatch, tick_time=UTC_NOW + BROKER - 1)
+    assert ad.tick("EURUSD") == {"bid": 1.1, "ask": 1.1001}
+
+
+def test_margin_for_refuses_a_stale_tick_and_never_asks_the_broker(monkeypatch):
+    ad = _offset_known_adapter(monkeypatch, tick_time=UTC_NOW + BROKER - 120)
+    asked = []
+    ad.mt5.ORDER_TYPE_BUY, ad.mt5.ORDER_TYPE_SELL = 0, 1
+    ad.mt5.order_calc_margin = lambda *a: asked.append(a) or 1.0
+    with pytest.raises(A.AdapterError, match="stale"):
+        ad.margin_for("EURUSD", "BUY", 0.1)
+    assert asked == []

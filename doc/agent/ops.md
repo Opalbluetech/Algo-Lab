@@ -19,7 +19,7 @@ Shared operations layer: state files, risk and drawdown, cycle lock, alerts, dat
 - A negative account age (clock skew) counts as stale.
 
 ## Open audit items (not re-verified against the code)
-- **C2**: `cycle_lock()` steals locks older than 10 min without checking the PID. No MT5 call timeouts.
+- **C2** (fixed, verified by `tests/test_audit_c2_lock.py` and `tests/test_adapter_timeouts.py`): `cycle_lock()` takes a lock only when its owner's PID is gone or its start time differs. Age is never a reason. Every MT5 call has a timeout (`mt5_call_timeout_s`, `live/adapter.py`), and a timed-out call fails closed.
 - **H3**: `read_json()` returns the default on decode error. A bad `risk.json` resets the drawdown peak. A bad positions file is overwritten with `{}`.
 - **M2**: `data_age_minutes()` uses the newest `*_HTF.csv` mtime across all symbols.
 - **M3**: `run_cycle()` sends ARMED alerts without checking validation.

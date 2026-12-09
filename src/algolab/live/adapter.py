@@ -392,10 +392,33 @@ class Mt5Adapter:
         return float(sum(float(d.price) * float(d.volume) for d in closing) / vol)
 
     def tick(self, symbol: str) -> dict:
+        """Current bid and ask. Fails closed (audit C1) when the tick is older than max_tick_age_s on the server
+        clock, or when the server offset is not known yet. Every price used for sizing, margin and orders goes
+        through here, so none of them can use a frozen feed."""
+        if self._server_offset is None:
+            raise AdapterError(f"tick({symbol}): server offset not computed; failing closed")
+        t = self._raw_tick(symbol)
+        server_time = float(_field(t, "time", default=0) or 0)
+        if server_time <= 0:
+            raise AdapterError(f"{symbol}: tick has no server time, failing closed")
+        age = self.server_now() - server_time
+        limit = _limits()["max_tick_age_s"]
+        if abs(age) > limit:
+            raise AdapterError(f"{symbol}: tick is {age:+.0f} s from server time (limit {limit:.0f} s; "
+                               f"offset from {self._offset_source}): stale feed, failing closed")
+        return {"bid": t.bid, "ask": t.ask}
+
+    def _quote_for_exit(self, symbol: str) -> dict:
+        t = self._raw_tick(symbol)
+        return {"bid": t.bid, "ask": t.ask}
+
+    def _raw_tick(self, symbol: str):
+        """The broker's last tick with no freshness check. Used only by close_position: a flatten must still
+        close positions on a stale feed (audit C3). The broker's deviation limit guards that fill."""
         t = self._sync(self.mt5.symbol_info_tick, symbol)
         if t is None:
             raise self._err(f"tick({symbol})")
-        return {"bid": t.bid, "ask": t.ask}
+        return t
 
     def _require_demo(self) -> None:
         """Plan 6.9: this project trades only on a demo account. Checked once per adapter, then cached.
@@ -588,6 +611,15 @@ class Mt5Adapter:
                         "tp": float(pos.tp), "volume": float(pos.volume)})
         return out
 
+    def pending_orders_by_magic(self, magic: int) -> list[dict]:
+        """Resting (pending) orders opened by this project (matching magic), e.g. peg LIMIT children (audit C3).
+        Raises on a terminal error: an unknown order list must not read as "none to cancel"."""
+        raw = self._sync(self.mt5.orders_get)
+        if raw is None:
+            raise self._err("orders_get")
+        return [{"ticket": int(o.ticket), "symbol": str(o.symbol)}
+                for o in raw if int(getattr(o, "magic", 0)) == int(magic)]
+
     def position_tickets(self, magic: int) -> set[int]:
         return {p["ticket"] for p in self.positions_by_magic(magic)}
 
@@ -595,7 +627,7 @@ class Mt5Adapter:
                        magic: int, deviation: int) -> dict:
         """Close an open position at market. A partial close raises PartialClose with the volume still open."""
         self._require_demo()
-        t = self.tick(symbol)
+        t = self._quote_for_exit(symbol)
         mt5 = self.mt5
         req = {
             "action": mt5.TRADE_ACTION_DEAL, "position": int(ticket), "symbol": symbol,

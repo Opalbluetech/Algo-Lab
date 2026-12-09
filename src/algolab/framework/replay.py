@@ -75,6 +75,10 @@ class SimBroker:
         return 1.0 / mid if invert else mid
 
     # ---- adapter surface used by the framework ----
+    def pending_orders_by_magic(self, magic: int) -> list[dict]:
+        """The simulated broker has no pending orders: the replay enters at market only (audit C3)."""
+        return []
+
     def tick(self, symbol: str) -> dict:
         mid = self._mid(symbol)
         half = self.spreads[symbol] / 2
