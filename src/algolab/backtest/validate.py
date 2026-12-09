@@ -89,10 +89,15 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0) -> dict:
                 "reasons": [f"real {'/'.join(tfs)} data missing for replay: {sorted(set(missing))[:5]}"]}
 
     defaults = {**REPLAY_DEFAULTS, **{k: cfg[k] for k in REPLAY_DEFAULTS if k in cfg}}
-    rep = run_e2e(symbols, bars=int(defaults["framework_replay_bars"]),
-                  seed=int(defaults["framework_replay_seed"]), data_dir=data,
-                  prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
-                  strategy_types=tuple(enabled), keep_fraction=keep_fraction)
+    try:
+        rep = run_e2e(symbols, bars=int(defaults["framework_replay_bars"]),
+                      seed=int(defaults["framework_replay_seed"]), data_dir=data,
+                      prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
+                      strategy_types=tuple(enabled), keep_fraction=keep_fraction)
+    except ValueError as e:
+        # Audit A9: the replay cannot convert a symbol's P&L to USD from the data it has. Not validatable.
+        return {"passed": False, "types": enabled, "trades": 0, "net": 0.0, "profit_factor": None,
+                "reasons": [f"replay cannot run: {e}"]}
     pnls = [float(t["pnl"]) for t in rep["trade_log"]]
     gains, losses = sum(x for x in pnls if x > 0), -sum(x for x in pnls if x <= 0)
     pf = round(gains / losses, 3) if losses > 0 else None
