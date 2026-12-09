@@ -100,7 +100,7 @@ def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float, *, ent
 
 
 def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
-               guard: PropGuard | None = None, now: datetime | None = None, exposure=None, news=()):
+               guard: PropGuard | None = None, now: datetime | None = None, exposure=None, news=(), caps=None):
     """Lots from the risk budget, risk converted to account currency, and prop limits applied.
 
     Structural stop (OCL, sl_price): the broker stop LEVEL is kept, distance measured from the live price,
@@ -171,6 +171,10 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
                                         open_risk=open_risk, open_lots=open_lots, news_windows=news)
             if not ok:
                 return {"skip": why}
+        if caps is not None and lots >= info["volume_min"]:
+            ok, why = caps(sym, lots, lots * risk_per_lot)            # audit A4/A7: personal caps, live
+            if not ok:
+                return {"skip": why}
         if lots < info["volume_min"]:
             return None                                  # Bot reports "size below broker minimum"
 
@@ -193,12 +197,12 @@ def _key(strategy_name: str, symbol: str) -> str:
     return f"{strategy_name}:{symbol}"
 
 
-def open_planned_risk(ad, groups: dict, account_ccy: str) -> float:
+def open_planned_risk(ad, groups: dict, account_ccy: str, symbol: str | None = None) -> float:
     """Account-currency risk planned by the open ladder groups: lots x distance to the HTF low x contract size
     x rate. If any conversion is unknown the total is infinite, so the buffer room is zero (fail closed)."""
     total = 0.0
     for g in groups.values():
-        if g.open_lots <= 0:
+        if g.open_lots <= 0 or (symbol is not None and g.symbol != symbol):
             continue
         # Audit A6: each child is priced at its broker stop (lots x (entry - stop)), not at the HTF low.
         dist = g.planned_loss_distance
@@ -263,16 +267,51 @@ def _planned_risk_money(ad, symbol: str, entry: float, stop: float, lots: float,
     return abs(float(entry) - float(stop)) * float(lots) * size * rate
 
 
-def open_exposure(ad, tracked: dict, groups: dict, account_ccy: str) -> tuple[float, float, int]:
-    """(open stop risk, open lots, open position count) for the prop rules. Counts every tracked position."""
-    risk = open_planned_risk(ad, groups, account_ccy)
+def open_exposure(ad, tracked: dict, groups: dict, account_ccy: str,
+                  symbol: str | None = None) -> tuple[float, float, int]:
+    """(open stop risk, open lots, open position count) for the prop rules. Counts every tracked position.
+    With symbol, only that instrument (the personal per-symbol caps, audit A4)."""
+    risk = open_planned_risk(ad, groups, account_ccy, symbol=symbol)
+    recs = [r for r in tracked.values() if symbol is None or r.get("symbol") == symbol]
     if risk == float("inf"):
-        return risk, 0.0, len(tracked)
+        return risk, 0.0, len(recs)
     lots = 0.0
-    for rec in tracked.values():
+    for rec in recs:
         lots += float(rec.get("volume") or 0.0)
         risk += _record_risk(ad, rec, account_ccy)
-    return risk, lots, len(tracked)
+    return risk, lots, len(recs)
+
+
+def personal_entry_check(ad, tracked: dict, groups: dict, account_ccy: str, equity: float, personal: PersonalRules,
+                         symbol: str, lots: float, risk_money: float | None) -> tuple[bool, str]:
+    """Personal account caps on ONE new order, checked against the exposure open at this moment (audit A4, A7).
+    - portfolio (the buffer room, live): open planned risk + this order <= portfolio_cap_pct of equity
+    - per symbol: the same for this instrument <= per_symbol_cap_pct of equity
+    - max_open_lots_per_instrument (null = not set): open lots on the instrument + this order <= the cap
+    Called for every order, so an order placed earlier in the same cycle already counts. Unknown open risk or
+    an unknown conversion blocks the order (fail closed)."""
+    if risk_money is None or not math.isfinite(risk_money):
+        return False, "order risk unknown (no account conversion or spec): fail closed"
+    open_risk, _, _ = open_exposure(ad, tracked, groups, account_ccy)
+    if not math.isfinite(open_risk):
+        return False, "open risk unknown (fail closed)"
+    portfolio_cap = personal.portfolio_cap_pct / 100.0 * equity
+    if open_risk + risk_money > portfolio_cap + 1e-6:
+        return False, (f"buffer room used: open risk {open_risk:.2f} + this order {risk_money:.2f} exceeds the "
+                       f"portfolio cap {portfolio_cap:.2f} ({personal.portfolio_cap_pct:g}% of equity)")
+    sym_risk, sym_lots, _ = open_exposure(ad, tracked, groups, account_ccy, symbol=symbol)
+    if not math.isfinite(sym_risk):
+        return False, f"open risk of {symbol} unknown (fail closed)"
+    sym_cap = personal.per_symbol_cap_pct / 100.0 * equity
+    if sym_risk + risk_money > sym_cap + 1e-6:
+        return False, (f"per-symbol risk cap: {symbol} open {sym_risk:.2f} + this order {risk_money:.2f} exceeds "
+                       f"{sym_cap:.2f} ({personal.per_symbol_cap_pct:g}% of equity)")
+    if personal.max_open_lots_per_instrument is not None:
+        cap = float(personal.max_open_lots_per_instrument)
+        if sym_lots + lots > cap + 1e-9:
+            return False, (f"max_open_lots_per_instrument: {symbol} open {sym_lots:g} + this order {lots:g} "
+                           f"exceeds {cap:g} lots")
+    return True, "ok"
 
 
 def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
@@ -335,9 +374,15 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
     groups = {} if groups is None else groups
     # Recomputed on every call, so an order placed earlier in the cycle counts against the next one.
     exposure = lambda: open_exposure(ad, tracked, groups, account_ccy)  # noqa: E731
+
+    def entry_caps(symbol: str, lots: float, risk_money: float | None) -> tuple[bool, str]:
+        if personal is None:
+            return False, "personal settings invalid: entry caps unknown (fail closed)"
+        return personal_entry_check(ad, tracked, groups, account_ccy, equity, personal, symbol, lots, risk_money)
+
     bot = Bot(adapter=ad, dry_run=p["dry_run"], max_open=cfg["max_open"],
               magic=cfg["magic"], deviation=cfg["deviation_points"],
-              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, exposure, news),
+              sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, exposure, news, caps=entry_caps),
               group_factory=make_group_factory(cfg, personal, groups), groups=groups)
     if entry_mode == "peg":                     # plan 6.10: live entries are bounded pegs; exits stay market
         rules = peg.PegRules.from_personal(personal) if personal is not None else None
@@ -362,6 +407,18 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
             return guard.check_entry(now, equity, n_open, 0.0, symbol=rec.get("symbol"),
                                      open_risk=open_risk, open_lots=open_lots, news_windows=news)
 
+        def personal_caps():
+            # Ladder children and top-ups carry their lots, entry and stop: priced here, against the live exposure.
+            # Other signals have no lots until the sizer runs, which applies the same check (see make_sizer).
+            if not (rec.get("ladder") or rec.get("remainder_id")):
+                return True, "ok"
+            sym = rec.get("symbol")
+            if not sym or any(rec.get(k) is None for k in ("lots", "entry", "sl")):
+                return False, "order has no lots, entry or stop: personal caps unknown (fail closed)"
+            lots = float(rec["lots"])
+            risk = _planned_risk_money(ad, sym, float(rec["entry"]), float(rec["sl"]), lots, account_ccy)
+            return entry_caps(sym, lots, risk)
+
         def session():
             # Plan 6.7 rule 4 (session part), for every entry in every account mode. Fail closed on an unknown spec.
             sym = rec.get("symbol")
@@ -378,6 +435,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
             checks.append(lambda: prev_gate(rec))
         if guard is not None:
             checks.append(prop_rules)
+        checks.append(personal_caps)
         return run_gates(checks)
 
     bot.gate = combined_gate
