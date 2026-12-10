@@ -210,11 +210,14 @@ def test_nudge_and_hill_climb_lock_symbol_timeframes_and_filter_names(market, ar
     assert all(best[k] == g[k] for k in locked)
 
 
-def test_live_refuses_multi_timeframe_genomes(market, args):
+def test_live_accepts_multi_timeframe_genomes_with_a_valid_hierarchy(market, args):
+    # Live runs higher-timeframe filters now (tests/test_discovered_mtf_live.py covers the parity and fail-closed
+    # behaviour). The hierarchy and the filter roles are still checked: the entry must sit below htf.
     eng = Engine(market, args, ltf="M15", pool=["M15", "H1", "H4"])
     g = _tf_genome(np.random.default_rng(9), eng.tfs, eng.symbols)
-    ok, why = live_compatible(g)
-    assert not ok and "multi-timeframe" in why
+    assert live_compatible(g, ltf="M15") == (True, "ok")
+    ok, why = live_compatible(g, ltf="H4")
+    assert not ok and "htf must be higher" in why
 
 
 # ---- end to end through the real entry point ------------------------------------------------------------

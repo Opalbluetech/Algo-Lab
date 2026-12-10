@@ -180,7 +180,7 @@ class Bot:
         results: list[dict] = []
         for s in self.strategies:
             try:
-                if isinstance(s, MultiTimeframeStrategy):
+                if isinstance(s, MultiTimeframeStrategy) or getattr(s, "uses_frames", False):
                     frames = {tf: await s.symbol.candles(self.adapter, tf, s.count)
                               for tf in s.timeframes}
                     sig = s.signal_frames(frames)
