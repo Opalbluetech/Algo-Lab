@@ -69,8 +69,16 @@ def test_timeframes_come_from_params_and_the_lower_one_is_the_bar_identity():
     assert s.timeframes == ("H1", "M15", "M5")
 
 
+def hm_passes(monkeypatch):
+    """The sequence tests check the trigger and stops. The Hilega-Milega gate has its own tests below, so here it
+    is set to pass on the synthetic frames."""
+    from algolab.framework.strategies.seq.strategies import SeqStrategy
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: True)
+
+
 @pytest.mark.parametrize("name", list(CASES))
-def test_trigger_emits_a_buy_signal_with_the_stop_inputs(name):
+def test_trigger_emits_a_buy_signal_with_the_stop_inputs(name, monkeypatch):
+    hm_passes(monkeypatch)
     kind, sweep = CASES[name]
     sig = strat(name).signal_frames(frames(kind, sweep))
     assert sig is not None, f"{name} should trigger"
@@ -86,7 +94,8 @@ def test_trigger_emits_a_buy_signal_with_the_stop_inputs(name):
         assert sig["htf_low"] is None and sig["sizing_stop"] is None   # no stop reference: no order (fail closed)
 
 
-def test_atr_on_the_touch_bar_is_the_one_used():
+def test_atr_on_the_touch_bar_is_the_one_used(monkeypatch):
+    hm_passes(monkeypatch)
     sig = strat("seq_engulfing").signal_frames(frames("egpattern_open"))
     closed = ltf_frame()
     assert sig["atr"] == pytest.approx(float(atr(closed, 14).iloc[29]))
@@ -157,7 +166,8 @@ def ladder_strat(kind_name, buffer_room=0.01):
     return s
 
 
-def test_ladder_path_emits_a_list_of_buys_with_the_htf_low_as_the_broker_stop():
+def test_ladder_path_emits_a_list_of_buys_with_the_htf_low_as_the_broker_stop(monkeypatch):
+    hm_passes(monkeypatch)
     frames_, t = ladder_case("egpattern_open")
     if frames_ is None:
         pytest.skip("no seeded touch")
@@ -193,3 +203,53 @@ def test_broker_stop_is_the_sizing_structure_term_so_lots_match_the_stop():
     assert sl < htf_low
     # sizing measures the stop distance as (entry - HTF L) + buffer: the broker stop is exactly that distance
     assert entry - sl == pytest.approx(sizing_stop(entry, htf_low, 1e-9, 0.0, buf))
+
+
+# ---- Hilega-Milega gate (HTF + MTF must agree with the side) -------------------------------------------
+
+def _hm_series(drift: float) -> pd.DataFrame:
+    """Seeded random walk with drift. Seed 0 gives a clean sign: +1 for a rising drift, -1 for a falling one.
+    The test checks the sign itself, so a change in the HM helper shows up here rather than silently."""
+    import numpy as np
+    from algolab.framework.strategies.indicators.hm import hm_direction
+    rng = np.random.default_rng(0)
+    close = 100 + np.cumsum(drift + rng.normal(0, 0.5, 400))
+    frame = pd.DataFrame({"close": close}, index=pd.date_range("2024-01-01", periods=400, freq="h"))
+    assert int(hm_direction(frame["close"].to_numpy(), 9, 3)[-1]) == (1 if drift > 0 else -1)
+    return frame
+
+
+UP, DOWN = _hm_series(0.2), _hm_series(-0.2)
+
+
+def test_hm_gate_passes_a_buy_when_htf_and_mtf_are_both_bullish():
+    assert strat("seq_engulfing").hm_confirms("BUY", UP, UP)
+
+
+def test_hm_gate_blocks_a_buy_when_either_layer_is_bearish():
+    s = strat("seq_engulfing")
+    assert not s.hm_confirms("BUY", UP, DOWN)            # mtf bearish
+    assert not s.hm_confirms("BUY", DOWN, UP)            # htf bearish
+    assert not s.hm_confirms("BUY", DOWN, DOWN)
+
+
+def test_hm_gate_for_a_sell_needs_bearish_and_fails_closed_on_empty_data():
+    s = strat("seq_engulfing")
+    assert s.hm_confirms("SELL", DOWN, DOWN)
+    assert not s.hm_confirms("SELL", UP, DOWN)
+    assert not s.hm_confirms("BUY", UP.iloc[:0], UP)     # no data: no confirmation
+
+
+def test_signal_is_blocked_when_hm_disagrees(monkeypatch):
+    from algolab.framework.strategies.seq.strategies import SeqStrategy
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: False)
+    assert strat("seq_engulfing").signal_frames(frames("egpattern_open")) is None
+
+
+def test_ladder_places_nothing_when_hm_disagrees(monkeypatch):
+    from algolab.framework.strategies.seq.strategies import SeqStrategy
+    frames_, _ = ladder_case("egpattern_open")
+    if frames_ is None:
+        pytest.skip("no seeded touch")
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: False)
+    assert ladder_strat("seq_engulfing").signal_frames(frames_) == []

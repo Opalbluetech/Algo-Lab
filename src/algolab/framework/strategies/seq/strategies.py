@@ -16,6 +16,7 @@ from typing import Optional
 import pandas as pd
 
 from algolab.backtest.engine import atr as atr_series
+from algolab.framework.strategies.indicators.hm import hm_direction
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.seq import sequence as Q
 from algolab.framework.strategies.ladder.book import LotSpec
@@ -52,7 +53,7 @@ class SeqStrategy(MultiTimeframeStrategy):
 
     def __init__(self, symbol, htf: str = "H1", mtf: str = "M15", ltf: str = "M5", count: int = 300,
                  atr_period: int = 14, sizing_stop_atr_mult: float = 1.0, sizing_stop_buffer_pct: float = 0.05,
-                 **extra):
+                 hm_rsi_period: int = 9, hm_ema_period: int = 3, **extra):
         super().__init__(symbol, ltf, count, htf=htf, mtf=mtf, ltf=ltf, atr_period=atr_period,
                          sizing_stop_atr_mult=sizing_stop_atr_mult,
                          sizing_stop_buffer_pct=sizing_stop_buffer_pct, **extra)
@@ -61,6 +62,8 @@ class SeqStrategy(MultiTimeframeStrategy):
         self.atr_period = int(atr_period)
         self.sizing_stop_atr_mult = float(sizing_stop_atr_mult)
         self.sizing_stop_buffer_pct = float(sizing_stop_buffer_pct)
+        self.hm_rsi_period = int(hm_rsi_period)     # Hilega-Milega gate (same defaults as the scanner)
+        self.hm_ema_period = int(hm_ema_period)
         self.entries = 0
         self.exits = 0
         self.ladder: LadderContext | None = None     # set by the runner; None = single-trigger signals
@@ -74,6 +77,8 @@ class SeqStrategy(MultiTimeframeStrategy):
             return self._ladder_signals(htf, mtf, ltf)
         got = Q.evaluate(self.kind, mtf, htf, ltf, fresh=True)
         if got is None:
+            return None
+        if not self.hm_confirms("BUY", htf, mtf):     # Hilega-Milega gate: fail closed
             return None
         atr_value = self._atr_at(ltf, got["trigger_time"])
         entry = got["entry"]
@@ -96,6 +101,8 @@ class SeqStrategy(MultiTimeframeStrategy):
         got = mtf_touch(self.kind, mtf)
         if got is None:
             return []
+        if not self.hm_confirms("BUY", htf, mtf):     # Hilega-Milega gate: no ladder orders without it
+            return []
         touch_time = got[0]
         atr_by_time = self._atr_map(ltf)
         orders = newest_orders(self.kind, mtf, htf, ltf, equity=lc.equity, spec=lc.spec,
@@ -110,6 +117,18 @@ class SeqStrategy(MultiTimeframeStrategy):
                  "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
                  "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
                 for o in orders]
+
+    def hm_confirms(self, side: str, htf: pd.DataFrame, mtf: pd.DataFrame) -> bool:
+        """Hilega-Milega directional confirmation on the HTF and the MTF closed bars: bullish (RSI above its EMA)
+        for a BUY, bearish for a SELL. Both layers must agree. Empty or undefined HM = no confirmation."""
+        want = 1 if side == "BUY" else -1
+        for frame in (htf, mtf):
+            if len(frame) == 0:
+                return False
+            direction = hm_direction(frame["close"].to_numpy(), self.hm_rsi_period, self.hm_ema_period)
+            if int(direction[-1]) != want:
+                return False
+        return True
 
     def _atr_map(self, ltf: pd.DataFrame) -> dict:
         """ATR by LTF bar time, from self.atr_cache. The ATR at a bar uses only that bar and the ones before it, so
