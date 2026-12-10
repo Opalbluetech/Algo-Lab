@@ -62,3 +62,33 @@ def lots_for_stop(equity: float, risk_fraction: float, stop_distance: float, rat
     if lots < min_lot - 1e-12:
         return 0.0, "below_min_lot"
     return lots, None
+
+
+def matrix_risk_factor(active_slots: int, enabled: bool = True) -> float:
+    """Per-trade risk multiplier for the N x M matrix (docs/DISCOVERY_MATRIX_PLAN.md section 6).
+
+    base_risk / sqrt(active_matrix_slots) when more than one slot is live, so concurrent fills on correlated
+    symbols stay inside the prop drawdown limits. One slot or none (for example the single live GBPUSD entry)
+    keeps 1.0, so single-entry sizing is unchanged. enabled=False (risk.json matrix_risk_scaling) also gives 1.0."""
+    if not enabled or active_slots <= 1:
+        return 1.0
+    return 1.0 / math.sqrt(active_slots)
+
+
+def scaled_lots(equity: float, base_fraction: float, risk_per_lot: float, max_lots: float, info: dict,
+                factor: float = 1.0) -> tuple[float, str | None]:
+    """Lots for a discovered entry at risk = equity x base_fraction x factor. Returns (lots, skip_reason).
+
+    Lots round DOWN to the broker's volume step and are capped at the broker's max. When the factor reduces the
+    risk and the result is below the broker's minimum lot, the trade is skipped, not bumped up to the minimum:
+    a minimum-lot order would exceed the scaled risk budget. With factor 1.0 this is the existing sizing exactly."""
+    step = float(info.get("volume_step") or 0.01)
+    vmin = float(info.get("volume_min") or step)
+    vmax = float(info.get("volume_max") or max_lots)
+    if not (equity > 0 and base_fraction > 0 and risk_per_lot > 0 and max_lots > 0 and factor > 0):
+        return 0.0, "invalid sizing inputs"
+    raw = min(equity * base_fraction * factor / risk_per_lot, max_lots)
+    lots = round(min(math.floor(raw / step + 1e-9) * step, vmax), 8)
+    if factor < 1.0 and lots < vmin:
+        return 0.0, "below_min_lot after matrix risk scaling"
+    return lots, None
