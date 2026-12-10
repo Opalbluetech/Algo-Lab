@@ -91,11 +91,27 @@ def test_same_seq_type_on_the_same_symbol_is_refused(root):
 
 
 def test_legacy_symbol_less_duplicates_are_still_refused(root):
-    _write(root, [seq("seq_ocl"), seq("seq_ocl", "EURUSD")])
-    assert IV.precheck_strategy(1) == 1                  # keyed entry: the symbol-less one is not its duplicate
     _write(root, [seq("seq_ocl"), seq("seq_ocl")])
     with pytest.raises(IV.ScopeError, match="appears 2 times"):
         IV.precheck_strategy(0)
+
+
+def test_symbol_less_entry_next_to_a_keyed_entry_of_the_same_type_is_refused(root):
+    """A symbol-less entry trades the keyed symbol too, so the pair double-trades. Refused in either order,
+    whether or not either entry is enabled."""
+    _write(root, [seq("seq_ocl"), seq("seq_ocl", "EURUSD", enabled=False)])
+    with pytest.raises(IV.ScopeError, match="both a symbol-less entry and a keyed"):
+        IV.precheck_strategy(0)
+    with pytest.raises(IV.ScopeError, match="both a symbol-less entry and a keyed"):
+        IV.precheck_strategy(1)
+    _write(root, [seq("seq_ocl", "EURUSD"), seq("seq_ocl")])
+    with pytest.raises(IV.ScopeError, match="both a symbol-less entry and a keyed"):
+        IV.precheck_strategy(1)
+
+
+def test_symbol_less_and_keyed_of_different_types_are_allowed(root):
+    _write(root, [seq("seq_ocl"), seq("seq_engulfing", "EURUSD")])
+    assert IV.precheck_strategy(0) == 0 and IV.precheck_strategy(1) == 1
 
 
 def test_a_keyed_entry_is_replayed_on_its_own_symbol_only(root, monkeypatch):
@@ -120,3 +136,52 @@ def test_a_symbol_less_entry_still_uses_the_enabled_symbols(root, monkeypatch):
     monkeypatch.setattr(V, "framework_replay", fake_replay)
     IV.validate_strategy(0)
     assert calls["symbols"] == ["GBPUSD"]               # from ops.json, as before
+
+
+# ---- the duplicate guard as a pure helper, and the select --apply refusal -------------------------
+
+def test_seq_clashes_only_names_types_with_both_a_bare_and_a_keyed_entry():
+    assert M.seq_clashes([seq("seq_ocl"), seq("seq_ocl", "EURUSD")]) == {"seq_ocl"}
+    assert M.seq_clashes([seq("seq_ocl", "EURUSD"), seq("seq_ocl", "GBPUSD")]) == set()
+    assert M.seq_clashes([seq("seq_ocl"), seq("seq_engulfing", "EURUSD")]) == set()
+    assert M.seq_clashes([seq("seq_ocl"), seq("seq_ocl", "EURUSD", enabled=False)]) == {"seq_ocl"}
+
+
+def test_seq_clashes_enabled_only_ignores_a_disabled_side():
+    strategies = [seq("seq_ocl"), seq("seq_ocl", "EURUSD", enabled=False)]
+    assert M.seq_clashes(strategies, enabled_only=True) == set()
+    strategies[1]["enabled"] = True
+    assert M.seq_clashes(strategies, enabled_only=True) == {"seq_ocl"}
+
+
+def test_select_apply_is_refused_while_keyed_seq_entries_exist(tmp_path, monkeypatch):
+    from algolab.optimize import selection as SEL
+    (tmp_path / "config").mkdir()
+    fw_path = tmp_path / "config" / "framework.json"
+    original = json.dumps({"enabled": False, "strategies": [seq("seq_ocl", "EURUSD"), seq("seq_engulfing")]})
+    fw_path.write_text(original)
+    monkeypatch.setattr(SEL, "ROOT", tmp_path)
+    monkeypatch.setattr(SEL, "load_framework_config", lambda: json.loads(fw_path.read_text()))
+    with pytest.raises(SEL.SelectRefused, match="seq_ocl"):
+        SEL.apply_selection(dry_run=False, cfg={"top_n": 1})
+    assert fw_path.read_text() == original                # refused before any write
+
+
+def test_select_dry_run_still_reports_with_keyed_seq_entries(monkeypatch):
+    from algolab.optimize import selection as SEL
+    fw = {"strategies": [seq("seq_ocl", "EURUSD")]}
+    monkeypatch.setattr(SEL, "load_framework_config", lambda: fw)
+    monkeypatch.setattr(SEL, "rank_strategies", lambda cfg: {})
+    monkeypatch.setattr(SEL, "now_utc", lambda: __import__("datetime").datetime(2026, 1, 1))
+    res = SEL.apply_selection(dry_run=True, cfg={"top_n": 1})
+    assert res["dry_run"] is True and res["changes"] == []
+
+
+def test_runner_builds_neither_side_of_an_enabled_clash_and_alerts(monkeypatch):
+    from algolab.live import framework_runner as FR
+    sent = []
+    monkeypatch.setattr(FR.alerts, "send", lambda msg, *a, **k: sent.append(msg))
+    cfg = FR.load_config() | {"enabled": True, "timeframe": "M5",
+                              "strategies": [seq("seq_ocl"), seq("seq_ocl", "EURUSD")]}
+    bot, objs = FR.build_bot(object(), {"dry_run": True}, ["EURUSD"], 10000, cfg, "USD", {}, personal=None)
+    assert objs == {} and sent and "seq_ocl" in sent[0]

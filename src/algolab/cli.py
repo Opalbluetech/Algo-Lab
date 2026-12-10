@@ -88,8 +88,12 @@ def cmd_dashboard(_) -> int:
 
 
 def cmd_select(args) -> int:
-    from algolab.optimize.selection import apply_selection
-    r = apply_selection(dry_run=not getattr(args, "apply", False))
+    from algolab.optimize.selection import SelectRefused, apply_selection
+    try:
+        r = apply_selection(dry_run=not getattr(args, "apply", False))
+    except SelectRefused as e:
+        print(f"select: {e}", file=sys.stderr)
+        return 2
     print(json.dumps({"top_n": r["top_n"], "keep": r["keep"],
                       "changes": r["changes"], "ranks": r["ranks"]},
                      indent=2, default=str))

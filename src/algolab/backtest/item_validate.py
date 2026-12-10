@@ -58,6 +58,11 @@ def precheck_strategy(index: int, pending: bool = False) -> int:
     if len(same) > 1:
         raise ScopeError(f"cannot validate strategy #{index} alone: {kind} appears {len(same)} times in "
                          f"framework.json (entries {same})")
+    # A symbol-less seq_* entry next to a keyed one of the same type would trade the keyed symbol twice.
+    if kind in matrix.seq_clashes(fw["strategies"]):
+        raise ScopeError(f"cannot validate strategy #{index}: {kind} has both a symbol-less entry and a keyed "
+                         f"(symbol) entry in framework.json. Remove one; a symbol-less entry double-trades the keyed "
+                         f"symbol.")
     _target_set(V.ROOT, pending)
     return index
 

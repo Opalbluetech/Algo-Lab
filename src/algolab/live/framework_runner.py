@@ -512,9 +512,17 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                             "WARNING", key=f"fw-skip-{rec['strategy']}-{rec['symbol']}", cooldown_min=60)
 
     bot.on_signal = notify
+    clashes = matrix.seq_clashes(cfg["strategies"], enabled_only=True)
     for entry_index, entry in enumerate(cfg["strategies"]):
         if not registry.enabled(entry):
             log.info("strategy %s disabled in config; skipped", entry.get("type"))
+            continue
+        if entry.get("type") in clashes:                  # fail closed: no entry of a clashing type trades
+            log.error("%s: symbol-less and keyed entries are both enabled (double trades); entry skipped",
+                      entry.get("type"))
+            alerts.send(f"framework: {entry.get('type')} has a symbol-less and a keyed entry enabled; "
+                        f"both skipped until one is disabled", "WARNING",
+                        key=f"fw-seq-clash-{entry.get('type')}", cooldown_min=1440)
             continue
         try:
             cls = registry.load(entry["type"])

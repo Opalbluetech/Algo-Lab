@@ -179,3 +179,20 @@ def live_slots(fw: dict, symbols) -> int:
         else:
             total += 1
     return total
+
+
+def seq_clashes(strategies, enabled_only: bool = False) -> set[str]:
+    """seq_* types that have a symbol-less entry AND a keyed entry in the same list.
+
+    A symbol-less entry trades every enabled symbol, so next to a keyed entry of the same type it trades that
+    entry's symbol too: two orders on one symbol. Entries are counted whether enabled or not unless enabled_only,
+    so validation can refuse the pair before either side is turned on."""
+    keyed, bare = set(), set()
+    for e in strategies or []:
+        if not isinstance(e, dict):
+            continue
+        kind = str(e.get("type", ""))
+        if not kind.startswith("seq_") or (enabled_only and e.get("enabled") is not True):
+            continue
+        (keyed if entry_symbol(e) else bare).add(kind)
+    return keyed & bare

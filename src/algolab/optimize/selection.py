@@ -30,10 +30,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from collections import defaultdict
 
 from statistics import NormalDist
 
+from algolab.framework import matrix
 from algolab.ops import alerts
 from algolab.ops.state import atomic_write_text, now_utc, write_json
 from algolab.profile import ROOT
@@ -119,11 +121,22 @@ def rank_strategies(cfg: dict | None = None) -> dict[str, dict]:
     return {name: _score(rs, cfg, z) for name, rs in by.items()}
 
 
+class SelectRefused(RuntimeError):
+    """--apply was refused before anything was written. The message says why."""
+
+
 def apply_selection(dry_run: bool = True, cfg: dict | None = None) -> dict:
     """Rank strategies, demote the weak, keep the top N. Writes framework.json
     enabled flags only when a change is warranted and not a dry run."""
     cfg = cfg or _config()
     fw = load_framework_config()
+    keyed = sorted({e["type"] for e in fw["strategies"]
+                    if str(e.get("type", "")).startswith("seq_") and matrix.entry_symbol(e)})
+    if keyed and not dry_run:
+        # Ranks are per strategy type, so --apply would set every keyed (type, symbol) entry to one flag.
+        raise SelectRefused(f"refusing --apply: keyed seq_* entries present for {', '.join(keyed)}. Selection "
+                            f"ranks by strategy type only and would corrupt them. Edit framework.json by hand, or "
+                            f"run without --apply to see the report.")
     ranks = rank_strategies(cfg)
 
     ranked = sorted(
@@ -193,7 +206,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true",
                     help="write framework.json (default: report only; the daily timer never applies)")
     args = ap.parse_args(argv)
-    result = apply_selection(dry_run=not args.apply)
+    try:
+        result = apply_selection(dry_run=not args.apply)
+    except SelectRefused as e:
+        print(f"algolab-select: {e}", file=sys.stderr)
+        return 2
     print(json.dumps(result, indent=2, default=str))
     REPORTS.mkdir(exist_ok=True)
     (REPORTS / "selection_latest.json").write_text(
