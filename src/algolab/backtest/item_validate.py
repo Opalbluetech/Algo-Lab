@@ -17,7 +17,7 @@ import json
 import sys
 
 from algolab.backtest import validate as V
-from algolab.framework import scope
+from algolab.framework import matrix, scope
 from algolab.framework.scope import ScopeError
 
 
@@ -52,7 +52,9 @@ def precheck_strategy(index: int, pending: bool = False) -> int:
     if not isinstance(index, int) or not 0 <= index < len(fw["strategies"]):
         raise ScopeError(f"no strategy #{index} in framework.json")
     kind = fw["strategies"][index]["type"]
-    same = [i for i, e in enumerate(fw["strategies"]) if e["type"] == kind]
+    key = matrix.entry_symbol(fw["strategies"][index])
+    # Uniqueness is by (type, symbol): one seq_* per symbol is fine, two symbol-less of one type are not.
+    same = [i for i, e in enumerate(fw["strategies"]) if e["type"] == kind and matrix.entry_symbol(e) == key]
     if len(same) > 1:
         raise ScopeError(f"cannot validate strategy #{index} alone: {kind} appears {len(same)} times in "
                          f"framework.json (entries {same})")
@@ -83,6 +85,9 @@ def validate_strategy(index: int, pending: bool = False) -> dict:
     base = V.item_base_fingerprint()
     key, fp = scope.strategy_fingerprint(root, index, base, tf)
     syms = scope.enabled_symbols(root, _ops_symbols())
+    own_symbol = matrix.entry_symbol(fw["strategies"][index])
+    if own_symbol:                           # a keyed entry is replayed on its own symbol only
+        syms = [own_symbol]
     res = V.framework_replay(cfg={}, symbols=syms, only_strategy=index, timeframe=tf)
     scope.record_result(root, key, fp, res["passed"], res["reasons"])
     return res

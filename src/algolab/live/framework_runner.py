@@ -102,7 +102,7 @@ def _ladder_plan(ad, rec: dict, info: dict, guard, max_margin_use: float, *, ent
 
 def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
                guard: PropGuard | None = None, now: datetime | None = None, exposure=None, news=(), caps=None,
-               matrix_scaling: bool = True):
+               matrix_scaling: bool = True, slots: int | None = None):
     """Lots from the risk budget, risk converted to account currency, and prop limits applied.
 
     Structural stop (OCL, sl_price): the broker stop LEVEL is kept, distance measured from the live price,
@@ -131,7 +131,7 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
                                 max_lots=cfg.get("max_lots"))
 
         # N x M matrix: risk per trade shrinks with the number of live matrix slots (docs plan section 6).
-        factor = matrix_risk_factor(matrix.active_slots(cfg), matrix_scaling)
+        factor = matrix_risk_factor(matrix.active_slots(cfg) if slots is None else slots, matrix_scaling)
         seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
         if seq_stop:
             if rec["sizing_stop"] is None:
@@ -390,7 +390,8 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
     bot = Bot(adapter=ad, dry_run=p["dry_run"], max_open=cfg["max_open"],
               magic=cfg["magic"], deviation=cfg["deviation_points"],
               sizer=make_sizer(ad, equity, cfg, account_ccy, guard, now, exposure, news, caps=entry_caps,
-                               matrix_scaling=(getattr(personal, "matrix_risk_scaling", True) if personal is not None else True)),
+                               matrix_scaling=(getattr(personal, "matrix_risk_scaling", True) if personal is not None else True),
+                               slots=matrix.live_slots(cfg, symbols)),
               group_factory=make_group_factory(cfg, personal, groups), groups=groups)
     if entry_mode == "peg":                     # plan 6.10: live entries are bounded pegs; exits stay market
         rules = peg.PegRules.from_personal(personal) if personal is not None else None
@@ -524,7 +525,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
             continue
         params = dict(entry.get("params", {}))
         strategy_tf = params.pop("timeframe", tf)
-        for s in symbols:
+        for s in matrix.entry_symbols(entry, symbols):    # a keyed seq_* entry is built for its own symbol only
             if issubclass(cls, MultiTimeframeStrategy):
                 obj = cls(ForexSymbol(s), **params)
             else:

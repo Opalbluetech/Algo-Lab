@@ -148,3 +148,34 @@ def expand_row(fw: dict, genome_entry: dict, symbols: list[str] | None = None) -
         fw.setdefault("strategies", []).append(_clone_for(genome_entry, key))
         added.append(len(fw["strategies"]) - 1)
     return added
+
+
+def entry_symbol(entry: dict) -> str:
+    """The optional top-level "symbol" of an entry (seq_* entries). Empty means not keyed: the entry runs on every
+    enabled symbol, as before. Discovered entries are not keyed here; they keep their own symbol in params."""
+    return str(entry.get("symbol") or "").strip().upper()
+
+
+def entry_symbols(entry: dict, symbols) -> list[str]:
+    """The enabled symbols an entry actually runs on: its own symbol if keyed and enabled, otherwise all of them."""
+    enabled = [str(s).strip().upper() for s in symbols]
+    key = entry_symbol(entry)
+    return [key] if key and key in enabled else ([] if key else enabled)
+
+
+def live_slots(fw: dict, symbols) -> int:
+    """Live slots for risk scaling: every enabled entry counts, once per symbol it trades on.
+    A keyed entry is one slot (or none when its symbol is not enabled). A symbol-less seq_* entry trades every
+    enabled symbol, so it counts once per symbol. A discovered entry carries its own symbol, so it counts once."""
+    total = 0
+    enabled = [str(s).strip().upper() for s in symbols]
+    for e in fw.get("strategies", []):
+        if not isinstance(e, dict) or e.get("enabled") is not True:
+            continue
+        if entry_symbol(e):
+            total += len(entry_symbols(e, enabled))
+        elif str(e.get("type", "")).startswith("seq_"):
+            total += len(enabled)
+        else:
+            total += 1
+    return total
