@@ -35,10 +35,11 @@ LIVE = json.loads((ROOT / "config" / "live.json").read_text())  # strategy.json 
 
 
 def load_symbols(ops: dict) -> list[str]:
-    exported = ROOT / "config" / "symbols.json"
-    if exported.exists():
-        return json.loads(exported.read_text())["forex"]
-    return ops["symbols"]
+    """Symbols that may trade this cycle: the ENABLED symbols in framework.json (single source of truth, plan
+    Phase 8). ops.json is only the seed and the fallback when framework.json has no symbols key yet.
+    config/symbols.json is the broker's list of what it offers, not a trading list, so it is no longer read here."""
+    from algolab.framework.scope import enabled_symbols
+    return enabled_symbols(ROOT, ops["symbols"])
 
 
 def guard(acct: AccountState, ops: dict) -> tuple[bool, str]:

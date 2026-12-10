@@ -33,7 +33,7 @@ import json
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,6 +42,7 @@ import pandas as pd
 
 # Live Hilega-Milega math (the same functions the live strategies use). Pure numpy, no MT5.
 from algolab.framework.strategies.indicators import hm_ema_series, hm_rsi_series
+from algolab.framework.timeframe import TimeFrame
 
 # --------------------------------------------------------------------------------------
 # numba is optional but makes everything ~10-20x faster.   pip install numba
@@ -698,6 +699,8 @@ FIB_FAMILIES = {"engulfing_ocl"}
 
 def live_compatible(genome) -> tuple[bool, str]:
     """Can the live bot run this genome as written? Returns (ok, reason)."""
+    if "mtf" in genome or "htf" in genome:
+        return False, "multi-timeframe genome (mtf/htf): live cannot run higher-timeframe filters yet"
     if genome.get("fam") in FIB_FAMILIES:
         return False, f"entry family {genome.get('fam')} uses a resting fib limit (live places market orders only)"
     if int(genome.get("hold", -1)) != SLTP_HOLD:
@@ -733,7 +736,99 @@ def _clip(v, spec):
     return int(round(v)) if kind == "i" else float(round(v, 2))
 
 
+# ---- Phase 7: timeframe genes. Hierarchy (owner rule): MTF > HTF > LTF, MTF is the HIGHEST. ----
+TF_ROLE_FILTERS = {   # same filter functions as LTF, minus session (an hour of day means nothing on HTF bars)
+    "m": {n: FILTERS[n] for n in ("none", "trend_ema", "adx_min", "adx_max", "vol_high", "vol_low", "rsi_align")},
+    "h": {n: FILTERS[n] for n in ("none", "trend_ema", "adx_min", "rsi_align")},
+}
+TF_KEYS = ("ltf", "mtf", "htf")
+
+
+def tf_seconds(tf):
+    return TimeFrame(str(tf).upper()).seconds
+
+
+def tf_hierarchy_ok(ltf, mtf, htf):
+    """MTF > HTF > LTF by bar length. Equal or inverted timeframes are refused."""
+    return tf_seconds(mtf) > tf_seconds(htf) > tf_seconds(ltf)
+
+
+def align_pos(ltf_index, htf_index, htf_seconds):
+    """For each LTF bar (by OPEN time): the position of the last HTF bar that had CLOSED at or before that open.
+    -1 = no completed HTF bar yet. This is the conservative no-lookahead rule (owner decision A)."""
+    htf_close = htf_index + pd.Timedelta(seconds=htf_seconds)
+    return np.asarray(htf_close.searchsorted(ltf_index, side="right")) - 1
+
+
+class AlignedInd:
+    """Higher-timeframe indicators mapped onto LTF bars through `pos`. Same method names as Ind, so the existing
+    filters run on it unchanged. Each mapped array is memoised. NaN where pos < 0 (no completed bar yet)."""
+
+    def __init__(self, src, pos):
+        self._src, self._pos, self._m = src, pos, {}
+
+    def _gather(self, x):
+        if isinstance(x, tuple):
+            return tuple(self._gather(v) for v in x)
+        xx = np.append(np.asarray(x, dtype=np.float64), np.nan)
+        return xx[self._pos]                      # pos == -1 picks the appended NaN
+
+    def _memo(self, key, fn):
+        v = self._m.get(key)
+        if v is None:
+            if len(self._m) > 1500:
+                self._m.clear()
+            v = fn()
+            self._m[key] = v
+        return v
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        attr = getattr(self._src, name)
+        if not callable(attr):
+            return self._memo((name,), lambda: self._gather(attr))
+
+        def call(*args):
+            return self._memo((name,) + args, lambda: self._gather(attr(*args)))
+        return call
+
+
+class TFSpace:
+    """Timeframe space of one LTF run: valid (mtf, htf) pairs drawn from the pool (owner decision B), and which
+    symbols have files for all three timeframes of each pair (decision C)."""
+
+    def __init__(self, ltf, pool, avail):
+        self.ltf = str(ltf).upper()
+        self.avail = {sym: set(tfs) for sym, tfs in avail.items()}
+        pool = [str(t).upper() for t in pool]
+        cand = [(m, h) for m in pool for h in pool if tf_hierarchy_ok(self.ltf, m, h)]
+        self.pairs = [(m, h) for m, h in cand if self.pair_symbols(m, h)]
+        self._cand = cand
+
+    def pair_symbols(self, mtf, htf):
+        return [sym for sym, tfs in self.avail.items() if {self.ltf, mtf, htf} <= tfs]
+
+    def dropped(self, mtf, htf):
+        """Symbols with an LTF file that lack the MTF or HTF file of this pair."""
+        return [sym for sym, tfs in self.avail.items() if self.ltf in tfs and not {mtf, htf} <= tfs]
+
+    def report(self):
+        lines = []
+        for m, h in self._cand:
+            miss = self.dropped(m, h)
+            if miss:
+                lines.append(f"   pair mtf={m} htf={h}: dropped symbols {miss} (missing files)")
+            if (m, h) not in self.pairs:
+                lines.append(f"   pair mtf={m} htf={h}: no symbol has all three files - not used")
+        lines.append(f"   usable (mtf, htf) pairs: {self.pairs or 'none'}")
+        return lines
+
+
 def repair(g):
+    _check_symbol(g)
+    if any(k in g for k in TF_KEYS):
+        _check_tf_genes(g)
     p, f = g["p"], g["fam"]
     if f in ("ema_cross", "macd_cross"):
         p["slow"] = max(p["slow"], p["fast"] + 3)
@@ -750,12 +845,75 @@ def repair(g):
         if not isinstance(g["fp"].get(k), (int, float)) or g["fp"][k] is None:
             g["fp"][k] = (spec[1] + spec[2]) / 2.0   # midpoint fallback
         g["fp"][k] = _clip(g["fp"][k], spec)
+    _repair_tf_filter(g, "m")
+    _repair_tf_filter(g, "h")
     for k, spec in EXIT_SPACE.items():
         g[k] = _clip(g[k], spec)
     return g
 
 
-def random_genome(rng, fw):
+def _check_tf_genes(g):
+    """Fail closed: a multi-timeframe genome needs ltf, mtf and htf, with mtf > htf > ltf."""
+    if any(k not in g for k in TF_KEYS):
+        raise ValueError(f"multi-timeframe genome needs {TF_KEYS}, has {sorted(k for k in TF_KEYS if k in g)}")
+    if not tf_hierarchy_ok(g["ltf"], g["mtf"], g["htf"]):
+        raise ValueError(f"timeframe hierarchy violated: need mtf > htf > ltf, got "
+                         f"mtf={g['mtf']} htf={g['htf']} ltf={g['ltf']}")
+
+
+def _repair_tf_filter(g, role):
+    name_k, p_k = ("mflt", "mfp") if role == "m" else ("hflt", "hfp")
+    if name_k not in g:
+        return
+    table = TF_ROLE_FILTERS[role]
+    if g[name_k] not in table:
+        raise ValueError(f"{name_k} {g[name_k]!r} is not an allowed filter for this timeframe")
+    space = table[g[name_k]]["space"]
+    if not isinstance(g.get(p_k), dict) or set(g[p_k]) != set(space):
+        g[p_k] = {}
+    for k, spec in space.items():
+        if not isinstance(g[p_k].get(k), (int, float)) or g[p_k][k] is None:
+            g[p_k][k] = (spec[1] + spec[2]) / 2.0
+        g[p_k][k] = _clip(g[p_k][k], spec)
+
+
+def _draw_symbol(symbols, sw, rng):
+    """Draw one symbol from `symbols`. sw = optional weights aligned with symbols (default uniform)."""
+    p = None
+    if sw is not None:
+        w = np.asarray(sw, float)
+        p = w / w.sum()
+    return str(rng.choice(list(symbols), p=p))
+
+
+def _check_symbol(g):
+    """Fail closed: a genome's symbol, when present, must be a non-empty string."""
+    if "symbol" in g and not (isinstance(g["symbol"], str) and g["symbol"]):
+        raise ValueError(f"genome symbol must be a non-empty string, got {g['symbol']!r}")
+
+
+def _subset_weights(all_syms, sw, subset):
+    if sw is None or all_syms is None:
+        return None
+    return [sw[list(all_syms).index(s)] for s in subset]
+
+
+def _tf_genes(rng, tfs, symbols, sw):
+    """A (mtf, htf) pair from the pool, and a symbol that has files for all three timeframes of that pair."""
+    mtf, htf = tfs.pairs[int(rng.integers(len(tfs.pairs)))]
+    subset = tfs.pair_symbols(mtf, htf)
+    sym = _draw_symbol(subset, _subset_weights(symbols, sw, subset), rng)
+    return dict(ltf=tfs.ltf, mtf=mtf, htf=htf, symbol=sym)
+
+
+def _tf_filters(rng):
+    mf = str(rng.choice(list(TF_ROLE_FILTERS["m"])))
+    hf = str(rng.choice(list(TF_ROLE_FILTERS["h"])))
+    return dict(mflt=mf, mfp=rand_params(TF_ROLE_FILTERS["m"][mf]["space"], rng),
+                hflt=hf, hfp=rand_params(TF_ROLE_FILTERS["h"][hf]["space"], rng))
+
+
+def random_genome(rng, fw, symbols=None, sw=None, tfs=None):
     fam = str(rng.choice(FAM_NAMES, p=fw))
     flt = str(rng.choice(FLT_NAMES, p=FLT_P))
     g = dict(fam=fam, p=rand_params(FAMILIES[fam]["space"], rng),
@@ -763,23 +921,45 @@ def random_genome(rng, fw):
              sl=_rand_val(EXIT_SPACE["sl"], rng), tp=_rand_val(EXIT_SPACE["tp"], rng),
              hold=_rand_val(EXIT_SPACE["hold"], rng),
              dir=int(rng.choice([0, 1, -1], p=[0.6, 0.2, 0.2])))
+    if tfs is not None:
+        g.update(_tf_genes(rng, tfs, symbols, sw))
+        g.update(_tf_filters(rng))
+    elif symbols:
+        g["symbol"] = _draw_symbol(symbols, sw, rng)
     return repair(g)
 
 
-def _pinned_genome(pin, rng):
+def _pinned_genome(pin, rng, symbols=None, sw=None, tfs=None):
     g = dict(fam=pin, p=rand_params(FAMILIES[pin]["space"], rng),
              flt=str(rng.choice(FLT_NAMES, p=FLT_P)), fp=None,
              sl=_rand_val(EXIT_SPACE["sl"], rng), tp=_rand_val(EXIT_SPACE["tp"], rng),
              hold=_rand_val(EXIT_SPACE["hold"], rng),
              dir=int(rng.choice([0, 1, -1], p=[0.6, 0.2, 0.2])))
+    if tfs is not None:
+        g.update(_tf_genes(rng, tfs, symbols, sw))
+        g.update(_tf_filters(rng))
+    elif symbols:
+        g["symbol"] = _draw_symbol(symbols, sw, rng)
     return repair(g)
 
 
-def valid_genome(g):
+def valid_genome(g, symbols=None, tfs=None):
     try:
-        return (g["fam"] in FAMILIES and g["flt"] in FILTERS and
-                set(g["p"]) == set(FAMILIES[g["fam"]]["space"]) and
-                set(g["fp"]) == set(FILTERS[g["flt"]]["space"]))
+        ok = (g["fam"] in FAMILIES and g["flt"] in FILTERS and
+              set(g["p"]) == set(FAMILIES[g["fam"]]["space"]) and
+              set(g["fp"]) == set(FILTERS[g["flt"]]["space"]))
+        if any(k in g for k in TF_KEYS) or tfs is not None:
+            ok = ok and all(k in g for k in TF_KEYS) and tf_hierarchy_ok(g["ltf"], g["mtf"], g["htf"])
+            ok = ok and g.get("mflt") in TF_ROLE_FILTERS["m"] and g.get("hflt") in TF_ROLE_FILTERS["h"]
+            ok = ok and set(g.get("mfp") or {}) == set(TF_ROLE_FILTERS["m"][g["mflt"]]["space"])
+            ok = ok and set(g.get("hfp") or {}) == set(TF_ROLE_FILTERS["h"][g["hflt"]]["space"])
+            if tfs is not None:
+                ok = ok and (g["mtf"], g["htf"]) in tfs.pairs and g.get("symbol") in tfs.pair_symbols(g["mtf"], g["htf"])
+        if symbols is not None:
+            ok = ok and g.get("symbol") in symbols
+        elif "symbol" in g:
+            ok = ok and isinstance(g["symbol"], str) and bool(g["symbol"])
+        return bool(ok)
     except Exception:
         return False
 
@@ -803,23 +983,32 @@ def numeric_keys(g):
         keys.append(("p", k, spec))
     for k, spec in FILTERS[g["flt"]]["space"].items():
         keys.append(("fp", k, spec))
+    if "mflt" in g:
+        for k, spec in TF_ROLE_FILTERS["m"][g["mflt"]]["space"].items():
+            keys.append(("mp", k, spec))
+    if "hflt" in g:
+        for k, spec in TF_ROLE_FILTERS["h"][g["hflt"]]["space"].items():
+            keys.append(("hp", k, spec))
     for k, spec in EXIT_SPACE.items():
         keys.append(("x", k, spec))
     return keys
 
 
+_SEC_KEY = {"p": "p", "fp": "fp", "mp": "mfp", "hp": "hfp"}
+
+
 def _get(g, sec, k):
-    return g[k] if sec == "x" else g[sec][k]
+    return g[k] if sec == "x" else g[_SEC_KEY[sec]][k]
 
 
 def _set(g, sec, k, v):
     if sec == "x":
         g[k] = v
     else:
-        g[sec][k] = v
+        g[_SEC_KEY[sec]][k] = v
 
 
-def mutate(g, rng, rate, fw, pinned_fam=None):
+def _mutate_genes(g, rng, rate, fw, pinned_fam=None):
     g = copy.deepcopy(g)
     if pinned_fam is None and rng.random() < rate * 0.15:
         fam = str(rng.choice(FAM_NAMES, p=fw))
@@ -827,6 +1016,10 @@ def mutate(g, rng, rate, fw, pinned_fam=None):
     if rng.random() < rate * 0.15:
         flt = str(rng.choice(FLT_NAMES, p=FLT_P))
         g["flt"], g["fp"] = flt, rand_params(FILTERS[flt]["space"], rng)
+    for name_k, p_k, table in (("mflt", "mfp", TF_ROLE_FILTERS["m"]), ("hflt", "hfp", TF_ROLE_FILTERS["h"])):
+        if name_k in g and rng.random() < rate * 0.15:
+            nm = str(rng.choice(list(table)))
+            g[name_k], g[p_k] = nm, rand_params(table[nm]["space"], rng)
     for sec, k, spec in numeric_keys(g):
         if rng.random() < rate:
             _set(g, sec, k, _perturb(_get(g, sec, k), spec, rng, 0.15))
@@ -835,7 +1028,39 @@ def mutate(g, rng, rate, fw, pinned_fam=None):
     return repair(g)
 
 
-def crossover(a, b, rng, pinned_fam=None):
+def mutate(g, rng, rate, fw, pinned_fam=None, symbols=None, sw=None, tfs=None):
+    """Gene mutation. Single timeframe: symbol re-draw at rate * 0.15 (phase 1). Multi timeframe: move to another
+    valid (mtf, htf) pair at rate * 0.15, or keep the pair and move to another symbol with files for it."""
+    out = _mutate_genes(g, rng, rate, fw, pinned_fam)
+    if tfs is None:
+        if symbols and len(symbols) > 1 and "symbol" in out and rng.random() < rate * 0.15:
+            out["symbol"] = _draw_symbol(symbols, sw, rng)
+    elif "mtf" in out:
+        if rng.random() < rate * 0.15:
+            out.update(_tf_genes(rng, tfs, symbols, sw))
+        elif rng.random() < rate * 0.15:
+            subset = tfs.pair_symbols(out["mtf"], out["htf"])
+            out["symbol"] = _draw_symbol(subset, _subset_weights(symbols, sw, subset), rng)
+    return repair(out)
+
+
+def _cross_tf(c, a, b, rng):
+    """Timeframe genes in crossover. The pair travels with its symbol (the symbol must have files for the pair).
+    The MTF and HTF filters are each inherited on their own, like the other filters."""
+    if not all("mtf" in x for x in (a, b, c)):
+        return
+    if (a["mtf"], a["htf"]) != (b["mtf"], b["htf"]) and rng.random() < 0.5:
+        c["mtf"], c["htf"], c["symbol"] = b["mtf"], b["htf"], b["symbol"]
+    for name_k, p_k in (("mflt", "mfp"), ("hflt", "hfp")):
+        if a[name_k] == b[name_k]:
+            for k in c[p_k]:
+                if rng.random() < 0.5:
+                    c[p_k][k] = b[p_k][k]
+        elif rng.random() < 0.5:
+            c[name_k], c[p_k] = b[name_k], copy.deepcopy(b[p_k])
+
+
+def _crossover_genes(a, b, rng, pinned_fam=None):
     c = copy.deepcopy(a)
     if pinned_fam is not None:
         if a["flt"] == b["flt"]:
@@ -847,6 +1072,7 @@ def crossover(a, b, rng, pinned_fam=None):
         for k in ("sl", "tp", "hold", "dir"):
             if rng.random() < 0.5:
                 c[k] = b[k]
+        _cross_tf(c, a, b, rng)
         return repair(c)
     if a["fam"] == b["fam"]:
         for k in c["p"]:
@@ -863,14 +1089,29 @@ def crossover(a, b, rng, pinned_fam=None):
     for k in ("sl", "tp", "hold", "dir"):
         if rng.random() < 0.5:
             c[k] = b[k]
+    _cross_tf(c, a, b, rng)
     return repair(c)
 
 
+def crossover(a, b, rng, pinned_fam=None):
+    """Gene crossover. Single timeframe: the symbol swaps independently (phase 1). Multi timeframe: the symbol
+    travels with its (mtf, htf) pair, and is inherited on its own only when both parents share that pair."""
+    c = _crossover_genes(a, b, rng, pinned_fam)
+    if "mtf" in c:
+        if "mtf" in b and (a["mtf"], a["htf"]) == (b["mtf"], b["htf"]) and rng.random() < 0.5:
+            c["symbol"] = b["symbol"]
+        return c
+    if "symbol" in b and ("symbol" not in a or rng.random() < 0.5):
+        c["symbol"] = b["symbol"]
+    return c
+
+
 def nudge(g, rng, mag=0.15):
-    """Small random change of every numeric gene - used for robustness testing."""
+    """Small random change of every numeric gene - used for robustness testing. Symbol, timeframes and filter
+    names are not numeric, so they are never changed (owner decision E)."""
     g = copy.deepcopy(g)
     for sec, k, spec in numeric_keys(g):
-        if spec == INV:
+        if spec == INV or spec[1] == spec[2]:      # flags and fixed genes are never nudged
             continue
         v = _get(g, sec, k)
         nv = v * (1.0 + rng.uniform(-mag, mag))
@@ -886,8 +1127,11 @@ def describe(g):
     p = ", ".join(f"{k}={v}" for k, v in g["p"].items())
     f = ", ".join(f"{k}={v}" for k, v in g["fp"].items())
     d = {0: "long+short", 1: "long only", -1: "short only"}[g["dir"]]
+    tf = ""
+    if "mtf" in g:
+        tf = (f" | ltf {g['ltf']} htf {g['htf']} mtf {g['mtf']} | mflt {g['mflt']} hflt {g['hflt']}")
     return (f"{g['fam']}({p}) | filter {g['flt']}({f}) | SL {g['sl']}xATR TP {g['tp']}xATR "
-            f"hold<={g['hold']} bars | {d}")
+            f"hold<={g['hold']} bars | {d}{tf}")
 
 
 # ======================================================================================
@@ -901,56 +1145,228 @@ class Data:
     cost: float          # round-trip cost in PRICE units (spread*mult + commission)
     note: str = ""
     window: str = ""
+    seal_at: object = None      # first SEALED bar time of this file (None for demo data)
 
     @property
     def key(self):
         return f"{self.symbol}|{self.tf}"
 
 
+@dataclass
+class SymbolView:
+    """One symbol's arrays inside a market: data, indicators, ATR, split ranges and cost. For multi-timeframe runs
+    also the higher timeframes: tf -> (Ind on bars that closed by the shared seal, position of the last completed
+    higher bar for each LTF bar)."""
+    data: Data
+    ind: Ind
+    atr: np.ndarray
+    seg: dict
+    cost: float
+    index: object = None
+    higher: dict = field(default_factory=dict)
+    aligned_cache: dict = field(default_factory=dict)
+
+    def aligned(self, tf):
+        if tf not in self.aligned_cache:
+            ind, pos = self.higher[tf]            # KeyError: this symbol has no usable file for tf
+            self.aligned_cache[tf] = AlignedInd(ind, pos)
+        return self.aligned_cache[tf]
+
+
+def _legacy_seg(n):
+    """Single-symbol split: 60/20/20 by bar index (unchanged from before the symbol gene)."""
+    a_, b_ = int(n * 0.6), int(n * 0.8)
+    return dict(train=(0, a_), val=(a_, b_), test=(b_, n), dev=(0, b_), all=(0, n))
+
+
+def shared_window(datas):
+    """Common time window for several symbols of ONE timeframe (plan Phase 2, decision 4).
+    End = the EARLIEST per-file seal time, so no bar that any per-file rule seals is ever read.
+    Start = the LATEST first bar, so every symbol has data in every split."""
+    if any(d.seal_at is None for d in datas):
+        raise ValueError("multi-symbol run needs each file's seal time (load with load_csv_datasets)")
+    t_end = min(d.seal_at for d in datas)
+    t_start = max(d.df.index[0] for d in datas)
+    if t_end <= t_start:
+        raise ValueError("the symbols share no time window before the sealed data")
+    return t_start, t_end
+
+
+def _aligned_seg(idx, t_start, t_end):
+    """TRAIN 60 / VAL 20 / TEST 20 by TIME over the shared window, so every symbol's split covers the same dates.
+    Bars before t_start only warm up the indicators; no gate reads them."""
+    span = t_end - t_start
+    t1, t2 = t_start + span * 0.6, t_start + span * 0.8
+    s0, s1, s2, s3 = (int(idx.searchsorted(t, side="left")) for t in (t_start, t1, t2, t_end))
+    return dict(train=(s0, s1), val=(s1, s2), test=(s2, s3), dev=(s0, s2), all=(s0, s3))
+
+
+def _make_view(d, bounds):
+    df = d.df if bounds is None else d.df[d.df.index < bounds[1]]
+    I = Ind(df)
+    if bounds is None:
+        seg = _legacy_seg(len(df))
+    else:
+        seg = _aligned_seg(df.index, bounds[0], bounds[1])
+        short = [k for k in ("train", "val", "test") if seg[k][1] - seg[k][0] < 300]
+        if short:
+            raise ValueError(f"{d.symbol}: split(s) {short} have under 300 bars in the shared window")
+    return SymbolView(d, I, I.atr(14), seg, float(d.cost), index=df.index)
+
+
+def _apply_tf_filters(g, s_, ctx):
+    """Apply the genome's MTF and HTF filters to a signal array (returns a new array)."""
+    s_ = s_.copy()
+    for role, name_k, p_k in (("m", "mflt", "mfp"), ("h", "hflt", "hfp")):
+        if name_k not in g:
+            continue
+        fl = TF_ROLE_FILTERS[role][g[name_k]]["fn"](ctx["mtf" if role == "m" else "htf"], g[p_k])
+        if fl is not None:
+            lm, sm = fl
+            s_[(s_ > 0) & ~lm] = 0
+            s_[(s_ < 0) & ~sm] = 0
+    return s_
+
+
+def _sig_fill_with(I, g, ctx=None):
+    """(signal, fill) for genome g on indicator cache I. Pure: used by Engine and the live API. Multi-timeframe
+    genomes need ctx (Engine.tf_ctx); the live API has none, so it refuses them."""
+    out = FAMILIES[g["fam"]]["fn"](I, g["p"])
+    s_, fill = out if isinstance(out, tuple) else (out, None)
+    s_ = s_.copy()
+    if g["dir"] == 1:
+        s_[s_ < 0] = 0
+    elif g["dir"] == -1:
+        s_[s_ > 0] = 0
+    fl = FILTERS[g["flt"]]["fn"](I, g["fp"])
+    if fl is not None:
+        lm, sm = fl
+        s_[(s_ > 0) & ~lm] = 0
+        s_[(s_ < 0) & ~sm] = 0
+    if "mflt" in g or "hflt" in g:
+        if ctx is None:
+            raise ValueError("multi-timeframe genome needs higher-timeframe data (ctx)")
+        s_ = _apply_tf_filters(g, s_, ctx)
+    return s_, fill
+
+
 class Engine:
-    def __init__(self, data: Data, args):
-        self.data, self.args = data, args
-        self.ind = Ind(data.df)
-        I = self.ind
-        self.atr = I.atr(14)
-        n = len(data.df)
-        a, b = int(n * 0.6), int(n * 0.8)
-        self.seg = dict(train=(0, a), val=(a, b), test=(b, n), dev=(0, b), all=(0, n))
-        self.cost = float(data.cost)
+    """Signal -> backtest -> fitness for ONE timeframe. Holds one view per symbol and routes every genome
+    by its own `symbol` gene (plan Phase 2). A single Data behaves exactly as before the symbol gene."""
+
+    def __init__(self, data, args, ltf=None, pool=None):
+        datas = list(data) if isinstance(data, (list, tuple)) else [data]
+        if not datas:
+            raise ValueError("no data")
+        if ltf is None:
+            if len({d.tf for d in datas}) > 1:
+                raise ValueError("one timeframe per Engine (pass ltf= for a multi-timeframe market)")
+            base, higher = datas, []
+        else:
+            ltf = str(ltf).upper()
+            base = [d for d in datas if d.tf == ltf]
+            higher = [d for d in datas if d.tf != ltf]
+            if not base:
+                raise ValueError(f"no {ltf} data")
+        if len({d.symbol for d in base}) != len(base):
+            raise ValueError("the same symbol appears twice in one market")
+        if len({(d.symbol, d.tf) for d in higher}) != len(higher):
+            raise ValueError("the same symbol and timeframe appear twice in one market")
+        self.args = args
         self.risk = args.risk / 100.0
         self.cache, self.seen = {}, {}
+        self.reached_holdout = set()          # symbols whose candidates were scored on the hold-out
+        self.nudge_passed = []                # symbols of candidates that passed the nudge gate (before hold-out)
+        multi = ltf is not None
+        bounds = shared_window(datas) if (len(base) > 1 or multi) else None
+        self.views = {d.symbol: _make_view(d, bounds) for d in base}
+        if multi:
+            for h in higher:
+                v = self.views.get(h.symbol)
+                if v is None:
+                    continue                  # no LTF file for this symbol: nothing to align to
+                secs = tf_seconds(h.tf)
+                hdf = h.df[h.df.index + pd.Timedelta(seconds=secs) <= bounds[1]]   # closed by the shared seal
+                if len(hdf) == 0:
+                    continue
+                v.higher[h.tf] = (Ind(hdf), align_pos(v.index, hdf.index, secs))
+            self.tfs = TFSpace(ltf, pool or [], {s: {ltf} | set(v.higher) for s, v in self.views.items()})
+        else:
+            self.tfs = None
+        self.symbols = [d.symbol for d in base]
+        self.single = self.symbols[0] if len(base) == 1 else None
+        if bounds is None:
+            self.data = base[0]
+        else:
+            tfnote = (f"LTF {ltf} with higher {sorted({d.tf for d in higher}, key=tf_seconds)} | " if multi else "")
+            self.data = Data("+".join(self.symbols), ltf or base[0].tf, None, 0.0,
+                             note=f"{len(self.symbols)} symbols | {tfnote}shared window "
+                                  f"{bounds[0]:%Y-%m-%d}..{bounds[1]:%Y-%m-%d} | SEALED untouched from {bounds[1]:%Y-%m-%d}",
+                             window=f"{bounds[0].isoformat()}..{bounds[1].isoformat()}")
+
+    def tf_ctx(self, g):
+        """Higher-timeframe context of a genome: {"mtf": AlignedInd, "htf": AlignedInd}, or None for single timeframe."""
+        if "mtf" not in g:
+            return None
+        v = self.view(g)
+        try:
+            return {"mtf": v.aligned(g["mtf"]), "htf": v.aligned(g["htf"])}
+        except KeyError as e:
+            raise ValueError(f"symbol {v.data.symbol} has no {e.args[0]} file for this genome") from e
+
+    def tf_mask(self, g, sig):
+        """sig with the genome's MTF and HTF filters applied (the random baseline uses this too)."""
+        ctx = self.tf_ctx(g)
+        return sig if ctx is None else _apply_tf_filters(g, sig, ctx)
+
+    def view(self, g):
+        """The view a genome trades on. Fails closed on a missing or unknown symbol."""
+        sym = g.get("symbol")
+        if sym is None:
+            if self.single is None:
+                raise ValueError("multi-symbol market: genome has no symbol")
+            return self.views[self.single]
+        v = self.views.get(sym)
+        if v is None:
+            raise ValueError(f"symbol {sym!r} is not in this market {self.symbols}")
+        return v
+
+    def _only(self):
+        if self.single is None:
+            raise AttributeError("multi-symbol engine: use view(genome)")
+        return self.views[self.single]
+
+    @property
+    def ind(self): return self._only().ind
+
+    @property
+    def seg(self): return self._only().seg
+
+    @property
+    def atr(self): return self._only().atr
+
+    @property
+    def cost(self): return self._only().cost
 
     def sig_fill(self, g):
         """(signal, fill) for a genome. fill is None for families that use next-open entries."""
-        I = self.ind
-        out = FAMILIES[g["fam"]]["fn"](I, g["p"])
-        s, fill = out if isinstance(out, tuple) else (out, None)
-        s = s.copy()
-        if g["dir"] == 1:
-            s[s < 0] = 0
-        elif g["dir"] == -1:
-            s[s > 0] = 0
-        fl = FILTERS[g["flt"]]["fn"](I, g["fp"])
-        if fl is not None:
-            lm, sm = fl
-            s[(s > 0) & ~lm] = 0
-            s[(s < 0) & ~sm] = 0
-        return s, fill
+        return _sig_fill_with(self.view(g).ind, g, self.tf_ctx(g))
 
     def signal(self, g):
         return self.sig_fill(g)[0]
 
     def trades(self, g, seg, sig=None, fill=None):
-        """Trade R-multiples on one slice. Pass sig (and fill) to score a specific signal array,
-        e.g. the random baseline, which has no fill prices and so uses next-open entries."""
+        """Trade R-multiples on one slice of the genome's own symbol. Pass sig (and fill) to score a specific
+        signal array, e.g. the random baseline, which has no fill prices and so uses next-open entries."""
+        v = self.view(g)
         if sig is None:
             sig, fill = self.sig_fill(g)
-        a, b = self.seg[seg]
-        I = self.ind
+        a_, b_ = v.seg[seg]
+        I = v.ind
         if fill is None:
             fill = np.full(len(sig), np.nan)
-        r, _ = run_bt(I.o[a:b], I.h[a:b], I.l[a:b], I.c[a:b], self.atr[a:b], sig[a:b], fill[a:b],
-                      float(g["sl"]), float(g["tp"]), int(g["hold"]), self.cost)
+        r, _ = run_bt(I.o[a_:b_], I.h[a_:b_], I.l[a_:b_], I.c[a_:b_], v.atr[a_:b_], sig[a_:b_], fill[a_:b_],
+                      float(g["sl"]), float(g["tp"]), int(g["hold"]), v.cost)
         return r
 
     def fitness(self, g):
@@ -972,7 +1388,7 @@ def local_opt(eng, g, rounds=2):
         improved = False
         for sec, k, spec in numeric_keys(best):
             kind, lo, hi = spec
-            if spec == INV:
+            if spec == INV or lo == hi:          # fixed genes (the hold cap) are never tuned
                 continue
             step = max(1, int(round(0.08 * (hi - lo)))) if kind == "i" else 0.08 * (hi - lo)
             for sgn in (1, -1):
@@ -989,12 +1405,126 @@ def local_opt(eng, g, rounds=2):
     return best
 
 
+class GeneBankError(Exception):
+    """The gene bank exists but cannot be read. The run stops and nothing is overwritten."""
+
+
 def load_bank(path):
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except Exception:
+    """Missing file -> empty bank (first run). Unreadable or wrong shape -> GeneBankError. A silent reset would
+    lose the learned weights and the next save would overwrite them (plan open item 6: fail closed)."""
+    p = Path(path)
+    if not p.exists():
         return {"weights": {}, "elite": {}}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise GeneBankError(f"gene bank {p} is unreadable ({e}). Move it aside or repair it. "
+                            f"The run will not overwrite it.") from e
+    if not isinstance(data, dict):
+        raise GeneBankError(f"gene bank {p} is not a JSON object. The run will not overwrite it.")
+    data.setdefault("weights", {})
+    data.setdefault("elite", {})
+    return data
+
+
+def autotune_cap(root):
+    """holdout_end from config/autotune.json window_dates, or None. The autotune sealed tail starts there, so
+    discovery must never read at or after it (plan open item 2, decision 4). Fails closed on a bad value."""
+    p = Path(root) / "config" / "autotune.json"
+    if not p.exists():
+        return None
+    try:
+        wd = (json.loads(p.read_text(encoding="utf-8")) or {}).get("window_dates")
+    except (OSError, json.JSONDecodeError) as e:
+        raise ValueError(f"config/autotune.json unreadable: {e}") from e
+    if not wd:
+        return None
+    try:
+        return pd.Timestamp(wd["holdout_end"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise ValueError("config/autotune.json window_dates.holdout_end is missing or invalid") from e
+
+
+# ======================================================================================
+# 6a. SYMBOL WEIGHTS (plan Phase 4): the same feedback loop as the family weights, with a floor
+# ======================================================================================
+SYM_FLOOR = 0.05    # every symbol keeps at least 5 % of the breeding weight
+
+
+def _floored(p, floor=SYM_FLOOR):
+    """Normalise p and lift every entry to at least `floor`. The result sums to 1 exactly, and the
+    formula is one step: floor + (1 - n*floor) * p, so no entry can fall below the floor."""
+    p = np.asarray(p, float)
+    n = len(p)
+    if n * floor > 1.0:
+        raise ValueError("too many symbols for the symbol weight floor")
+    p = np.where(np.isfinite(p) & (p > 0), p, 0.0)
+    p = p / p.sum() if p.sum() > 0 else np.full(n, 1.0 / n)
+    return floor + (1.0 - n * floor) * p
+
+
+def _share(names, syms):
+    """Share of each symbol among a list of symbol names. None when the list is empty."""
+    cnt = np.array([sum(1 for x in names if x == s) for s in syms], float)
+    return cnt / cnt.sum() if cnt.sum() > 0 else None
+
+
+def symbol_prior(bank, syms):
+    """Breeding weights for these symbols from the gene bank. A missing, non-numeric, non-finite or
+    non-positive value counts as missing and takes the mean of the valid ones (1.0 if none), so an old bank
+    with no symbol weights gives uniform weights."""
+    stored = bank.get("symbol_weights") or {}
+    vals = {}
+    for s_ in syms:
+        try:
+            v = float(stored[s_])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if np.isfinite(v) and v > 0:
+            vals[s_] = v
+    default = float(np.mean(list(vals.values()))) if vals else 1.0
+    return _floored([vals.get(s_, default) for s_ in syms])
+
+
+def update_symbol_weights(sw, shares, rate=0.2):
+    """Same rule as the family loop: 0.8 * old + 0.2 * share, then floored. No shares: unchanged."""
+    if shares is None:
+        return sw
+    return _floored((1.0 - rate) * np.asarray(sw, float) + rate * shares)
+
+
+def store_symbol_weights(bank, syms, w):
+    """Write weights for these symbols only. w must already be floored (see _floored)."""
+    bank.setdefault("symbol_weights", {})
+    for s_, v in zip(syms, w):
+        bank["symbol_weights"][s_] = float(v)
+
+
+def seed_pool(bank, eng):
+    """Elite genomes that may seed this market. Single symbol: the bank's own key, as before.
+    Multi-symbol: the market key, plus old SYM|TF elites (migration) with the symbol injected from the key.
+    The bank itself is never changed."""
+    elite = bank.get("elite") or {}
+    pool = list(elite.get(eng.data.key, []))
+    if len(eng.symbols) > 1:
+        for s_ in eng.symbols:
+            for g in elite.get(f"{s_}|{eng.data.tf}", []):
+                if isinstance(g, dict) and "symbol" not in g:
+                    pool.append(dict(copy.deepcopy(g), symbol=s_))
+    return pool
+
+
+def gate_feedback(bank, eng):
+    """Post-gate update from NUDGE-stage survivors only, before the hold-out (plan Phase 4, decision 2).
+    Hold-out results never reach this function."""
+    syms = eng.symbols
+    if len(syms) < 2:
+        return
+    shares = _share(eng.nudge_passed, syms)
+    if shares is None:
+        return
+    prior = symbol_prior(bank, syms)
+    store_symbol_weights(bank, syms, _floored(0.5 * prior + 0.5 * shares))
 
 
 def breed(eng: Engine, args, rng, bank):
@@ -1004,6 +1534,10 @@ def breed(eng: Engine, args, rng, bank):
         sys.exit(f"--pin family '{pin}' is not in FAMILIES (use one of {FAM_NAMES})")
     w = np.array([bank.get("weights", {}).get(f, 1.0) for f in FAM_NAMES], float)
     fw = w / w.sum()
+    syms = eng.symbols if len(eng.symbols) > 1 else None   # single symbol: no symbol gene (as before)
+    tfs = eng.tfs
+    sw = symbol_prior(bank, eng.symbols) if syms else None
+    prior_sw = sw
 
     pop, keys = [], set()
 
@@ -1015,14 +1549,14 @@ def breed(eng: Engine, args, rng, bank):
             return True
         return False
 
-    seeds = [s for s in bank.get("elite", {}).get(key, []) if valid_genome(s)]
+    seeds = [s for s in seed_pool(bank, eng) if valid_genome(s, syms, tfs)]
     if pin:
         seeds = [s for s in seeds if s["fam"] == pin]
     for s in seeds[: int(N * 0.3)]:
         add(repair(s))
     n_seed = len(pop)
     while len(pop) < N:
-        add(_pinned_genome(pin, rng) if pin else random_genome(rng, fw))
+        add(_pinned_genome(pin, rng, syms, sw, tfs) if pin else random_genome(rng, fw, syms, sw, tfs))
     print(f"   population {N}  (seeded from gene bank: {n_seed}, random: {N - n_seed}" +
           (f", PINNED fam={pin})" if pin else ")"))
 
@@ -1042,6 +1576,8 @@ def breed(eng: Engine, args, rng, bank):
             fw = 0.8 * fw + 0.2 * share
             fw = np.maximum(fw, 0.01)
             fw /= fw.sum()
+            if syms:   # same loop for symbols: winners' symbols get more breeding weight
+                sw = update_symbol_weights(sw, _share([g["symbol"] for g in top], syms))
 
         # ---- AUTO-TUNER: adapt mutation rate -------------------------------------------
         if fits[0] > best_hist + 1e-9:
@@ -1076,14 +1612,16 @@ def breed(eng: Engine, args, rng, bank):
             a = pop[int(rng.integers(0, N, 4).min())]
             b = pop[int(rng.integers(0, N, 4).min())]
             child = crossover(a, b, rng, pinned_fam=pin) if rng.random() < 0.7 else a
-            child = mutate(child, rng, mr, fw, pinned_fam=pin)
+            child = mutate(child, rng, mr, fw, pinned_fam=pin, symbols=syms, sw=sw, tfs=tfs)
+            if tfs is not None and not valid_genome(child, syms, tfs):
+                continue
             k = gkey(child)
             if k in keys:
                 continue
             keys.add(k)
             nxt.append(child)
         while len(nxt) < N:
-            g = _pinned_genome(pin, rng) if pin else random_genome(rng, fw)
+            g = _pinned_genome(pin, rng, syms, sw, tfs) if pin else random_genome(rng, fw, syms, sw, tfs)
             k = gkey(g)
             if k not in keys:
                 keys.add(k)
@@ -1093,6 +1631,8 @@ def breed(eng: Engine, args, rng, bank):
     bank.setdefault("weights", {})
     for f, x in zip(FAM_NAMES, fw):
         bank["weights"][f] = float(0.5 * bank["weights"].get(f, 1.0 / len(FAM_NAMES)) + 0.5 * x)
+    if syms:
+        store_symbol_weights(bank, syms, _floored(0.5 * prior_sw + 0.5 * sw))
 
     # finalists = best distinct train genomes (cap per family to keep diversity)
     ranked = sorted(eng.cache.items(), key=lambda kv: -kv[1])
@@ -1115,8 +1655,8 @@ def run_gates(eng: Engine, finalists, args, rng):
     funnel = dict(candidates=len(finalists), val=0, rand=0, mc=0, nudge=0, holdout=0)
     out = []
     risk = eng.risk
-    I = eng.ind
     for fit_train, g in finalists:
+        v = eng.view(g)
         sig, fill = eng.sig_fill(g)
         mt = metrics(eng.trades(g, "train", sig, fill), risk)
         r_val = eng.trades(g, "val", sig, fill)
@@ -1128,7 +1668,7 @@ def run_gates(eng: Engine, finalists, args, rng):
         funnel["val"] += 1
 
         # GATE 2: must beat most of 100 random-entry strategies using the SAME exits
-        a, b = eng.seg["val"]
+        a, b = v.seg["val"]
         freq = float((sig[a:b] != 0).mean())
         rand_exp = []
         for _ in range(100):
@@ -1138,6 +1678,7 @@ def run_gates(eng: Engine, finalists, args, rng):
                 rs[hit] = rng.choice(np.array([-1, 1], np.int8), hit.sum())
             else:
                 rs[hit] = g["dir"]
+            rs = eng.tf_mask(g, rs)
             rr = eng.trades(g, "val", rs)
             rand_exp.append(rr.mean() if len(rr) else -1.0)
         beat = float((np.array(rand_exp) < mv["exp"]).mean())
@@ -1167,8 +1708,10 @@ def run_gates(eng: Engine, finalists, args, rng):
         if nudge_rate < args.min_nudge:
             continue
         funnel["nudge"] += 1
+        eng.nudge_passed.append(v.data.symbol)
 
         # GATE 5: final hold-out slice (never used in breeding or earlier gates)
+        eng.reached_holdout.add(v.data.symbol)
         mte = metrics(eng.trades(g, "test", sig, fill), risk)
         if mte["n"] < args.min_test_trades or mte["exp"] <= 0 or mte["pf"] < 1.0:
             continue
@@ -1181,7 +1724,7 @@ def run_gates(eng: Engine, finalists, args, rng):
                  + 15 * max(0.0, 1 - dd95 / args.max_dd)
                  + 10 * min(1.0, max(0.0, mte["pf"] - 1.0))
                  + 10 * min(1.0, n_all / 200.0))
-        out.append(dict(symbol=eng.data.symbol, tf=eng.data.tf, score=round(float(score), 1),
+        out.append(dict(symbol=v.data.symbol, tf=v.data.tf, score=round(float(score), 1),
                         genome=g, desc=describe(g), train=mt, val=mv, test=mte,
                         mc_dd95=round(dd95, 1), nudge=nudge_rate, beat_random=beat, trades=n_all))
     return out, funnel
@@ -1192,7 +1735,7 @@ def run_gates(eng: Engine, finalists, args, rng):
 # ======================================================================================
 DEFAULT_CFG = dict(
     symbols=["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"],
-    timeframes=["M15", "H4"],
+    timeframes=["M5", "M15", "H1", "H4", "D1"],
     data_dir="data",
     pop=1000, gens=25, finalists=150, top=10, max_per_family=3,
     risk=1.0, spread_mult=1.8,
@@ -1288,8 +1831,14 @@ def load_csv_datasets(args, cfg, root):
                 df = df.iloc[-cfg["max_bars"]:]
             cut = int(len(df) * (1.0 - cfg["sealed_frac"]))
             work, sealed = df.iloc[:cut], df.iloc[cut:]
-            if len(work) < 3000:
-                print(f"!! {p.name}: only {len(work)} usable bars after sealing - skipped (need >= 3000)")
+            seal_time = sealed.index[0] if len(sealed) else None
+            cap = autotune_cap(root)
+            if cap is not None:
+                seal_time = cap if seal_time is None else min(seal_time, cap)
+                work = work[work.index < seal_time]
+            need = 3000 if tf_seconds(tf) <= 3600 else 300     # higher frames only need indicator history
+            if len(work) < need:
+                print(f"!! {p.name}: only {len(work)} usable bars after sealing - skipped (need >= {need})")
                 continue
             cost, src = cost_for(sym, work, cfg)
             d = Data(sym, tf, work, cost,
@@ -1297,6 +1846,7 @@ def load_csv_datasets(args, cfg, root):
                           f"SEALED {len(sealed)} bars from {sealed.index[0]:%Y-%m-%d} untouched | "
                           f"cost/trade {cost:.5g} [{src}]")
             d.window = f"{work.index[0].isoformat()}..{work.index[-1].isoformat()}"
+            d.seal_at = seal_time
             out.append(d)
     return out
 
@@ -1327,6 +1877,16 @@ def load_demo(args, cfg):
     return [d]
 
 
+def write_atomic(path, text):
+    """Write text to a temp file next to path, then replace. A crash never leaves a half-written file, and an
+    error before the replace keeps the old file (plan Phase 5)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def ledger_path(root):
     return root / "state" / "discovery_ledger.json"
 
@@ -1341,7 +1901,25 @@ def ledger_load(root):
 def ledger_save(root, led):
     p = ledger_path(root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(led, indent=1), encoding="utf-8")
+    write_atomic(p, json.dumps(led, indent=1))
+
+
+def holdout_key(sym, tf, window):
+    return f"{sym}|{tf}|{window}"
+
+
+def holdout_spent(led, eng, max_uses):
+    """Symbols of this market whose hold-out is already used up on this window (plan Phase 3).
+    Fail closed: if any symbol is spent, the whole market is refused."""
+    return [s for s in eng.symbols
+            if int(led.get(holdout_key(s, eng.data.tf, eng.data.window), {}).get("uses", 0)) >= max_uses]
+
+
+def holdout_record(led, eng, stamp):
+    """Count one hold-out look for every symbol whose candidates reached the hold-out slice."""
+    for s in sorted(eng.reached_holdout):
+        k = holdout_key(s, eng.data.tf, eng.data.window)
+        led[k] = dict(uses=int(led.get(k, {}).get("uses", 0)) + 1, last=stamp)
 
 
 def sig_and_fill_for_genome(df, genome):
@@ -1356,7 +1934,7 @@ def sig_and_fill_for_genome(df, genome):
         pass
     s = _S()
     s.ind = Ind(df)
-    sig, fill = Engine.sig_fill(s, genome)
+    sig, fill = _sig_fill_with(s.ind, genome)
     if fill is None:
         fill = np.full(len(sig), np.nan)
     return sig, fill
@@ -1432,35 +2010,61 @@ def main(argv=None):
     state_dir = root / "state"
     state_dir.mkdir(parents=True, exist_ok=True)
     bank_path = state_dir / "discovery_gene_bank.json"
-    bank = load_bank(bank_path)
+    try:
+        bank = load_bank(bank_path)
+    except GeneBankError as e:
+        sys.exit(f"STOP: {e}")
     led = ledger_load(root)
     results, skipped, funnels = [], [], []
 
-    for d in datasets:
-        lk = f"{d.key}|{d.window}"
-        used = int(led.get(lk, {}).get("uses", 0))
-        print(f"\n>>> {d.symbol} {d.tf}   {d.note}")
-        if not args.demo and used >= cfg["max_holdout_uses"] and not args.force:
-            print(f"   !! hold-out already used {used}x on this exact data window (limit "
+    pool = list(args.timeframes)
+    for tf in sorted(set(pool), key=tf_seconds):          # one run per execution timeframe (LTF)
+        group = [d for d in datasets if d.tf == tf]
+        if not group:
+            continue
+        above = [t for t in sorted(set(pool), key=tf_seconds) if tf_seconds(t) > tf_seconds(tf)]
+        if len(above) < 2:
+            print(f"\n>>> {tf}: skipped - needs two timeframes above it in the pool (have {above})")
+            skipped.append(tf)
+            continue
+        try:
+            eng = Engine(group + [d for d in datasets if d.tf in above], args, ltf=tf, pool=pool)
+        except ValueError as e:
+            print(f"\n>>> {tf}: refused - {e}")
+            skipped.append(tf)
+            continue
+        if not eng.tfs.pairs:
+            print(f"\n>>> {tf}: skipped - no (mtf, htf) pair has files for any symbol")
+            print("\n".join(eng.tfs.report()))
+            skipped.append(tf)
+            continue
+        print("\n".join(eng.tfs.report()))
+        d = eng.data
+        print(f"\n>>> {d.key}   {d.note}")
+        if len(group) > 1:
+            print(f"   one search for {tf}: the symbol is a gene across {eng.symbols}")
+        spent = holdout_spent(led, eng, cfg["max_holdout_uses"])
+        if not args.demo and spent and not args.force:
+            print(f"   !! hold-out already used up for {spent} on this exact window (limit "
                   f"{cfg['max_holdout_uses']}). Refusing - more looks = overfitting the hold-out.\n"
                   f"      Add fresh bars to the CSV, or run `algolab sealed` on your best candidate.")
             skipped.append(d.key)
             continue
         t0 = time.time()
-        eng = Engine(d, args)
         fin = breed(eng, args, rng, bank)
         res, fn = run_gates(eng, fin, args, rng)
         print(f"   FUNNEL: finalists {fn['candidates']} -> validation {fn['val']} -> beat-random {fn['rand']} "
               f"-> monte-carlo {fn['mc']} -> nudge {fn['nudge']} -> hold-out {fn['holdout']}   "
               f"({time.time() - t0:.0f}s)")
-        if fn["nudge"] > 0 and not args.demo:       # this run really looked at the hold-out
-            led[lk] = dict(uses=used + 1, last=datetime.now(timezone.utc).isoformat())
+        gate_feedback(bank, eng)
+        if not args.demo and eng.reached_holdout:   # this run really looked at the hold-out
+            holdout_record(led, eng, datetime.now(timezone.utc).isoformat())
             ledger_save(root, led)
         results += res
         funnels.append(dict(dataset=d.key, **{k: int(v) for k, v in fn.items()}))
         elite = sorted(res, key=lambda x: -x["score"])[:30]
         bank.setdefault("elite", {})[d.key] = [x["genome"] for x in elite] or [g for _, g in fin[:20]]
-        bank_path.write_text(json.dumps(bank, indent=1, default=_py), encoding="utf-8")
+        write_atomic(bank_path, json.dumps(bank, indent=1, default=_py))
 
     results.sort(key=lambda x: -x["score"])
     final, per = [], {}
@@ -1501,13 +2105,15 @@ def main(argv=None):
                   settings={k: v for k, v in vars(args).items() if k != "root"},
                   skipped_datasets=skipped, funnel=funnels, candidates=final)
     jp = rep_dir / "discovery.json"
-    jp.write_text(json.dumps(report, indent=1, default=_py), encoding="utf-8")
+    write_atomic(jp, json.dumps(report, indent=1, default=_py))
     if final:
         rows = [dict(rank=i, symbol=r["symbol"], tf=r["tf"], family=r["genome"]["fam"], score=r["score"],
                      trades=r["trades"], pf_holdout=round(r["test"]["pf"], 2), exp_r=round(r["test"]["exp"], 3),
                      win_pct=round(r["test"]["wr"], 1), mc_dd95=r["mc_dd95"], nudge=r["nudge"],
                      rule=r["desc"]) for i, r in enumerate(final, 1)]
-        pd.DataFrame(rows).to_csv(rep_dir / "discovery_top.csv", index=False)
+        _csv_tmp = rep_dir / "discovery_top.csv.tmp"
+        pd.DataFrame(rows).to_csv(_csv_tmp, index=False)
+        os.replace(_csv_tmp, rep_dir / "discovery_top.csv")
     print(f"\nSaved: {jp}\n       {bank_path}  (gene bank seeds the next run)\n       {ledger_path(root)}")
     print("\nNEXT: review the report -> forward-test top picks on DEMO 4-8 weeks -> only then promote one by hand.")
     print("Compare each candidate against your live rule on the same window before replacing anything.")

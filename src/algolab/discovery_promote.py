@@ -16,6 +16,7 @@ What it does NOT do:
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 from pathlib import Path
@@ -112,18 +113,90 @@ def bank_rows(root: Path) -> list[dict]:
     entries = [e for e in fw.get("strategies", []) if e.get("type") == "discovered"]
     rows = []
     for i, c in enumerate(cands, 1):
-        genome = c.get("genome") or {}
-        test = c.get("test") or {}
-        ok, why = df_mod.live_compatible(genome)
-        match = next((e for e in entries if (e.get("params") or {}).get("genome") == genome), None)
-        if match is not None:
-            status = "enabled" if match.get("enabled", True) else "promoted (disabled)"
-        elif ok:
-            status = "ready"
-        else:
-            status = f"not live: {why}"
-        rows.append({"rank": i, "symbol": c.get("symbol"), "tf": c.get("tf"),
-                     "family": genome.get("fam"), "score": c.get("score"),
-                     "holdout_pf": test.get("pf"), "trades": c.get("trades"),
-                     "status": status, "can_promote": ok and match is None})
+        try:
+            rows.append(_bank_row(i, c, entries))
+        except Exception as e:      # one unreadable candidate must not hide the others; it cannot be promoted
+            rows.append({"rank": i, "symbol": c.get("symbol") if isinstance(c, dict) else None,
+                         "tf": None, "family": None, "score": None, "holdout_pf": None, "trades": None,
+                         "status": f"unreadable: {type(e).__name__}", "can_promote": False})
     return rows
+
+
+def _bank_row(i, c, entries):
+    genome = c.get("genome") or {}
+    test = c.get("test") or {}
+    ok, why = df_mod.live_compatible(genome)
+    match = next((e for e in entries if (e.get("params") or {}).get("genome") == genome), None)
+    if match is not None:
+        status = "enabled" if match.get("enabled", True) else "promoted (disabled)"
+    elif ok:
+        status = "ready"
+    else:
+        status = f"not live: {why}"
+    return {"rank": i, "symbol": c.get("symbol"), "tf": c.get("tf"),
+            "family": genome.get("fam"), "score": c.get("score"),
+            "holdout_pf": test.get("pf"), "trades": c.get("trades"),
+            "status": status, "can_promote": ok and match is None}
+
+
+def weights_view(root):
+    """Real family and symbol weights from the gene bank, for the dashboard panels. Read-only. A missing bank
+    gives empty weights. An unreadable bank reports an error and never invents numbers."""
+    path = Path(root) / "state" / "discovery_gene_bank.json"
+    try:
+        bank = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"family": {}, "symbol": {}, "error": None}
+    except (OSError, json.JSONDecodeError) as e:
+        return {"family": {}, "symbol": {}, "error": f"gene bank unreadable: {type(e).__name__}"}
+    if not isinstance(bank, dict):
+        return {"family": {}, "symbol": {}, "error": "gene bank unreadable: not a JSON object"}
+
+    def clean(d):
+        out = {}
+        if isinstance(d, dict):
+            for k, v in d.items():
+                try:
+                    f = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(f) and f >= 0:
+                    out[str(k)] = f
+        return dict(sorted(out.items(), key=lambda kv: -kv[1]))
+
+    return {"family": clean(bank.get("weights")), "symbol": clean(bank.get("symbol_weights")), "error": None}
+
+
+# ---- Phase 8: strategy, symbol and timeframe are separate promotable items of one candidate ----------------
+
+def promotable_items(root: Path, rank: int) -> dict:
+    """What each part of candidate #rank can be promoted as, on its own. Strategy: a disabled framework entry.
+    Symbol: a disabled entry in framework.json symbols. Timeframe: a PENDING set, which needs every enabled item to
+    validate under it before it becomes active."""
+    cands = list_candidates(Path(root))
+    if not 1 <= rank <= len(cands):
+        raise PromoteError(f"no candidate #{rank}")
+    c = cands[rank - 1]
+    g = c.get("genome") or {}
+    ltf = g.get("ltf") or c.get("tf")
+    return {
+        "rank": rank,
+        "strategy": {"type": "discovered", "fam": g.get("fam"), "flt": g.get("flt")},
+        "symbol": c.get("symbol"),
+        "timeframe": {"ltf": ltf, "mtf": g.get("mtf"), "htf": g.get("htf")},
+    }
+
+
+def promote_symbol_item(root: Path, rank: int) -> dict:
+    """Add candidate #rank's symbol to framework.json symbols, DISABLED. It trades after validate + enable."""
+    from algolab.framework import scope
+    items = promotable_items(root, rank)
+    ops = _load_json(Path(root) / "config" / "ops.json")["symbols"]
+    return scope.promote_symbol(Path(root), items["symbol"], ops, source="discovery")
+
+
+def propose_timeframe_item(root: Path, rank: int) -> dict:
+    """Store candidate #rank's timeframe set as PENDING. Nothing changes until every enabled item validates under it."""
+    from algolab.framework import scope
+    tf = promotable_items(root, rank)["timeframe"]
+    return scope.propose_timeframe(Path(root), tf["ltf"], tf["mtf"], tf["htf"])

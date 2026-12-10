@@ -19,10 +19,11 @@ REPORT_DIR = ROOT / "reports"
 
 
 def _symbols(ops: dict) -> list[str]:
-    exported = ROOT / "config" / "symbols.json"
-    if exported.exists():
-        return json.loads(exported.read_text())["forex"]
-    return ops["symbols"]
+    """Health and freshness check symbols: ENABLED framework.json symbols only (plan Phase 8). A disabled,
+    not-yet-validated symbol is not checked, so it cannot raise a false stale-data alert. Falls back to ops.json
+    when framework.json has no symbols key yet."""
+    from algolab.framework.scope import enabled_symbols
+    return enabled_symbols(ROOT, ops["symbols"])
 
 
 def stale_symbols(p: dict, symbols: list[str], max_age_minutes: float) -> list[str]:

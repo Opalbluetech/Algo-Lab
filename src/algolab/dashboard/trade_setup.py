@@ -86,6 +86,14 @@ def add_symbol(symbols: list[str], raw: str) -> tuple[list[str], str | None]:
     return [*symbols, sym], None
 
 
+def _symbol_names(fw: dict, ops: dict) -> list[str]:
+    """The symbols the editor shows: every entry in framework.json symbols (enabled or not). Before the first seed,
+    the ops.json list. Enabled state is in `symbols_enabled` on read_setup."""
+    if "symbols" in fw:
+        return [str(e.get("symbol", "")).upper() for e in fw["symbols"] if isinstance(e, dict) and e.get("symbol")]
+    return list(ops.get("symbols", []))
+
+
 def read_setup(root: Path = ROOT) -> dict:
     """The current setup as the dashboard shows it. Missing optional files give None, not an error."""
     cfg = Path(root) / "config"
@@ -100,7 +108,7 @@ def read_setup(root: Path = ROOT) -> dict:
         "mtf": params.get("mtf"),
         "ltf": params.get("ltf"),
         "risk_pct": round(float(fw["risk_per_trade"]) * 100, 4),
-        "symbols": list(ops.get("symbols", [])),
+        "symbols": _symbol_names(fw, ops),
         "risk_cap_pct": risk_cap_pct(ops),
     }
 
@@ -159,7 +167,16 @@ def _audit_setup(before: dict, after: dict) -> None:
 
 
 def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
-    """Validate, then write the four config files. Returns {"written": [...], "needs_validate": bool}."""
+    """Validate, then apply under the Phase 8 rules (plan 5c):
+      - symbols: an added symbol becomes a DISABLED framework entry; a removed one is disabled. Nothing trades
+        until its own validation passes and it is enabled.
+      - timeframe pair (htf, mtf, ltf): a change becomes a PENDING set. The live params and the cycle interval
+        change only when activate_timeframe() passes for every enabled item.
+      - risk: written as before and flagged for re-validation.
+    Returns {"written": [...], "needs_validate": bool, "timeframe_pending": dict|None, ...}."""
+    from algolab.framework import scope
+    snapshot = (Path(root) / "config" / "framework.json").read_bytes() \
+        if (Path(root) / "config" / "framework.json").exists() else None
     if not allow_writes:
         raise SetupError("Saving is disabled. Set DASH_ALLOW_WRITES=true to allow it.")
     clean = {
@@ -176,41 +193,49 @@ def save_setup(s: dict, root: Path = ROOT, *, allow_writes: bool) -> dict:
     root = Path(root)
     cfg = root / "config"
     fw_path, live_path, ops_path = cfg / "framework.json", cfg / "live.json", cfg / "ops.json"
-    profile_path = cfg / "profiles" / f"{_profile_name()}.json"
-
-    fw = _load(fw_path)
-    seq = _seq_entries(fw)
+    ops = _load(ops_path)
+    seq = _seq_entries(_load(fw_path))
     if not seq:
         raise SetupError(f"framework.json has no {SEQ_PREFIX}* strategy to set HTF, MTF and LTF on")
     before = read_setup(root)
 
-    risk_frac = round(clean["risk_pct"] / 100, 6)
-    fw["risk_per_trade"] = risk_frac
-    for eng in seq:
-        eng.setdefault("params", {})
-        eng["params"]["htf"] = clean["htf"]
-        eng["params"]["mtf"] = clean["mtf"]
-        eng["params"]["ltf"] = clean["ltf"]
-    fw["timeframe"] = clean["ltf"]                                  # the cycle runs at the LTF length
-    fw["cycle_interval_minutes"] = TF_MINUTES[clean["ltf"]]
+    scope.seed_once(root, ops.get("symbols", []))
+    fw = _load(fw_path)
+    listed = [str(e.get("symbol", "")).upper() for e in fw["symbols"]]
+    added = [x for x in clean["symbols"] if x not in listed]
+    removed = [x for x in listed if x not in clean["symbols"]]
+    for sym in added:
+        scope.promote_symbol(root, sym, ops.get("symbols", []), source="trade_setup")
+    for sym in removed:
+        scope.disable_symbol(root, sym, ops.get("symbols", []))
 
+    pending = None
+    active = scope.active_timeframe_set(_load(fw_path))
+    new_pair = {"ltf": clean["ltf"], "mtf": clean["mtf"], "htf": clean["htf"]}
+    if new_pair != active:
+        pending = scope.propose_timeframe(root, clean["ltf"], clean["mtf"], clean["htf"])
+
+    risk_frac = round(clean["risk_pct"] / 100, 6)
+    fw = _load(fw_path)
+    fw["risk_per_trade"] = risk_frac
     live = _load(live_path)
     live["risk_per_trade"] = risk_frac
 
-    ops = _load(ops_path)
-    ops["symbols"] = clean["symbols"]
-
-    written = [fw_path, live_path, ops_path]
+    written = [fw_path, live_path]
     _write_json(fw_path, fw)
     _write_json(live_path, live)
-    _write_json(ops_path, ops)
-    if profile_path.exists():
-        prof = _load(profile_path)
-        prof.setdefault("scanner", {})["htf"] = clean["htf"]
-        _write_json(profile_path, prof)
-        written.append(profile_path)
+
+    if snapshot is not None:                 # .bak = the file as it was before this save, not an intermediate step
+        fw_bak = fw_path.with_name(fw_path.name + ".bak")
+        fw_bak.write_bytes(snapshot)
 
     after = read_setup(root)
     _audit_setup(before, after)
-    changed = any(before[k] != after[k] for k in ("htf", "mtf", "ltf", "risk_pct"))
-    return {"written": [p.relative_to(root).as_posix() for p in written], "needs_validate": changed}
+    if pending is not None:                  # the request is audited against the set it would replace
+        _audit_setup({k: active[k] for k in ("htf", "mtf", "ltf")}, {k: pending[k] for k in ("htf", "mtf", "ltf")})
+    risk_changed = before["risk_pct"] != after["risk_pct"]
+    return {"written": [p.relative_to(root).as_posix() for p in written],
+            "needs_validate": bool(risk_changed or pending or added),
+            "timeframe_pending": pending,
+            "symbols_added_disabled": added,
+            "symbols_disabled": removed}

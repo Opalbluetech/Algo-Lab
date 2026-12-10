@@ -5,14 +5,7 @@ persisted by design, so without this they leak between tests and between runs (a
 import pytest
 
 from algolab.ops import journal
-from algolab.ops import pipeline
 from algolab.ops import state as ops_state
-
-
-@pytest.fixture(autouse=True)
-def isolated_reports(tmp_path, monkeypatch):
-    """Cycle reports go to a temp folder: the dashboard scanner log reads them, so test runs must not write to reports/."""
-    monkeypatch.setattr(pipeline, "REPORT_DIR", tmp_path / "reports")
 
 
 @pytest.fixture(autouse=True)

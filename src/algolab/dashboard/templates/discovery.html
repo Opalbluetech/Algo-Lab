@@ -29,6 +29,7 @@ body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-mon
 .bank td{padding:5px 8px;border-top:1px solid #0d1d2d}
 .bank button{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}
 .bank button:disabled{color:var(--dim);cursor:default}
+.side{display:flex;flex-direction:column;gap:8px;min-width:0}
 @media(max-width:1000px){.grid{grid-template-columns:1fr}.cv{min-height:400px}}
 </style></head><body>
 <div class="top">
@@ -38,7 +39,10 @@ body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-mon
  <span class="chip">animation is a mock; real results are in the bank below</span>
 </div>
 <div class="grid">
- <section class="pn"><h3>Family weights <span>loop feedback</span></h3><div class="bd" id="fw"></div></section>
+ <div class="side">
+ <section class="pn"><h3>Family weights <span id="fw-src">loop feedback</span></h3><div class="bd" id="fw"></div></section>
+ <section class="pn"><h3>Symbol weights <span id="sw-src">gene bank</span></h3><div class="bd" id="sw"></div></section>
+ </div>
  <section class="pn"><h3>Neural shell <span>each dot is one genome · red ring = killed by a gate</span></h3><div class="cv"><canvas id="cv"></canvas></div></section>
  <section class="pn"><h3>Run &amp; funnel <span>live</span></h3><div class="bd">
   <div id="st"></div><div class="d" style="margin:8px 0 2px">Gate funnel (genomes seen)</div><div id="fn"></div>
@@ -54,6 +58,7 @@ body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-mon
 </div>
 <script>
 const $=id=>document.getElementById(id),R=Math.random;
+window.REAL={family:null,symbol:null};   // real weights from the gene bank, when there are any
 const FAM=[['ocl_hm','#ffb347'],['engulfing','#2ee6a6'],['ema_cross','#3fd0ff'],['supertrend','#ff7ad9'],['donchian','#b18cff'],['rsi_reversion','#ff4d6d'],['boll_reversion','#7fe0ff'],['squeeze','#c3d8e8']];
 const N=[['DATA','CSV 90%'],['BREED','GA pop 1000'],['OPTIMIZE','hill-climb'],['BACKTEST','numba · R'],['VALIDATE','PF≥1.15'],['RANDOM','beat 90%'],['MONTE C.','DD95≤25%'],['NUDGE','≥50% ok'],['HOLD-OUT','PF≥1.0'],['TOP-N','report'],['YOU','demo 4–8w'],['SEALED','once']];
 const COL=['#3fd0ff','#3fd0ff','#ffb347','#ffb347','#2ee6a6','#2ee6a6','#2ee6a6','#2ee6a6','#2ee6a6','#3fd0ff','#ffb347','#ff7ad9'];
@@ -73,7 +78,7 @@ setInterval(()=>{
  if(++gen>25){gen=1;best=0;mr=.25;stag=0;hold=3}
 },900);
 function ui(){
- $('fw').innerHTML=FAM.map((f,i)=>`<div class="row" style="border:0;padding:0"><span style="color:${f[1]}">${f[0]}</span><b>${(W[i]*100).toFixed(0)}%</b></div><div class="bar"><i style="width:${W[i]*100*2.2}%;background:${f[1]}"></i></div>`).join('')+'<div class="note">Families that make winners get picked more in the next generation. Gene bank saves the elite for the next run.</div>';
+ if(!(window.REAL&&window.REAL.family))$('fw').innerHTML=FAM.map((f,i)=>`<div class="row" style="border:0;padding:0"><span style="color:${f[1]}">${f[0]}</span><b>${(W[i]*100).toFixed(0)}%</b></div><div class="bar"><i style="width:${W[i]*100*2.2}%;background:${f[1]}"></i></div>`).join('')+'<div class="note">Families that make winners get picked more in the next generation. Gene bank saves the elite for the next run.</div>';
  const rw=(a,b,c)=>`<div class="row"><span>${a}</span><b class="${c||''}">${b}</b></div>`;
  $('st').innerHTML=rw('Generation',gen+' / 25','c')+rw('Best fitness',best.toFixed(2),'g')+rw('Mutation rate',mr.toFixed(2),mr>.4?'a':'')+rw('Stagnant gens',stag,stag>=3?'a':'')+rw('Genomes tested',(gen*900).toLocaleString('en-US'));
  const mx=Math.max(1,cnt[4]),L=[['Finalists',4],['Passed validation',5],['Beat random',6],['Monte Carlo',7],['Nudge',8],['Hold-out',9]];
@@ -100,35 +105,159 @@ function draw(){
 }
 draw();
 </script>
+<section class="pn"><h3>Traded scope <span>framework.json</span></h3><div class="bd" id="scope"></div></section>
 <section class="pn bank"><h3>Candidate bank <span>one click adds a DISABLED entry · enabling stays manual</span></h3>
  <div class="bd"><div id="bank"></div><div class="note" id="bank-msg"></div></div></section>
 <script>
 (function(){
+ const $$=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const num=(v,d)=>v==null?'':Number(v).toFixed(d);
- const msg=t=>{document.getElementById('bank-msg').textContent=t};
- async function load(){
+ const msg=t=>{$$('bank-msg').textContent=t};
+ /*BEGIN getJSON*/
+ // Every API call goes through here: checks the status, reads the text first, and parses only real JSON.
+ // A signed-out session goes to the sign-in page. Empty, HTML or error bodies become readable messages.
+ async function getJSON(url, doFetch){
+  const r=await (doFetch||fetch)(url,{cache:'no-store',credentials:'same-origin'});
+  if(r.status===401){window.location.href='login';throw new Error('signed out')}
+  const text=await r.text();
+  let body=null;
+  if(text.trim()!==''){try{body=JSON.parse(text)}catch(e){body=null}}
+  if(!r.ok){throw new Error(body&&body.detail?String(body.detail):'HTTP '+r.status)}
+  if(body===null){throw new Error('server sent no JSON (HTTP '+r.status+')')}
+  return body;
+ }
+ /*END getJSON*/
+ let bankBusy=false, weightsBusy=false;   // one request at a time per panel: no overlapping polls
+
+ function bars(obj,color){
+  const e=Object.entries(obj);if(!e.length)return '';
+  const max=Math.max(...e.map(x=>x[1]))||1;
+  return e.map(([k,v])=>`<div class="row" style="border:0;padding:0"><span style="color:${color}">${esc(k)}</span><b>${(v*100).toFixed(1)}%</b></div><div class="bar"><i style="width:${v/max*100}%;background:${color}"></i></div>`).join('');
+ }
+ function renderWeights(j){
+  const fam=Object.keys(j.family||{}).length?j.family:null;
+  const sym=Object.keys(j.symbol||{}).length?j.symbol:null;
+  window.REAL={family:fam,symbol:sym};
+  $$('fw-src').textContent=fam?'gene bank · real':'simulated until a run';
+  if(fam)$$('fw').innerHTML=bars(fam,'#3fd0ff')+'<div class="note">Real family weights from the last discovery run. Families that make winners get picked more.</div>';
+  $$('sw-src').textContent=sym?'gene bank · real':'none yet';
+  $$('sw').innerHTML=sym
+   ?bars(sym,'#ff7ad9')+'<div class="note">Symbol weights from the gene bank. Floor 5% per symbol. Set by in-run winners and nudge survivors, never by hold-out results.</div>'
+   :'<div class="note">No symbol weights yet. They appear after a run with two or more symbols on the same timeframe.</div>';
+  if(j.error)$$('sw').innerHTML+=`<div class="note" style="color:var(--rd)">${esc(j.error)}</div>`;
+ }
+ async function loadWeights(){
+  if(weightsBusy)return;weightsBusy=true;
+  try{renderWeights(await getJSON('api/discovery/weights'))}
+  catch(e){if(e.message!=='signed out')$$('sw').innerHTML=`<div class="note" style="color:var(--rd)">weights: ${esc(e.message)}</div>`}
+  finally{weightsBusy=false}
+ }
+
+ async function loadBank(){
+  if(bankBusy)return;bankBusy=true;
   try{
-   const j=await (await fetch('api/bank')).json(),el=document.getElementById('bank');
-   if(!j.rows.length){el.innerHTML='<div class="note">No candidates yet. Run discovery first.</div>';return}
+   const j=await getJSON('api/bank'), el=$$('bank');
+   const rows=Array.isArray(j.rows)?j.rows:[];
+   if(!rows.length){el.innerHTML='<div class="note">No candidates yet. Run discovery first.</div>';msg('');return}
    const head=['#','symbol','tf','family','score','hold-out PF','trades','status',''].map(h=>`<th>${h}</th>`).join('');
-   el.innerHTML='<table><tr>'+head+'</tr>'+j.rows.map(r=>`<tr>
-    <td>${r.rank}</td><td>${esc(r.symbol)}</td><td>${esc(r.tf)}</td><td>${esc(r.family)}</td>
+   el.innerHTML='<table><tr>'+head+'</tr>'+rows.map(r=>`<tr>
+    <td>${esc(r.rank)}</td><td>${esc(r.symbol)}</td><td>${esc(r.tf)}</td><td>${esc(r.family)}</td>
     <td>${num(r.score,1)}</td><td>${num(r.holdout_pf,2)}</td><td>${esc(r.trades)}</td>
     <td class="${r.can_promote?'g':'d'}">${esc(r.status)}</td>
-    <td><button data-rank="${r.rank}" ${r.can_promote?'':'disabled'}>Promote</button></td></tr>`).join('')+'</table>';
-  }catch(e){msg('Could not load the bank: '+e.message)}
+    <td><button data-rank="${esc(r.rank)}" ${r.can_promote?'':'disabled'}>Promote strategy</button>
+    <button data-act="sym" data-r="${esc(r.rank)}">Promote symbol</button>
+    <button data-act="tf" data-r="${esc(r.rank)}">Promote timeframe</button></td></tr>`).join('')+'</table>';
+   msg('');
+  }catch(e){if(e.message!=='signed out')msg('Could not load the bank: '+e.message)}
+  finally{bankBusy=false}
  }
- document.getElementById('bank').addEventListener('click',async e=>{
+
+ $$('bank').addEventListener('click',async e=>{
   const b=e.target.closest('button[data-rank]');if(!b||b.disabled)return;
   b.disabled=true;const rank=b.dataset.rank;
   try{
-   const r=await fetch('api/discovery/promote/'+rank,{method:'POST'});
+   const r=await fetch('api/discovery/promote/'+encodeURIComponent(rank),{method:'POST',credentials:'same-origin'});
+   if(r.status===401){window.location.href='login';return}
+   const text=await r.text();let j={};
+   try{j=text.trim()?JSON.parse(text):{}}catch(err){j={}}
    if(r.ok)msg(`Candidate ${rank} added as DISABLED. Run algolab validate, then enable it by hand.`);
-   else{const j=await r.json();msg('Refused: '+j.detail)}
+   else msg('Refused: '+(j.detail||('HTTP '+r.status)));
   }catch(err){msg('Promote failed: '+err.message)}
-  load();
+  loadBank();
  });
- load();setInterval(load,15000);
+
+ /* ---- Phase 8: traded scope. Every write goes through the server gate; the page only shows and asks. ---- */
+ let scopeBusy=false;
+ async function postJSON(url){
+  const r=await fetch(url,{method:'POST',credentials:'same-origin'});
+  if(r.status===401){window.location.href='login';throw new Error('signed out')}
+  const text=await r.text();let j={};
+  try{j=text.trim()?JSON.parse(text):{}}catch(e){j={}}
+  if(!r.ok)throw new Error(j.detail?String(j.detail):'HTTP '+r.status);
+  return j;
+ }
+ function renderScope(s){
+  const pd=s.timeframe_pending?'1':'0';
+  const sy=s.symbols.map(x=>`<tr><td>${esc(x.symbol)}</td><td class="${x.enabled?'g':'d'}">${x.enabled?'enabled':'disabled'}</td><td>${esc(x.validation)}</td><td>${x.enabled
+    ?`<button data-scope="disable-symbol" data-sym="${esc(x.symbol)}">Disable</button>`
+    :`<button data-scope="validate-symbol" data-pend="${pd}" data-sym="${esc(x.symbol)}">Validate${pd==='1'?' (pending set)':''}</button> <button data-scope="enable-symbol" data-sym="${esc(x.symbol)}" ${x.can_enable?'':'disabled'}>Add to bot</button>`}</td></tr>`).join('');
+  const st=s.strategies.map(x=>`<tr><td>#${esc(x.index)} ${esc(x.type)}</td><td class="${x.enabled?'g':'d'}">${x.enabled?'enabled':'disabled'}</td><td>${esc(x.validation)}</td><td>${x.enabled?''
+    :`<button data-scope="validate-strategy" data-pend="${pd}" data-idx="${esc(x.index)}">Validate${pd==='1'?' (pending set)':''}</button> <button data-scope="enable-strategy" data-idx="${esc(x.index)}" ${x.can_enable?'':'disabled'}>Add to bot</button>`}</td></tr>`).join('');
+  const t=s.timeframe||{};
+  const pend=s.timeframe_pending
+    ?`<div class="note">Pending set: LTF ${esc(s.timeframe_pending.ltf)} / MTF ${esc(s.timeframe_pending.mtf)} / HTF ${esc(s.timeframe_pending.htf)}. Blocked by: ${(s.timeframe_blockers||[]).map(esc).join('; ')||'nothing'}. <button data-scope="activate-tf" ${(s.timeframe_blockers||[]).length?'disabled':''}>Activate timeframe set</button></div>`:'';
+  $$('scope').innerHTML=`<div class="note">Active set: LTF ${esc(t.ltf)} / MTF ${esc(t.mtf)} / HTF ${esc(t.htf)}</div>${pend}
+   <table><tr><th>symbol</th><th>state</th><th>validation</th><th></th></tr>${sy||'<tr><td colspan=4>none listed</td></tr>'}</table>
+   <table><tr><th>strategy</th><th>state</th><th>validation</th><th></th></tr>${st||'<tr><td colspan=4>none</td></tr>'}</table>`;
+ }
+ async function loadScope(){
+  if(scopeBusy)return;scopeBusy=true;
+  try{renderScope(await getJSON('api/scope'))}
+  catch(e){if(e.message!=='signed out')$$('scope').innerHTML=`<div class="note" style="color:var(--rd)">scope: ${esc(e.message)}</div>`}
+  finally{scopeBusy=false}
+ }
+ $$('scope').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-scope]');if(!b||b.disabled)return;
+  const a=b.dataset.scope;
+  const q=b.dataset.pend==='1'?'?pending=true':'';
+  const url={'disable-symbol':`api/scope/symbol/${encodeURIComponent(b.dataset.sym)}/disable`,
+   'enable-symbol':`api/scope/symbol/${encodeURIComponent(b.dataset.sym)}/enable`,
+   'validate-symbol':`api/scope/validate/symbol/${encodeURIComponent(b.dataset.sym)}${q}`,
+   'validate-strategy':`api/scope/validate/strategy/${encodeURIComponent(b.dataset.idx)}${q}`,
+   'enable-strategy':`api/scope/strategy/${encodeURIComponent(b.dataset.idx)}/enable`,
+   'activate-tf':'api/scope/timeframe/activate'}[a];
+  b.disabled=true;
+  try{await postJSON(url);
+    if(a.startsWith('validate')){msg('Validation started in the background. This can take minutes.');watchJob()}
+    else msg('Done.')}
+  catch(err){msg('Refused: '+err.message)}
+  loadScope();loadBank();
+ });
+ async function watchJob(){
+  try{
+   const j=await getJSON('api/scope/job');
+   if(j.state==='idle')return;
+   if(j.state==='running'){msg(`Validating ${j.kind} ${j.item}${j.pending?' (pending set)':''}... this can take minutes.`);
+     setTimeout(watchJob,4000);return}
+   const why=(j.result&&j.result.reasons)?j.result.reasons.join('; '):(j.tail||'');
+   msg(`Validation ${j.state} for ${j.kind} ${j.item}: ${why}`);
+   loadScope();loadBank();
+  }catch(e){if(e.message!=='signed out')msg('Job status: '+e.message)}
+ }
+ $$('bank').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-act]');if(!b||b.disabled)return;
+  const url=b.dataset.act==='sym'?`api/discovery/promote-symbol/${encodeURIComponent(b.dataset.r)}`
+                                  :`api/discovery/promote-timeframe/${encodeURIComponent(b.dataset.r)}`;
+  b.disabled=true;
+  try{await postJSON(url);msg(b.dataset.act==='sym'?'Symbol added to framework.json, DISABLED. Validate it, then Add to bot.'
+                                                  :'Timeframe set is PENDING. Nothing changes until every enabled item validates under it.')}
+  catch(err){msg('Refused: '+err.message)}
+  loadScope();loadBank();
+ });
+
+ loadBank();loadWeights();loadScope();watchJob();
+ setInterval(loadScope,15000);
+ setInterval(loadBank,15000);setInterval(loadWeights,15000);
 })();
 </script></body></html>

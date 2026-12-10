@@ -1,6 +1,12 @@
 {
   "symbols": [
-    "GBPUSD"
+    "EURUSD",
+    "GBPUSD",
+    "USDJPY",
+    "AUDUSD",
+    "USDCAD",
+    "USDCHF",
+    "NZDUSD"
   ],
   "pipeline": {
     "max_data_age_minutes": 60,

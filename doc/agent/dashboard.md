@@ -41,3 +41,9 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - The lockout also covers `/api/auth/login`, `/api/auth/recover` (2FA code) and the 2FA code, all through one limiter.
 - Basic auth sends the password with every request. Run the dashboard behind TLS (the reverse proxy), never over plain HTTP.
 - Tests: `tests/test_dashboard_login_limit.py`, `tests/test_dashboard_auth.py`.
+
+## Discovery page (Phase 5)
+- `GET /api/discovery/weights`: real family and symbol weights from `state/discovery_gene_bank.json` (read-only). Missing bank gives empty weights, an unreadable one gives `error`, never invented numbers.
+- `GET /api/bank` always answers JSON: 500 with a `detail` on failure. A bad candidate becomes an `unreadable` row that cannot be promoted.
+- `discovery.html` checks the HTTP status and reads the text before parsing (helper `getJSON`); 401 goes to `/login`; one request per panel at a time.
+- Tests: `tests/test_discovery_dashboard.py`.

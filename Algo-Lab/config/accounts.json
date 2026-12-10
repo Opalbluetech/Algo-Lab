@@ -1,9 +1,0 @@
-{
-  "accounts": [
-    {
-      "name": "Demo 40k",
-      "kind": "demo",
-      "enabled": false
-    }
-  ]
-}

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from algolab import discovery_promote as dp
 from algolab.dashboard import control, neural, owner, panels, personal_edit, prop_edit, security, sessions, settings
 from algolab.framework.personal import PersonalError
+from algolab.framework.scope import ScopeError
 from algolab.dashboard import trade_setup as ts
 from algolab.dashboard.panels import JobBusy
 from algolab.framework.prop import PropError
@@ -257,8 +258,22 @@ def discovery_report():
 
 @app.get("/api/bank")
 def bank():
-    """Candidate bank: every candidate from the last discovery run, in rank order, with its live status."""
-    return {"rows": dp.bank_rows(ROOT)}
+    """Candidate bank: every candidate from the last discovery run, in rank order, with its live status.
+    Always JSON: a failure answers 500 with a detail, never an empty or plain-text body."""
+    try:
+        return {"rows": dp.bank_rows(ROOT)}
+    except Exception as e:
+        return JSONResponse({"detail": f"bank unreadable: {type(e).__name__}", "rows": []}, status_code=500)
+
+
+@app.get("/api/discovery/weights")
+def discovery_weights():
+    """Real family and symbol weights from the gene bank. The dashboard shows these, not a simulation."""
+    try:
+        return dp.weights_view(ROOT)
+    except Exception as e:
+        return JSONResponse({"detail": f"weights unreadable: {type(e).__name__}", "family": {}, "symbol": {}},
+                            status_code=500)
 
 
 @app.post("/api/discovery/promote/{rank}")
@@ -271,6 +286,125 @@ def promote(rank: int):
         raise HTTPException(status_code=409, detail=str(e))
     return {"ok": True, "rank": rank, "enabled": entry["enabled"],
             "symbol": entry["params"]["only_symbol"], "timeframe": entry["params"]["timeframe"]}
+
+
+def _ops_symbols() -> list[str]:
+    return json.loads((ROOT / "config" / "ops.json").read_text(encoding="utf-8"))["symbols"]
+
+
+def _item_base() -> str:
+    from algolab.backtest import validate as V
+    return V.item_base_fingerprint()
+
+
+@app.get("/api/scope")
+def scope_get():
+    """Traded scope (plan Phase 8): symbols and strategies with their enabled flags and whether each can be enabled
+    now, plus the active and pending timeframe sets and what blocks the pending one."""
+    from algolab.framework import scope
+    fw = scope.read_framework(ROOT)
+    base = _item_base()
+    symbols = []
+    for e in fw.get("symbols", []):
+        key, fp = scope.symbol_fingerprint(ROOT, e["symbol"], base)
+        ok, why = scope.check_enable(ROOT, key, fp)
+        symbols.append({"symbol": e["symbol"], "enabled": e.get("enabled") is True,
+                        "source": e.get("source"), "can_enable": ok, "validation": why})
+    strategies = []
+    for i, e in enumerate(fw.get("strategies", [])):
+        key, fp = scope.strategy_fingerprint(ROOT, i, base)
+        ok, why = scope.check_enable(ROOT, key, fp)
+        strategies.append({"index": i, "type": e.get("type"), "enabled": e.get("enabled") is True,
+                           "can_enable": ok, "validation": why})
+    pending = fw.get("timeframe_pending")
+    return {"symbols": symbols, "strategies": strategies,
+            "timeframe": scope.active_timeframe_set(fw), "timeframe_pending": pending,
+            "timeframe_blockers": scope.timeframe_blockers(ROOT, base) if pending else []}
+
+
+def _scope_action(fn):
+    _require_writes()
+    try:
+        return fn()
+    except (ScopeError, dp.PromoteError) as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/scope/symbol/{symbol}/enable")
+def scope_enable_symbol(symbol: str):
+    """Enable one symbol. Refused (409) unless its own validation passed and is current."""
+    from algolab.framework import scope
+    return _scope_action(lambda: (scope.enable_symbol(ROOT, symbol, _ops_symbols(), _item_base()),
+                                  {"ok": True, "symbol": symbol.upper(), "enabled": True})[1])
+
+
+@app.post("/api/scope/symbol/{symbol}/disable")
+def scope_disable_symbol(symbol: str):
+    """Disable one symbol. Always allowed."""
+    from algolab.framework import scope
+    return _scope_action(lambda: (scope.disable_symbol(ROOT, symbol, _ops_symbols()),
+                                  {"ok": True, "symbol": symbol.upper(), "enabled": False})[1])
+
+
+@app.post("/api/scope/strategy/{index}/enable")
+def scope_enable_strategy(index: int):
+    """Enable one framework strategy entry. Refused (409) unless its own validation passed and is current."""
+    from algolab.framework import scope
+    return _scope_action(lambda: (scope.enable_strategy(ROOT, index, _item_base()),
+                                  {"ok": True, "index": index, "enabled": True})[1])
+
+
+@app.post("/api/scope/timeframe/activate")
+def scope_activate_timeframe():
+    """Make the pending timeframe set active. Refused (409) unless every enabled item passed under it."""
+    from algolab.framework import scope
+    return _scope_action(lambda: {"ok": True, "timeframe": scope.activate_timeframe(ROOT, _item_base())})
+
+
+@app.post("/api/scope/validate/symbol/{symbol}")
+def scope_validate_symbol(symbol: str, pending: bool = False):
+    """Start the replay for one symbol in the background and return at once. pending=true validates under the
+    pending timeframe set. Refusals are checked first and come back as 409. Poll GET /api/scope/job for the result."""
+    from algolab.backtest import item_validate as IV
+    from algolab.dashboard import item_jobs
+    _require_writes()
+    try:
+        sym = IV.precheck_symbol(symbol, pending)
+        return item_jobs.start("symbol", sym, pending, ROOT)
+    except (ScopeError, item_jobs.JobBusy) as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/scope/validate/strategy/{index}")
+def scope_validate_strategy(index: int, pending: bool = False):
+    """Start the replay for one strategy entry in the background and return at once (see the symbol route)."""
+    from algolab.backtest import item_validate as IV
+    from algolab.dashboard import item_jobs
+    _require_writes()
+    try:
+        idx = IV.precheck_strategy(index, pending)
+        return item_jobs.start("strategy", idx, pending, ROOT)
+    except (ScopeError, item_jobs.JobBusy) as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.get("/api/scope/job")
+def scope_job():
+    """State of the last or current item validation: idle, running, passed, failed, refused or error, with the result."""
+    from algolab.dashboard import item_jobs
+    return item_jobs.current()
+
+
+@app.post("/api/discovery/promote-symbol/{rank}")
+def promote_symbol_route(rank: int):
+    """Add candidate #rank's symbol to framework.json symbols, DISABLED."""
+    return _scope_action(lambda: {"ok": True, "entry": dp.promote_symbol_item(ROOT, rank)})
+
+
+@app.post("/api/discovery/promote-timeframe/{rank}")
+def promote_timeframe_route(rank: int):
+    """Store candidate #rank's timeframe set as PENDING. Nothing changes live until it is activated."""
+    return _scope_action(lambda: {"ok": True, "pending": dp.propose_timeframe_item(ROOT, rank)})
 
 
 @app.get("/api/prop")

@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from glob import glob
 from pathlib import Path
 from typing import Any
@@ -193,11 +193,9 @@ def risk(root: Path = ROOT) -> dict:
     """Daily loss and drawdown used against the limits in ops.json, and the prop-firm limits when a profile is
     active. The figures are the kill switch's own (kill_figures): they lag by one cycle, like the kill switch."""
     ops_risk = (_read(Path(root) / "config" / "ops.json", {}) or {}).get("risk", {})
-    prop = _read(Path(root) / "config" / "prop.json", {}) or {}
-    mode = "prop" if prop.get("enabled") else "personal"      # the account type decides which rules are shown
     fw = st.read_json("framework_last_cycle.json", {}) or {}
     if fw.get("equity") is None:
-        return {"equity": None, "items": [], "mode": mode, "note": "no cycle has run yet"}
+        return {"equity": None, "items": [], "note": "no cycle has run yet"}
     figs, why = kill_figures(fw)
     items = []
 
@@ -218,21 +216,19 @@ def risk(root: Path = ROOT) -> dict:
     def drawdown(f) -> float:
         return (f["peak"] - f["adj"]) / f["peak"] if f["peak"] else 0.0
 
-    if mode == "personal":
-        add("Daily loss (ops)", daily, ops_risk.get("max_daily_loss"), "since today's first cycle")
-        add("Drawdown (ops, kill switch)", drawdown, ops_risk.get("max_drawdown_kill"),
-            "from the highest equity seen")
+    add("Daily loss (ops)", daily, ops_risk.get("max_daily_loss"), "since today's first cycle")
+    add("Drawdown (ops, kill switch)", drawdown, ops_risk.get("max_drawdown_kill"), "from the highest equity seen")
 
+    prop = _read(Path(root) / "config" / "prop.json", {}) or {}
     firm = prop.get("firm")
-    if mode == "prop" and firm:
+    if firm:
         add("Daily loss (prop)", daily, (prop.get("max_daily_loss_pct") or 0) / 100, f"firm {firm}"
             + ("" if prop.get("enabled") else ", enforcement off"))
         start_bal = float(prop.get("account_size_usd") or 0)
         if start_bal and prop.get("max_drawdown_pct"):
             add("Drawdown (prop)", lambda f: (start_bal - f["adj"]) / start_bal,
                 float(prop["max_drawdown_pct"]) / 100, f"vs account size, {prop.get('drawdown_type') or 'not set'}")
-    return {"equity": round(float(fw["equity"]), 2), "items": items, "mode": mode,
-            "note": "" if figs else why}
+    return {"equity": round(float(fw["equity"]), 2), "items": items, "note": "" if figs else why}
 
 
 # ---------- home page (audit D1, D8) ----------
@@ -255,43 +251,6 @@ def _perf(rows: list[dict]) -> dict:
         "r_multiple": round(sum(rs), 2) if rs else None,
         "pnl_total": round(sum(pnls), 2) if pnls else None,
     }
-
-
-def _symbol_currencies(symbol: str) -> list[str]:
-    """EURUSD -> [EUR, USD]. Anything that is not a six-letter pair gives nothing (no news match)."""
-    sym = str(symbol).upper()
-    return [sym[:3], sym[3:]] if len(sym) == 6 and sym.isalpha() else []
-
-
-def news(root: Path = ROOT, now: datetime | None = None) -> dict:
-    """The next two news events (start not yet reached) for the currencies of the traded symbols, with times in IST.
-    Nothing is fetched here: it reads the cache the scraper wrote."""
-    from algolab.dashboard import trade_setup
-    from algolab.framework import prop as PR
-    from algolab.ops import news_scraper as NS
-    raw = (_read(Path(root) / "config" / "prop.json", {}) or {}).get("news")
-    if not raw:
-        return {"status": "off", "events": []}
-    try:
-        rules = PR.NewsRules.from_dict(raw)
-    except Exception as e:                                   # a bad news block is shown, not hidden
-        return {"status": "error", "events": [], "note": str(e)}
-    _, status = NS.windows_for_gate(rules, now)
-    cache = st.read_json(NS.NEWS_STATE, {}) or {}
-    symbols = (trade_setup.read_setup(root) or {}).get("symbols") or []
-    wanted = {c for sym in symbols for c in _symbol_currencies(sym)}
-    now_ist = PR.utc_naive(now or datetime.now(timezone.utc)) + PR.IST_OFFSET
-    events = []
-    for ev in cache.get("events", []) or []:
-        if ev.get("currency") not in wanted:
-            continue
-        t = datetime.fromisoformat(ev["time_utc"])
-        if t < PR.utc_naive(now or datetime.now(timezone.utc)):
-            continue
-        events.append({"title": ev.get("title", ""), "currency": ev["currency"], "time_utc": ev["time_utc"],
-                       "time_ist": (t + PR.IST_OFFSET).strftime("%b %d %H:%M IST")})
-    events.sort(key=lambda e: e["time_utc"])
-    return {"status": status, "symbols": symbols, "events": events[:2], "as_of_ist": now_ist.strftime("%H:%M IST")}
 
 
 def home(root: Path = ROOT) -> dict:
@@ -321,127 +280,23 @@ def home(root: Path = ROOT) -> dict:
         "positions": positions,
         "signals": signals(8, root),
         "equity_rows": equity(500),
-        "strategies": strategies(rows, root),
-        "neural": neural_nodes(rows, root),
-        "news": news(root),
     }
-
-
-# ---------- neural shell: strategies and the pipeline nodes, from config and the journal ----------
-
-# Short labels for the dashboard only. config/framework.json and the journal keep the full names.
-SHORT_NAMES = {
-    "seq_engulfing": "Engulf",
-    "seq_engulfing_fail": "Engulf fail",
-    "seq_ocl": "OCL",
-    "seq_ocl_sell_fail_top": "OCL sell top",
-    "seq_ocl_sell_fail_bottom": "OCL sell bottom",
-}
-
-
-def strategies(rows: list[dict], root: Path = ROOT) -> list[dict]:
-    """Every strategy in config/framework.json with its closed-trade figures from the journal. A figure with nothing
-    to count is None. Enabled strategies are listed first."""
-    cfg = _read(Path(root) / "config" / "framework.json", {}) or {}
-    fw = st.read_json("framework_last_cycle.json", {}) or {}
-    last = {r.get("strategy"): r for r in (fw.get("framework") or {}).get("results", [])}
-    out = []
-    for s in cfg.get("strategies", []) or []:
-        name = str(s.get("type", ""))
-        closes = [r for r in rows if r.get("kind") == "close" and r.get("strategy") == name]
-        pnls = [float(r["pnl"]) for r in closes if r.get("pnl") is not None]
-        lr = last.get(name)
-        out.append({"name": name, "short": SHORT_NAMES.get(name, name), "enabled": bool(s.get("enabled")),
-                    "trades": len(closes),
-                    "win_rate_pct": round(100 * sum(p > 0 for p in pnls) / len(pnls), 1) if pnls else None,
-                    "pnl": round(sum(pnls), 2) if pnls else None,
-                    "last": (("EXECUTED" if lr.get("executed") else (lr.get("why") or "not placed")) if lr else None)})
-    out.sort(key=lambda x: (not x["enabled"], -(x["pnl"] or 0)))
-    return out
-
-
-def neural_nodes(rows: list[dict], root: Path = ROOT) -> list[dict]:
-    """The pipeline shown in the neural shell, one node per stage. state is ok, warn, bad, off or nodata. Nothing
-    here is invented: a stage with no record says nodata."""
-    from algolab.dashboard import neural, trade_setup
-    fw = st.read_json("framework_last_cycle.json", {}) or {}
-    s = status(root)
-    nodes = []
-    age = None
-    if fw.get("ts"):
-        try:
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(str(fw["ts"]).replace("Z", "+00:00"))).total_seconds()
-        except ValueError:
-            age = None
-    if age is None:
-        nodes.append({"label": "DATA", "state": "nodata", "text": "no data"})
-    else:
-        nodes.append({"label": "DATA", "state": "ok" if 0 <= age < 900 else "warn",
-                      "text": f"last cycle {int(max(age, 0) // 60)} min ago"})
-    enabled = [x for x in strategies(rows, root) if x["enabled"]]
-    nodes.append({"label": "STRATEGIES", "state": "ok" if enabled else "off",
-                  "text": f"{len(enabled)} enabled" if enabled else "none enabled"})
-    v = s["validation"]["state"]
-    nodes.append({"label": "GATE", "state": {"passed": "ok", "not_run": "warn"}.get(v, "bad"), "text": v})
-    if s["kill"]:
-        bot = ("bad", "kill switch on")
-    elif s["automation"]:
-        bot = ("ok", "automation on")
-    else:
-        bot = ("warn", "automation off")
-    nodes.append({"label": "BOT", "state": bot[0], "text": bot[1]})
-    opens = [r for r in rows if r.get("kind") == "open"]
-    nodes.append({"label": "ORDER", "state": "ok" if opens else "nodata",
-                  "text": f"last open {opens[-1].get('ts', '')}" if opens else "no data"})
-    accts = [a for a in neural.read_accounts(root) if a.get("enabled")]
-    nodes.append({"label": "ACCOUNTS", "state": "ok" if accts else "off",
-                  "text": f"{len(accts)} enabled" if accts else "none enabled"})
-    try:
-        syms = (trade_setup.read_setup(root) or {}).get("symbols") or []
-    except (OSError, ValueError, KeyError, TypeError):
-        syms = []
-    nodes.append({"label": "SYMBOLS", "state": "ok" if syms else "off",
-                  "text": ", ".join(syms) if syms else "none set"})
-    return nodes
 
 
 # ---------- signals, equity, alerts ----------
 
-def signals(limit: int = 50, root: Path = ROOT, now: datetime | None = None) -> list[dict]:
-    """Scanner log: live entries only. A cycle report or the last framework cycle counts only when it is newer than
-    scanner_log_max_age_minutes (config/dashboard.json), and an entry with no symbol is left out."""
-    cfg = _read(Path(root) / "config" / "dashboard.json", {}) or {}
-    max_age = timedelta(minutes=float(cfg.get("scanner_log_max_age_minutes", 60)))
-    now = now or datetime.now(timezone.utc)
-
-    def fresh(ts) -> bool:
-        try:
-            t = datetime.fromisoformat(str(ts))
-        except (TypeError, ValueError):
-            return False
-        if t.tzinfo is None:
-            t = t.replace(tzinfo=timezone.utc)
-        return timedelta(0) <= now - t <= max_age
-
+def signals(limit: int = 50, root: Path = ROOT) -> list[dict]:
     out: list[dict] = []
     for f in sorted(glob(str(Path(root) / "reports" / "cycle_*.json")))[-20:]:
-        rep = _read(Path(f), {}) or {}
-        if not fresh(rep.get("ts")):
-            continue
-        for hit in rep.get("take", []):
-            if not hit.get("symbol"):
-                continue
-            out.append({"time": hit.get("time") or rep.get("ts") or "", "symbol": hit.get("symbol"),
-                        "side": hit.get("side"), "rsi": hit.get("rsi", ""),
-                        "confidence": hit.get("confidence", ""), "reason": hit.get("reason", "")})
+        for hit in (_read(Path(f), {}) or {}).get("take", []):
+            out.append({"time": hit.get("time") or "", "symbol": hit.get("symbol"), "side": hit.get("side"),
+                        "rsi": hit.get("rsi", ""), "confidence": hit.get("confidence", ""),
+                        "reason": hit.get("reason", "")})
     fw = st.read_json("framework_last_cycle.json", {}) or {}
-    if fresh(fw.get("ts")):
-        for r in (fw.get("framework") or {}).get("results", []):
-            if not r.get("symbol"):
-                continue
-            verdict = "EXECUTED" if r.get("executed") else (r.get("why") or "not placed")
-            out.append({"time": fw.get("ts") or "", "symbol": r.get("symbol"), "side": r.get("side"),
-                        "rsi": "", "confidence": "", "reason": f"{verdict} ({r.get('strategy', '')})"})
+    for r in (fw.get("framework") or {}).get("results", []):
+        verdict = "EXECUTED" if r.get("executed") else (r.get("why") or "not placed")
+        out.append({"time": fw.get("ts") or "", "symbol": r.get("symbol"), "side": r.get("side"),
+                    "rsi": "", "confidence": "", "reason": f"{verdict} ({r.get('strategy', '')})"})
     out.sort(key=lambda x: str(x.get("time") or ""), reverse=True)
     return out[:limit]
 

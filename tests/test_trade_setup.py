@@ -16,7 +16,7 @@ def root(tmp_path, monkeypatch):
     monkeypatch.delenv("ALGOLAB_PROFILE", raising=False)
     cfg = tmp_path / "config"
     _write(cfg / "framework.json", {
-        "enabled": False, "risk_per_trade": 0.005,
+        "enabled": False, "risk_per_trade": 0.005, "timeframe": "M15",
         "strategies": [
             {"type": "scalp", "enabled": True, "params": {"rsi_n": 14}},
             {"type": "seq_engulfing", "enabled": False,
@@ -118,25 +118,25 @@ def test_invalid_setup_writes_nothing(root):
 
 
 def test_save_writes_each_key_and_keeps_the_rest(root):
+    """Phase 8: risk is written now; the timeframe pair is PENDING; symbols change only as disabled entries."""
     out = ts.save_setup(_setup(htf="H1", ltf="M30", risk_pct=1.0, symbols=["usdjpy", "AUDUSD"]),
                         root, allow_writes=True)
     cfg = root / "config"
     fw = json.loads((cfg / "framework.json").read_text())
     eng = next(e for e in fw["strategies"] if e["type"] == "seq_engulfing")
-    assert eng["params"] == {"htf": "H1", "mtf": "D1", "ltf": "M30", "fib_pct": 0.886}   # other params kept
-    assert all(e["params"]["ltf"] == "M30" for e in fw["strategies"] if e["type"].startswith("seq_"))
-    assert fw["timeframe"] == "M30" and fw["cycle_interval_minutes"] == 30   # cycle length follows the LTF
+    assert eng["params"] == {"htf": "H4", "mtf": "D1", "ltf": "M15", "fib_pct": 0.886}   # live params untouched
+    assert fw["timeframe"] == "M15"                                       # active set unchanged until activation
+    assert fw["timeframe_pending"] == {"ltf": "M30", "mtf": "D1", "htf": "H1"}
     assert fw["risk_per_trade"] == 0.01
     assert next(e for e in fw["strategies"] if e["type"] == "scalp")["params"] == {"rsi_n": 14}
+    syms = {e["symbol"]: e["enabled"] for e in fw["symbols"]}
+    assert syms["USDJPY"] is False and syms["AUDUSD"] is False          # added, disabled until validated
+    assert syms["EURUSD"] is False and syms["GBPUSD"] is False          # removed or not listed: not trading
     assert json.loads((cfg / "live.json").read_text())["risk_per_trade"] == 0.01
-    assert json.loads((cfg / "live.json").read_text())["max_lots"] == 0.5
-    assert json.loads((cfg / "ops.json").read_text())["symbols"] == ["USDJPY", "AUDUSD"]
-    assert json.loads((cfg / "ops.json").read_text())["risk"] == {"max_daily_loss": 0.03}
-    assert json.loads((cfg / "profiles" / "local.json").read_text())["scanner"]["htf"] == "H1"
+    assert json.loads((cfg / "ops.json").read_text())["symbols"] == ["EURUSD", "GBPUSD"]   # ops is no longer written
     assert out["needs_validate"] is True
-    assert "config/framework.json" in out["written"] and "config/ops.json" in out["written"]
-
-
+    assert out["timeframe_pending"] == {"ltf": "M30", "mtf": "D1", "htf": "H1"}
+    assert out["symbols_added_disabled"] == ["USDJPY", "AUDUSD"]
 def test_save_makes_backups_before_replacing(root):
     cfg = root / "config"
     original = (cfg / "framework.json").read_text()
@@ -145,17 +145,19 @@ def test_save_makes_backups_before_replacing(root):
     assert not (cfg / "framework.json.tmp").exists()
 
 
-def test_needs_validate_is_false_when_only_symbols_change(root):
+def test_needs_validate_is_false_when_only_symbols_are_removed(root):
+    """Removing a symbol disables it. Disabling is always safe, so nothing needs validating."""
     out = ts.save_setup(_setup(symbols=["EURUSD"]), root, allow_writes=True)
-    assert out["needs_validate"] is False            # symbols are not in the validation fingerprint
-
-
+    assert out["needs_validate"] is False
+    assert out["symbols_disabled"] == ["GBPUSD"]
 def test_save_round_trips_through_read(root):
+    """The editor shows the ACTIVE timeframe until a pending set is activated; symbols show every listed entry."""
     ts.save_setup(_setup(htf="H4", mtf="D1", ltf="M5", risk_pct=2.0, symbols=["EURUSD"]), root, allow_writes=True)
     s = ts.read_setup(root)
-    assert (s["htf"], s["mtf"], s["ltf"], s["risk_pct"], s["symbols"]) == ("H4", "D1", "M5", 2.0, ["EURUSD"])
-
-
+    assert (s["risk_pct"], s["ltf"]) == (2.0, "M15")
+    assert "EURUSD" in s["symbols"]
+    fw = json.loads((root / "config" / "framework.json").read_text())
+    assert fw["timeframe_pending"] == {"ltf": "M5", "mtf": "D1", "htf": "H4"}
 def test_save_fails_cleanly_when_framework_has_no_engulfing_entry(root):
     fw_path = root / "config" / "framework.json"
     fw = json.loads(fw_path.read_text())

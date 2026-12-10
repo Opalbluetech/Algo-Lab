@@ -56,9 +56,3 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
-
-## Subagent Token-Saving & Graphify Protocol (STRICT)
-Whenever you spawn subagents (via the Task/Agent tool), you MUST include these instructions in EVERY subagent prompt:
-1. **Read `graphify-out/GRAPH_REPORT.md` first** before running any `Grep`, `Glob`, or broad `Read` calls.
-2. **Never read full files blindly**—use `graphify` node line numbers to read only the exact functions assigned to your task.
-3. **Do not run full test suites inside parallel subagents**; only run targeted unit tests for your specific files, and leave the full E2E replay test to the main thread once all subagents finish.

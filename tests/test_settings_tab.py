@@ -30,9 +30,7 @@ def root(tmp_path, keyfile):
     cfg = tmp_path / "config"
     cfg.mkdir()
     from algolab.framework import prop as P
-    prop = json.load(open(P.PROP_CONFIG))
-    prop["news"]["scraper_enabled"] = False         # the schedule tests start from "off", whatever prop.json says
-    (cfg / "prop.json").write_text(json.dumps(prop, indent=2) + "\n")
+    (cfg / "prop.json").write_text(json.dumps(json.load(open(P.PROP_CONFIG)), indent=2) + "\n")
     from algolab.profile import ROOT as REPO
     (cfg / "risk.json").write_text((REPO / "config" / "risk.json").read_text())
     (tmp_path / ".env").write_text("")

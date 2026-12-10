@@ -46,5 +46,8 @@ def test_fingerprint_changes_when_ops_live_or_the_symbol_list_changes(config_cop
     assert V.config_fingerprint() != base2
 
     base3 = V.config_fingerprint()
-    (config_copy / "symbols.json").write_text(json.dumps({"forex": ["EURUSD"]}))
+    # The traded list is framework.json symbols (plan Phase 8). Enabling a symbol changes the whole-framework gate.
+    fw = json.loads(V.FRAMEWORK_CONFIG.read_text())
+    fw["symbols"] = [{"symbol": "EURUSD", "enabled": True, "source": "test"}]
+    V.FRAMEWORK_CONFIG.write_text(json.dumps(fw))
     assert V.config_fingerprint() != base3

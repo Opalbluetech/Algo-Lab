@@ -1,3 +1,0 @@
-# Tests and development: core packages plus pytest. Used by CI and the Codespaces setup.
--r requirements.txt
-pytest>=8,<9
