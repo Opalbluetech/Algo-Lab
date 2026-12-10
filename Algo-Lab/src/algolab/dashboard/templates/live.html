@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AlgoLab Live Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#04070d;--pn:#08111c;--ln:#17344d;--tx:#c3d8e8;--dim:#5d7b94;--cy:#3fd0ff;--gr:#2ee6a6;--rd:#ff4d6d;--am:#ffb347;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--ln);background:#050b14}
+.logo{font-weight:800;color:var(--cy)}
+.chip{padding:1px 8px;border:1px solid var(--ln);border-radius:3px;color:var(--dim)}
+.chip.on{color:var(--gr);border-color:var(--gr)}.chip.warn{color:var(--am);border-color:var(--am)}.chip.bad{color:var(--rd);border-color:var(--rd)}
+.sp{flex:1}
+button{font:inherit;background:transparent;color:var(--rd);border:1px solid var(--rd);border-radius:3px;padding:2px 10px;cursor:pointer}
+button.res{color:var(--gr);border-color:var(--gr)}
+button:focus-visible{outline:2px solid var(--cy)}
+.nav{color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;text-decoration:none}
+.grid{display:grid;gap:8px;padding:8px;min-height:0;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:minmax(0,40fr) minmax(0,22fr) minmax(0,38fr)}
+.pn{background:var(--pn);border:1px solid var(--ln);border-radius:4px;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.pn>h3{margin:0;padding:4px 10px;font-size:11px;font-weight:600;color:var(--cy);border-bottom:1px solid var(--ln);display:flex;justify-content:space-between;gap:8px}
+.pn>h3 span{color:var(--dim);font-weight:400}
+.bd{padding:8px 10px;flex:1;min-height:0;overflow:hidden}
+.cv{position:relative;flex:1;min-height:0}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%}
+.perf{grid-column:span 9}.guard{grid-column:span 3}.ring{grid-column:span 12}.tape{grid-column:span 5}.risk{grid-column:span 3}.mc{grid-column:span 4}
+.perfbd{display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}.perfbd .big{font-size:26px}.perfbd .kv{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-top:6px}.perfbd .kv b{font-size:13px}.perfbd .kv div span{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-width:0;flex:1 1 auto}.topr{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;flex-shrink:0}#clk{min-width:150px;display:inline-block;text-align:center;white-space:nowrap}.top{flex-wrap:nowrap}.profmenu{position:absolute;right:8px;top:100%;display:flex;flex-direction:column;gap:6px;background:var(--pn);border:1px solid var(--ln);padding:8px;z-index:60}.profmenu[hidden]{display:none}#persmodal>div,#propmodal>div,#acctmodal>div,#connmodal>div{border:0!important;padding:0!important;background:transparent!important;border-radius:0!important}
+.big{font-size:32px;font-weight:800;line-height:1.1}
+.g{color:var(--gr)}.r{color:var(--rd)}.a{color:var(--am)}.c{color:var(--cy)}.d{color:var(--dim)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin-top:8px}
+.kv div span{display:block;color:var(--dim);font-size:10px}.kv div b{font-size:14px}
+.log{flex:1;overflow:auto;font-size:11px;margin-top:4px}.log div{white-space:normal;overflow-wrap:anywhere;line-height:1.35;padding:3px 0;border-bottom:1px solid #0d1d2d}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th{color:var(--dim);font-weight:400;text-align:right;padding:2px 4px;border-bottom:1px solid var(--ln)}
+td{text-align:right;padding:2px 4px;border-bottom:1px solid #0d1d2d}
+th:first-child,td:first-child{text-align:left}
+.tape .bd{overflow:auto}
+.gl{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #0d1d2d}
+.bar{height:4px;background:#0d1d2d;border-radius:3px;overflow:hidden;margin-top:3px}.bar i{display:block;height:100%;background:var(--cy)}
+.ringwrap{flex:1;min-height:0;display:grid;grid-template-columns:220px minmax(0,1fr) 380px}
+.side{padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden}
+#strats{gap:4px;overflow:auto}
+#strats .card{padding:3px 6px}
+#strats .card small{font-size:10px}
+.card{border:1px solid var(--ln);border-radius:3px;padding:5px 8px;background:#060e18}
+.card b{font-size:12px}.card small{display:block;color:var(--dim)}
+.row{display:flex;align-items:stretch;gap:4px}.ar{align-self:center;color:var(--dim)}
+.st{flex:1 1 0;min-width:0;border:1px solid var(--ln);border-radius:3px;padding:4px 8px;background:#060e18}
+.st b{display:block;font-size:12px}.st small{display:block;color:var(--dim);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trk{position:relative;height:10px;margin-bottom:4px;border-bottom:1px dashed var(--ln)}.trk i{position:absolute;top:1px;width:8px;height:8px;border-radius:50%;box-shadow:0 0 8px currentColor}
+.risk .bd{display:flex;flex-direction:column}.risk .cv{min-height:50px}
+@media(max-width:1100px){html,body,.app{height:auto}.grid{grid-template-rows:none;grid-auto-rows:auto}.perf,.guard,.tape,.risk,.mc,.ring{grid-column:span 12}.cv{min-height:230px}.ringwrap{grid-template-columns:1fr}.perfbd{grid-template-columns:1fr}.row{flex-wrap:wrap}.ar{display:none}}
+.nav-btn{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}.nav-btn:disabled{color:var(--dim);cursor:default}
+.note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.top{position:sticky;top:0;z-index:40}@media(max-width:1100px){.top,.topr{flex-wrap:wrap}}.top .avatar{margin-left:auto}.nav.off{opacity:.45;cursor:not-allowed}#cycstartbtn,#cycstopbtn,#killresetbtn{font-weight:700}#cycstartbtn{background:var(--gr);color:#031b12;border-color:var(--gr)}#cycstopbtn{background:var(--rd);color:#1d0208;border-color:var(--rd)}#killresetbtn{background:var(--am);color:#1d1402;border-color:var(--am)}#cycstartbtn:hover,#cycstopbtn:hover,#killresetbtn:hover{filter:brightness(1.12)}#cycstartbtn.running{animation:pulseGo 1.6s ease-in-out infinite}#killresetbtn.running{animation:pulseWarn 1.2s ease-in-out infinite}@keyframes pulseGo{0%,100%{box-shadow:0 0 0 0 rgba(46,230,166,.6)}50%{box-shadow:0 0 0 7px rgba(46,230,166,0)}}@keyframes pulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.6)}50%{box-shadow:0 0 0 7px rgba(255,179,71,0)}}.setgrid{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px}.ffsched{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px}.kpi.wide{grid-column:span 2}
+.kpi{border:1px solid var(--ln);border-radius:3px;padding:4px 6px;background:#060e18;min-width:0}
+.kpi span{display:block;color:var(--dim);font-size:10px}.kpi b{display:block;font-size:14px;overflow-wrap:anywhere}
+.ctl{display:flex;gap:6px;flex:0 0 auto}
+.mon{background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(960px,100%);max-height:90vh;overflow:auto}
+.mon-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
+.mon-bar h2{margin:0;font-size:14px;color:var(--cy)}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.tabbtn{color:var(--dim);border:1px solid var(--ln);white-space:nowrap;flex:0 0 auto}
+.avatar{width:30px;height:30px;border-radius:50%;border:1px solid var(--ln);background:var(--pn);color:var(--cy);padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.tabbtn.on{color:var(--bg);background:var(--cy);border-color:var(--cy)}
+.mon-body{margin-top:8px;min-height:220px}
+.mon-body{overflow:auto;max-height:62vh}
+.mon .kv{margin:6px 0}
+.mon-h{font-weight:600;margin-top:8px}
+.tw{overflow-x:auto}.tw table{min-width:520px}
+.mon-risk{margin-bottom:12px}.mon-risk .row2{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.eqsvg{width:100%;height:200px;display:block;background:#060e18;border:1px solid var(--ln);border-radius:3px}
+pre.tail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;background:#060e18;border:1px solid var(--ln);padding:6px;max-height:240px;overflow:auto}
+@media(max-width:640px){
+ .top{padding:6px 8px;gap:6px 10px}
+ .top .sp{display:none}
+ .top{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+ .topl{flex-wrap:wrap;min-width:0}
+ .ctl{width:100%}.ctl button{flex:1 1 0;min-width:0;padding:10px 4px;font-size:13px}
+ .topr{flex-wrap:wrap;gap:6px;min-width:0}.topr>*{max-width:100%}
+ .grid{min-width:0}.pn{min-width:0;max-width:100%}
+ .tw{max-width:100%}
+ .kpis{grid-template-columns:1fr 1fr}
+ .grid{padding:6px}
+ .mon{padding:10px;width:100%;max-height:94vh}
+ .mon-body{max-height:none}
+ .kv{grid-template-columns:1fr 1fr}
+ .big{font-size:26px}
+ #propmodal>div,#setupmodal>div{width:100%;max-height:92vh}
+}
+</style></head><body>
+<div class="app">
+<div class="top"><div class="topl">
+ <span class="logo">AlgoLab</span><a class="nav" id="mt5btn" href="#" target="_blank" rel="noopener" title="Checking the MT5 screen link">MT5</a>
+ <span class="chip" id="dryChip">DRY_RUN ?</span><span class="chip" id="trChip">TRADING ?</span>
+ <span class="chip warn" id="apistate">API ?</span>
+</div>
+<div class="ctl" id="ctl"><button class="nav-btn" id="cycstartbtn" title="Clear the kill switch, turn automation on and run cycles. Cycles keep running while a position is open, for management">Start</button><button class="nav-btn" id="cycstopbtn" title="No new entries (kill switch) and automation off. Open positions are still managed until they close">Stop</button><button class="nav-btn" id="killresetbtn" title="Clear the kill switch only">Reset</button></div>
+<div class="topr"><button class="nav-btn" id="monitorbtn">Monitor</button><a class="nav" href="discovery.html">Discovery</a><button class="nav-btn" id="setupbtn">Trade setup</button><button class="nav-btn" id="setbtn">Settings</button><span class="note" id="homemsg" role="status"></span><span class="c" id="clk"></span><span style="position:relative;display:inline-flex"><button id="profilebtn" class="avatar" aria-label="Account and sign in" title="Account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor"/></svg></button><div id="profmenu" class="profmenu" hidden><button class="nav-btn" id="profin">Sign in</button><button class="nav-btn" id="profout">Sign out</button></div></span></div>
+</div>
+<div class="grid">
+ <section class="pn perf"><h3>Performance <span>journal and broker P&amp;L · R as recorded</span></h3><div class="bd perfbd"><div>
+  <div class="kpis">
+   <div class="kpi"><span>EV per trade</span><b id="k-ev">no data</b></div>
+   <div class="kpi"><span>Profit factor</span><b id="k-pf">no data</b></div>
+   <div class="kpi"><span>Win rate</span><b id="k-wr">no data</b></div>
+   <div class="kpi"><span>R multiple (total)</span><b id="k-r">no data</b></div>
+   <div class="kpi wide"><span>Risk use</span><b id="k-risk">no data</b></div>
+  </div>
+  <div class="kv">
+   <div><span>Closed trades</span><b id="k-n">no data</b></div>
+   <div><span>Open positions</span><b id="k-op">no data</b></div>
+   <div><span>Equity</span><b id="k-eq">no data</b></div>
+   <div><span>Today vs day start</span><b id="k-today">no data</b></div>
+   <div><span>Net P&amp;L (broker)</span><b id="k-pnl">no data</b></div>
+   <div><span>LLM tokens today</span><b id="k-tok">no data</b></div>
+  </div></div><div class="cv"><canvas id="ce"></canvas><div class="d" id="ce-note"></div></div></div></section>
+ <section class="pn guard"><h3>Live guards <span>fail closed</span></h3><div class="bd" id="gd" style="overflow:auto"></div></section>
+ <section class="pn ring"><h3>Signals and orders <span>from the last cycle</span></h3><div class="bd" id="sig" style="overflow:auto"></div></section>
+ <section class="pn tape"><h3>Trades <span>journal · R as recorded</span></h3><div class="bd" id="tb" style="overflow:auto"></div></section>
+ <section class="pn risk"><h3>Risk use <span>kill switch figures</span></h3><div class="bd" id="rk" style="overflow:auto"></div></section>
+ <section class="pn mc"><h3>Open positions</h3><div class="bd" id="opn" style="overflow:auto"></div></section>
+</div></div>
+<script>
+/* Home page. Every figure comes from GET api/home (src/algolab/dashboard/panels.py home()). Nothing here is
+   simulated: a value with no data shows "no data". The accounts and symbols below feed the Settings tab. */
+const $=id=>document.getElementById(id);
+let KINDS={},AC=[],SY=[];
+const money=n=>n==null?'no data':((n<0?'-':'+')+'$'+Math.abs(n).toLocaleString('en-US',{maximumFractionDigits:0}));
+const sigNum=(n,d,suf)=>n==null?'no data':(n.toFixed(d)+(suf||''));
+const ageText=ts=>{if(!ts)return 'no data';const s=Math.round((Date.now()-Date.parse(ts))/1000);if(!isFinite(s))return 'no data';if(s<0)return 'clock skew (stale)';return s<120?s+'s ago':s<7200?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'};
+const sideCls=v=>v==='BUY'?'g':(v==='SELL'?'r':'');
+const pnlCls=v=>typeof v==='number'?(v>=0?'g':'r'):'a';
+const KPI=['k-ev','k-pf','k-wr','k-r','k-risk','k-n','k-op','k-eq','k-today','k-pnl','k-tok'];
+function setTxt(id,text,cls){const n=$(id);n.textContent=text;n.className=cls||''}
+function el(tag,props,kids){const n=document.createElement(tag);Object.entries(props||{}).forEach(([k,v])=>{if(k==='text')n.textContent=v;else n.setAttribute(k,v)});(kids||[]).forEach(k=>n.append(k));return n}
+function table(rows,cols){
+  if(!rows.length)return el('div',{class:'note',text:'no data'});
+  const t=el('table');
+  t.append(el('thead',{},[el('tr',{},cols.map(c=>el('th',{text:c[1]})))]));
+  t.append(el('tbody',{},rows.map(r=>el('tr',{},cols.map(c=>{const v=r[c[0]];const cls=c[2]?c[2](v,r):'';return el('td',{class:cls,text:v==null||v===''?'no data':String(v)})})))));
+  return el('div',{class:'tw'},[t]);
+}
+/* One summary line for the KPI tile, from the same two limits the kill switch uses. Unknown is never green. */
+function riskSummary(items){
+  const d=items.find(i=>i.name==='Daily loss (ops)'),w=items.find(i=>i.name.startsWith('Drawdown (ops'));
+  if(!d||!w)return{text:'no data',cls:''};
+  if(d.used_pct==null||w.used_pct==null)return{text:'unknown',cls:'a'};
+  const cls=(d.status==='breach'||w.status==='breach')?'r':((d.status==='warn'||w.status==='warn')?'a':'g');
+  return{text:d.used_pct.toFixed(1)+'% / '+d.limit_pct+'% daily, '+w.used_pct.toFixed(1)+'% / '+w.limit_pct+'% drawdown',cls};
+}
+function drawEquity(rows){
+  const c=$('ce'),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  const x=c.getContext('2d');x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);
+  if(rows.length<2){$('ce-note').textContent=rows.length?'one point so far: the curve fills in as cycles run':'no data: the curve is written after each framework cycle';return}
+  $('ce-note').textContent='';
+  const ys=rows.map(r=>r.equity),lo=Math.min(...ys),hi=Math.max(...ys),span=(hi-lo)||1;
+  x.beginPath();rows.forEach((r,i)=>{const X=i/(rows.length-1)*w,Y=h-6-(r.equity-lo)/span*(h-12);i?x.lineTo(X,Y):x.moveTo(X,Y)});
+  x.strokeStyle=ys[ys.length-1]>=ys[0]?'#2ee6a6':'#ff4d6d';x.lineWidth=1.8;x.stroke();
+  x.font='11px "JetBrains Mono",monospace';x.fillStyle='#5d7b94';x.textAlign='left';x.fillText('low '+lo.toFixed(2),4,h-4);
+  x.textAlign='right';x.fillText('high '+hi.toFixed(2)+' · last '+ys[ys.length-1].toFixed(2),w-4,12);
+}
+function renderHome(h){
+  const p=h.perf,nd=!h.has_data;
+  setTxt('dryChip',h.dry_run?'DRY_RUN':'LIVE ORDERS',h.dry_run?'chip on':'chip bad');
+  setTxt('trChip',h.can_trade?'TRADING ALLOWED':'HALTED',h.can_trade?'chip on':'chip bad');
+  $('trChip').title=h.halts.join('; ');
+  setTxt('k-ev',nd?'no data':sigNum(p.ev_r,2,' R'),p.ev_r==null?'':(p.ev_r>=0?'g':'r'));
+  setTxt('k-pf',nd?'no data':sigNum(p.profit_factor,2),p.profit_factor==null?'':(p.profit_factor>=1?'g':'r'));
+  setTxt('k-wr',nd?'no data':sigNum(p.win_rate_pct,1,'%'));
+  setTxt('k-r',nd?'no data':sigNum(p.r_multiple,2,' R'),p.r_multiple==null?'':(p.r_multiple>=0?'g':'r'));
+  const rs=riskSummary(h.risk.items);setTxt('k-risk',nd?'no data':rs.text,rs.cls);
+  setTxt('k-n',nd?'no data':String(p.closed_trades)+(p.unknown_pnl_closes?' (+'+p.unknown_pnl_closes+' with unknown P&L)':''));
+  setTxt('k-op',nd?'no data':String(h.open_positions));
+  setTxt('k-eq',h.equity==null?'no data':'$'+h.equity.toLocaleString('en-US',{maximumFractionDigits:2}));
+  setTxt('k-today',money(h.today_pnl),h.today_pnl==null?'':(h.today_pnl>=0?'g':'r'));
+  setTxt('k-pnl',money(p.pnl_total),p.pnl_total==null?'':(p.pnl_total>=0?'g':'r'));
+  setTxt('k-tok',h.tokens.used.toLocaleString('en-US')+' / '+h.tokens.limit.toLocaleString('en-US'));
+  const g=$('gd');g.replaceChildren();
+  const row=(a,b,c)=>g.append(el('div',{class:'gl'},[el('span',{text:a}),el('b',{class:c||'',text:b})]));
+  row('Trading',h.can_trade?'allowed':'halted',h.can_trade?'g':'r');
+  row('Automation (Start / Stop)',h.automation?'on':'off',h.automation?'g':'a');
+  row('Kill switch',h.kill?'ON':'off',h.kill?'r':'g');
+  row('Validation',h.validation,h.validation==='passed'?'g':'r');
+  row('Last cycle',ageText(h.as_of),'');
+  h.halts.forEach(x=>g.append(el('div',{class:'note r',text:x})));
+  if(nd)g.append(el('div',{class:'note',text:'no data: no cycle or trade has been recorded yet'}));
+  $('sig').replaceChildren(table(h.signals,[['time','time'],['symbol','symbol'],['side','side',sideCls],['reason','reason']]));
+  $('tb').replaceChildren(table(h.trades,[['time','time'],['kind','kind'],['symbol','symbol'],['side','side',sideCls],['entry','entry'],['pnl','P&L',pnlCls],['R','R']]));
+  $('opn').replaceChildren(table(h.positions,[['ticket','ticket'],['symbol','symbol'],['side','side',sideCls],['lots','lots'],['entry','entry'],['sl','sl'],['tp','tp']]));
+  const r=$('rk');r.replaceChildren();
+  if(h.risk.note)r.append(el('div',{class:'note',text:h.risk.note}));
+  const C={ok:'on',warn:'warn',breach:'bad',unknown:'warn'};
+  h.risk.items.forEach(i=>{
+    const used=i.used_pct==null?'unknown':(i.used_pct+'% of '+i.limit_pct+'% used');
+    const pct=i.used_pct==null?0:Math.min(i.used_pct/i.limit_pct*100,100);
+    const colour=i.status==='breach'?'var(--rd)':(i.status==='warn'||i.status==='unknown')?'var(--am)':'var(--gr)';
+    r.append(el('div',{class:'mon-risk'},[el('div',{class:'row2'},[el('b',{text:i.name}),el('span',{class:'chip '+(C[i.status]||'bad'),text:i.status})]),el('div',{class:'d',text:used+(i.note?' · '+i.note:'')}),el('div',{class:'bar'},[el('i',{style:'width:'+pct+'%;background:'+colour})])]));
+  });
+  drawEquity(h.equity_rows);
+  $('cycstartbtn').classList.toggle('running',!!h.automation&&!h.kill);
+  $('killresetbtn').classList.toggle('running',!!h.kill);
+}
+/* API down or not signed in: every figure says no data. Old values are never kept on screen as current. */
+function renderUnavailable(msg){
+  setTxt('dryChip','DRY_RUN ?','chip warn');
+  setTxt('trChip','NO LIVE DATA','chip bad');
+  $('trChip').title=msg;
+  KPI.forEach(id=>setTxt(id,'no data'));
+  ['gd','rk','tb','sig','opn'].forEach(id=>$(id).replaceChildren(el('div',{class:'note r',text:'no data: '+msg})));
+  drawEquity([]);
+}
+async function refreshHome(){
+  try{
+    const r=await fetch('api/home',{cache:'no-store'});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
+    $('apistate').textContent='API OK';$('apistate').className='chip on';
+    renderHome(j);
+  }catch(e){
+    $('apistate').textContent='API DOWN';$('apistate').className='chip bad';
+    renderUnavailable(e.message);
+  }
+}
+async function act(path,label,done){
+  $('homemsg').textContent=label+'…';
+  try{
+    const r=await fetch('api/'+path,{method:'POST'});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
+    $('homemsg').textContent=j.started===false?label+': '+(j.why||'not started'):label+' done'+(done?': '+done:'');
+  }catch(e){
+    $('homemsg').textContent=label+' failed ('+e.message+'). Open the dashboard at http://127.0.0.1:8050, not as a file.';
+  }
+  refreshHome();
+}
+$('cycstartbtn').onclick=()=>act('cycle/start','Start');
+$('cycstopbtn').onclick=()=>act('cycle/stop','Stop','no new entries; open positions are still managed until they close');
+$('killresetbtn').onclick=()=>act('kill/reset','Reset kill switch');
+refreshHome();setInterval(refreshHome,5000);
+setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' LOCAL'},1000);
+</script><div id="monitormodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+ <div class="mon">
+  <div class="mon-bar">
+   <h2>MONITOR</h2><span class="sp"></span>
+   <button class="nav-btn" id="monitorx" aria-label="Close">×</button>
+  </div>
+  <span class="d" id="monmsg"></span>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="mon-body"><div id="panel"></div></div>
+ </div>
+</div>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const el=(tag,props={},kids=[])=>{const n=document.createElement(tag);Object.entries(props).forEach(([k,v])=>{if(k==='text')n.textContent=v;else n.setAttribute(k,v)});kids.forEach(k=>n.append(k));return n};
+ const note=(text,cls)=>el('div',{class:'note '+(cls||''),text});
+ const kv=(k,v,cls)=>el('div',{},[el('span',{text:k}),el('b',{class:cls||'',text:String(v)})]);
+ const sideCls=v=>v==='BUY'?'g':(v==='SELL'?'r':'');
+ const pnlCls=v=>typeof v==='number'?(v>=0?'g':'r'):'a';
+ async function get(path){const r=await fetch('api/'+path,{cache:'no-store'});const j=await r.json();if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));return j}
+ async function post(path){const r=await fetch('api/'+path,{method:'POST'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));return j}
+ function table(rows,cols){
+  if(!rows.length)return note('No data yet.');
+  const t=el('table');
+  t.append(el('thead',{},[el('tr',{},cols.map(c=>el('th',{text:c[1]})))]));
+  t.append(el('tbody',{},rows.map(r=>el('tr',{},cols.map(c=>{const v=r[c[0]];const cls=c[2]?c[2](v,r):'';return el('td',{class:cls,text:v==null?'':String(v)})})))));
+  return el('div',{class:'tw'},[t]);
+ }
+ const TABS=[
+  ['status','Status',async b=>{const s=await get('status');
+    b.append(el('div',{class:'kv'},[kv('Trading',s.can_trade?'ON':'HALTED',s.can_trade?'g':'r'),kv('Mode',s.dry_run?'DRY RUN (no orders)':'LIVE orders',s.dry_run?'a':'r'),kv('Validation',s.validation.state,s.validation.passed?'g':'r'),kv('Automation',s.automation?'on':'off',s.automation?'g':'a'),kv('Last cycle',s.last_cycle||'none')]));
+    if(s.halts.length){b.append(el('div',{class:'mon-h r',text:'Trading is stopped because:'}));b.append(el('ul',{},s.halts.map(h=>el('li',{text:h}))))}
+    else b.append(note('No halts. Each cycle still applies its own entry guard.','g'));
+    if(s.validation.reasons.length)b.append(note('Validation: '+s.validation.reasons.join('; ')))}],
+  ['positions','Positions',async b=>{const r=await get('positions');b.append(table(r.rows,[['ticket','ticket'],['symbol','symbol'],['side','side',sideCls],['strategy','strategy'],['lots','lots'],['entry','entry'],['sl','sl'],['tp','tp'],['time','opened']]))}],
+  ['trades','Trades',async b=>{const r=await get('trades?limit=100');b.append(table(r.rows,[['time','time'],['kind','kind'],['strategy','strategy'],['symbol','symbol'],['side','side',sideCls],['entry','entry'],['sl','sl'],['pnl','P&L',pnlCls],['R','R']]))}],
+  ['risk','Risk',async b=>{const r=await get('risk');if(r.note)return b.append(note(r.note));
+    b.append(note('Equity '+(r.equity==null?'no data':r.equity)+' (from the last cycle). Figures are the kill switch\'s own.'));
+    const C={ok:'on',warn:'warn',breach:'bad',unknown:'warn'}, F={ok:'var(--gr)',warn:'var(--am)',breach:'var(--rd)',unknown:'var(--am)'};
+    if(!r.items.length)b.append(note('No loss limits configured.'));
+    r.items.forEach(i=>b.append(el('div',{class:'mon-risk'},[el('div',{class:'row2'},[el('b',{text:i.name}),el('span',{class:'chip '+C[i.status],text:i.status})]),el('div',{class:'d',text:(i.used_pct==null?'unknown':i.used_pct+'% used of '+i.limit_pct+'%')+(i.note?' · '+i.note:'')}),el('div',{class:'bar'},[el('i',{style:'width:'+(i.used_pct==null?0:Math.min(i.used_pct/i.limit_pct*100,100))+'%;background:'+F[i.status]})])])))}],
+  ['signals','Signals',async b=>{const r=await get('signals?limit=50');b.append(table(r.rows,[['time','time'],['symbol','symbol'],['side','side',sideCls],['rsi','RSI'],['confidence','conf'],['reason','reason']]))}],
+  ['equity','Equity',async b=>{const rows=(await get('equity?limit=500')).rows;
+    if(rows.length<2){b.append(note(rows.length?'One point so far. The curve fills in as cycles run.':'No equity recorded yet. It is written after each framework cycle.'));return}
+    const W=600,H=200,P=8,ys=rows.map(x=>x.equity),lo=Math.min(...ys),hi=Math.max(...ys),span=(hi-lo)||1;
+    const pts=rows.map((x,i)=>(P+i*(W-2*P)/(rows.length-1)).toFixed(1)+','+(H-P-(x.equity-lo)/span*(H-2*P)).toFixed(1)).join(' ');
+    const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),pl=document.createElementNS(NS,'polyline');
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('class','eqsvg');
+    pl.setAttribute('points',pts);pl.setAttribute('fill','none');pl.setAttribute('stroke','#3fd0ff');pl.setAttribute('stroke-width','2');
+    svg.append(pl);b.append(svg);
+    b.append(note('Low '+lo.toFixed(2)+' · High '+hi.toFixed(2)+' · Last '+ys[ys.length-1].toFixed(2)+' · '+rows.length+' points'))}],
+  ['alerts','Alerts',async b=>{const r=await get('alerts');b.append(note('Last time each alert type was sent. Failed deliveries are retried, not recorded.'));b.append(table(r.rows,[['key','alert'],['last_sent','last sent']]))}],
+  ['autotune','Autotune',async b=>{const a=await get('autotune');
+    if(!a.ran)return b.append(note('No optimizer run yet. Run it from the CLI: algolab optimize'));
+    b.append(el('div',{class:'kv'},[kv('Trials',a.trials),kv('Applied',a.applied?'yes':'no'),kv('Rolled back',a.rolled_back?'yes':'no')]));
+    if(a.pending)b.append(note('Waiting for approval: '+JSON.stringify(a.pending.params)+' threshold '+a.pending.ml_threshold+'. Apply with: algolab optimize --apply'));
+    if(a.best){b.append(el('div',{class:'mon-h',text:'Best trial'}));b.append(table([a.best],Object.keys(a.best).map(k=>[k,k])))}
+    if(a.reasons.length)b.append(note(a.reasons.join('; ')));
+    b.append(note('Read-only. Applying a candidate stays a manual step (algolab optimize --apply).'))}],
+  ['tokens','Tokens',async b=>{const t=await get('tokens');
+    b.append(el('div',{class:'kv'},[kv('Used today',t.used.toLocaleString()+' / '+t.limit.toLocaleString()),kv('Calls',t.calls),kv('Cached',t.cached),kv('Day (UTC)',t.day)]));
+    b.append(el('div',{class:'bar'},[el('i',{style:'width:'+Math.min(t.ratio*100,100)+'%;background:'+(t.ratio>=1?'var(--rd)':t.ratio>=0.7?'var(--am)':'var(--cy)')})]))}],
+  ['validate','Validate',async b=>{const j=await get('validate/job');
+    b.append(el('button',{class:'nav-btn',id:'valrun',text:'Run validation'}));
+    b.append(note('Runs algolab validate on the real history CSVs. It can take a while. Stop trading first if settings are being changed.'));
+    if(j.state==='idle'){b.append(note('No validation has been run from this page yet.'));return}
+    b.append(el('div',{class:'kv'},[kv('State',j.state,j.state==='done'?'g':(j.state==='failed'?'r':'a')),kv('Started',j.started||'-'),kv('Finished',j.finished||'-'),kv('Exit code',j.returncode==null?'-':j.returncode)]));
+    if(j.tail)b.append(el('pre',{class:'tail',text:j.tail}))}],
+ ];
+ let cur='status';
+ function msg(t,cls){const m=$('monmsg');m.textContent=t;m.className='d '+(cls||'')}
+ async function refresh(){const t=TABS.find(x=>x[0]===cur),nb=el('div');
+  try{await t[2](nb)}catch(e){nb.replaceChildren(note('Could not load: '+e.message,'r'))}
+  $('panel').replaceChildren(nb);
+  const run=$('valrun');if(run)run.onclick=startValidate}
+ function show(id){cur=id;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));refresh()}
+ async function startValidate(){
+  if(!confirm('Run algolab validate now? It reads the history CSVs and can take a while.'))return;
+  try{await post('validate');msg('Validation started.','g');show('validate')}catch(e){msg(e.message,'r')}}
+ TABS.forEach(([id,label])=>$('tabs').append(el('button',{class:'tabbtn'+(id===cur?' on':''),'data-id':id,text:label})));
+ $('tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(b)show(b.dataset.id)});
+  let timer=null;
+ function openMon(){$('monitormodal').style.display='flex';refresh();timer=setInterval(refresh,5000)}
+ function closeMon(){$('monitormodal').style.display='none';clearInterval(timer);timer=null}
+ $('monitorbtn').addEventListener('click',openMon);
+ $('monitorx').addEventListener('click',closeMon);
+ $('monitormodal').addEventListener('click',e=>{if(e.target.id==='monitormodal')closeMon()});
+})();
+</script>
+<div id="persmodal" style="display:none">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Personal account risk</b><span class="d"></span></div>
+  <div class="note" id="persdesc"></div>
+  <div class="note r" id="persblock" style="margin-top:6px"></div>
+  <table id="perstbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
+  <div class="note"><span class="tip" title="Saved changes apply from the next framework cycle. A refused value saves nothing.">*</span></div>
+  <div class="note" id="persmsg"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="perscancel">Cancel</button><button class="nav-btn" id="perssave">Save</button></div>
+  </div>
+</div>
+<div id="propmodal" style="display:none">
+ <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(640px,100%);max-height:86vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c" id="proptitle">Prop firm rules</b><span class="d" id="propprofile"></span></div>
+  <div class="note" id="propdesc"></div>
+  <datalist id="symlist"></datalist>
+<table id="proptbl" style="width:100%;border-collapse:collapse;margin-top:8px"></table>
+  <div class="note"><span class="tip" title="Saved changes apply from the next framework cycle. A refused value saves nothing. Prop enforcement is set in config/prop.json.">*</span></div>
+  <div class="note" id="propmsg"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="propcancel">Cancel</button><button class="nav-btn" id="propsave">Save</button></div>
+ </div></div>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const unit=n=>n.endsWith('_pct')?'%':n.endsWith('_hour_utc')?'hour (UTC)':n.endsWith('_usd')?'USD':n==='max_lots_total'||n==='max_lots'?'lots':n==='min_trading_days'?'days':n==='max_positions'?'positions':'';
+ let fields=[],rules={};
+ function setMsg(t,cls){const m=$('propmsg');m.textContent=t;m.className='note '+(cls||'')}
+ function render(){
+  $('proptbl').innerHTML='<tr>'+['rule','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
+   fields.map(f=>{const v=rules[f.name];const lock=f.name==='account_size_usd'&&lockedBalance;
+    const input=f.name==='drawdown_type'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value=""${!v?' selected':''}>not set (blocks entries)</option><option value="static"${v==='static'?' selected':''}>static</option><option value="trailing"${v==='trailing'?' selected':''}>dynamic (trailing)</option></select>`
+     :f.type==='str'?`<input data-k="${f.name}" type="text" value="${v==null?'':String(v).replace(/"/g,'&quot;')}" placeholder="reference only" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:200px">`
+     :f.type==='list'?`<input data-k="${f.name}" type="text" value="${(v||[]).join(', ')}" placeholder="EURUSD, USDJPY, XAUUSD" list="symlist" oninput="suggestSymbols(this)" autocomplete="off" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:260px">`
+     :f.type==='bool'?`<select data-k="${f.name}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"><option value="true"${v?' selected':''}>true</option><option value="false"${!v?' selected':''}>false</option></select>`
+     :`<input data-k="${f.name}" type="number" step="any" value="${v}" ${lock?'disabled':''} style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px">`;
+    return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${lock?' <span class="d">(locked while state saved)</span>':''}</td><td style="padding:5px 8px">${input}</td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
+ }
+ let lockedBalance=false;
+ const SYMBOLS=['EURUSD','GBPUSD','USDJPY','USDCHF','AUDUSD','USDCAD','NZDUSD','EURJPY','GBPJPY','EURGBP','AUDJPY','EURAUD','EURCHF','EURCAD','CHFJPY','CADJPY','NZDJPY','AUDNZD','AUDCAD','GBPCHF','GBPAUD','GBPCAD','XAUUSD','XAGUSD','US30','NAS100','SPX500','GER40'];
+ function suggestSymbols(el){
+  const parts=el.value.split(','); const typed=parts.pop().trim().toUpperCase();
+  const prefix=parts.map(x=>x.trim()).filter(Boolean).map(x=>x.toUpperCase()).concat([]);
+  const head=prefix.length?prefix.join(', ')+', ':'';
+  const dl=$('symlist'); dl.innerHTML='';
+  SYMBOLS.filter(x=>x.startsWith(typed)&&!prefix.includes(x)).slice(0,10).forEach(x=>{const o=document.createElement('option');o.value=head+x;dl.appendChild(o)});
+ }
+ async function load(){
+  try{const j=await (await fetch('api/prop')).json();fields=j.fields;rules=j.rules;
+   $('propprofile').textContent=j.profile+' · enforcement '+(j.enabled?'ON':'OFF');$('propdesc').textContent=j.description;
+   $('proptitle').textContent=(j.rules&&j.rules.firm_name)?'Prop firm: '+j.rules.firm_name:'Prop firm rules';
+   lockedBalance=!!(j.saved_state&&j.saved_state.profile===j.profile);render();setMsg('')
+  }catch(e){setMsg('Could not load prop rules: '+e.message,'r')}
+ }
+ function open(){$('propmodal').style.display='flex';load()}
+ function close(){$('propmodal').style.display='none'}
+ async function save(){
+  const body={rules:{}};document.querySelectorAll('#proptbl [data-k]').forEach(el=>{if(!el.disabled)body.rules[el.dataset.k]=el.value});
+  $('propsave').disabled=true;
+  try{
+   const r=await fetch('api/prop',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const j=await r.json();
+   if(!r.ok){setMsg('Refused: '+(j.detail||r.status),'r');return}
+   const n=Object.keys(j.changes).length, msg=n?`Saved ${n} change(s). They apply from the next framework cycle.`:'No changes to save.';
+   await load();
+   setMsg(msg,'g');
+  }catch(e){setMsg('Save failed: '+e.message,'r')}
+  finally{$('propsave').disabled=false}
+ }
+ document.addEventListener('prop:open',open);$('propcancel').addEventListener('click',close);$('propsave').addEventListener('click',save);
+ 
+})();
+(function(){
+ const $=id=>document.getElementById(id);
+ let fields=[],rules={};
+ const unit=n=>n.endsWith('_pct')?'%':n.endsWith('_bars')?'bars':n.endsWith('_ticks')?'ticks':n.endsWith('_seconds')?'s':n==='max_open_lots_per_instrument'?'lots':'';
+ function setMsg(t,cls){const m=$('persmsg');m.textContent=t;m.className='note '+(cls||'')}
+ function render(){
+  $('perstbl').innerHTML='<tr>'+['setting','value','unit'].map(h=>`<th style="text-align:left;color:var(--dim);font-weight:400;padding:4px 8px">${h}</th>`).join('')+'</tr>'+
+   fields.filter(f=>!['aggressive_share_pct','aggressive_share_min_pct','aggressive_share_max_pct','peg_topup_attempts'].includes(f.name)).map(f=>{const v=rules[f.name]===null?'':rules[f.name];
+    return `<tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">${f.name}${f.nullable?' <span class="d">(blank = not set)</span>':''}</td><td style="padding:5px 8px"><input data-k="${f.name}" type="number" step="any" value="${v}" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px"></td><td class="d" style="padding:5px 8px">${unit(f.name)}</td></tr>`}).join('');
+ }
+ async function load(){
+  try{const j=await (await fetch('api/personal')).json();fields=j.fields;rules=j.rules;
+   $('persdesc').textContent=j.description;
+   $('persblock').textContent=(j.live_blockers||[]).map(b=>'Live blocked: '+b).join(' · ');
+   render();setMsg('')
+  }catch(e){setMsg('Could not load personal settings: '+e.message,'r')}
+ }
+ function open(){$('persmodal').style.display='flex';load()}
+ function close(){$('persmodal').style.display='none'}
+ async function save(){
+  const body={rules:{}};document.querySelectorAll('#perstbl [data-k]').forEach(el=>{body.rules[el.dataset.k]=el.value===''?null:el.value});
+  $('perssave').disabled=true;
+  try{
+   const r=await fetch('api/personal',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const j=await r.json();
+   if(!r.ok){setMsg('Refused: '+(j.detail||r.status),'r');return}
+   const n=Object.keys(j.changes).length, msg=n?`Saved ${n} change(s). They apply from the next framework cycle.`:'No changes to save.';
+   await load();setMsg(msg,'g');
+  }catch(e){setMsg('Save failed: '+e.message,'r')}
+  finally{$('perssave').disabled=false}
+ }
+ document.addEventListener('pers:open',open);$('perscancel').addEventListener('click',close);$('perssave').addEventListener('click',save);
+ 
+})();
+</script>
+<div id="setupmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+ <div style="background:var(--pn);border:1px solid var(--ln);border-radius:4px;padding:14px;width:min(560px,100%);max-height:86vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Trade setup</b><span class="d">MTF &gt; HTF &gt; LTF · risk · symbols</span></div>
+  <table style="width:100%;border-collapse:collapse;margin-top:8px"><tbody>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">MTF (setup, highest)</td><td style="padding:5px 8px"><select id="setupmtf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">HTF (signal)</td><td style="padding:5px 8px"><select id="setuphtf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">LTF (entry, lowest)</td><td style="padding:5px 8px"><select id="setupltf" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px"></select></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Risk per trade (% of equity)</td><td style="padding:5px 8px"><input id="setuprisk" type="number" step="0.1" min="0.1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px;width:120px"> <span class="d" id="setupcap"></span></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Aggressive share (% of allocation)</td><td style="padding:5px 8px"><input id="setupaggr" type="number" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:120px"> <span class="d" id="setupaggrrange"></span></td></tr>
+   <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Conservative share (% of allocation)</td><td style="padding:5px 8px"><span id="setupcons">–</span> <span class="d">= 100 minus aggressive</span></td></tr>
+  </tbody></table>
+  <div class="d" style="margin-top:10px">Symbols</div>
+  <div style="display:flex;gap:8px;margin-top:4px"><input id="setupsym" placeholder="e.g. EURUSD" maxlength="12" autocomplete="off" style="flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:4px"><button class="nav-btn" id="setupadd">Add</button></div>
+  <div id="setupchips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+  <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><span class="d">Peg top-up attempts</span><input id="setuppeg" type="number" min="1" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:80px"><button class="nav-btn" id="setuppegsave">Save top-up</button><span class="tip" title="How many cycles an unfilled entry remainder is re-sent before it is dropped.">*</span></div>
+  <div class="note" id="setupmsg"></div>
+  <div class="note"><span class="tip" title="Saving MTF, HTF, LTF or risk makes the last validation stale, so trading stays stopped until algolab validate runs again. Saved values are read by the next cycle.">*</span></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setupcancel">Cancel</button><button class="nav-btn" id="setupsave">Save</button></div>
+ </div></div>
+<script>
+(function(){
+ const $=id=>document.getElementById(id);
+ const TFS=['M1','M5','M15','M30','H1','H4','D1'];
+ let aggrLoaded=null;
+ let syms=[];
+ function msg(t,cls){const m=$('setupmsg');m.textContent=t;m.className='note '+(cls||'')}
+ function opts(sel,list,val){sel.innerHTML='';list.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;if(v===val)o.selected=true;sel.appendChild(o)})}
+ function chips(){const box=$('setupchips');box.innerHTML='';syms.forEach(s=>{const c=document.createElement('span');c.className='chip on';c.textContent=s+' ';const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Remove '+s);x.style.cssText='padding:0 4px;border:0;color:var(--dim)';x.onclick=()=>{syms=syms.filter(v=>v!==s);chips()};c.appendChild(x);box.appendChild(c)})}
+ function setCons(){const a=Number($('setupaggr').value);$('setupcons').textContent=Number.isFinite(a)&&$('setupaggr').value!==''?(100-a).toFixed(0)+'%':'–'}
+ $('setupaggr').addEventListener('input',setCons);
+ async function loadAggr(){const r=await fetch('api/personal');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);const v=j.rules;aggrLoaded=Number(v.aggressive_share_pct);const i=$('setupaggr');i.min=v.aggressive_share_min_pct;i.max=v.aggressive_share_max_pct;i.value=aggrLoaded;$('setupaggrrange').textContent='allowed '+v.aggressive_share_min_pct+'–'+v.aggressive_share_max_pct+'%';setCons()}
+function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('setuphtf'),TFS,j.htf);opts($('setupltf'),TFS,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
+ async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('');orderCheck()}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
+ async function loadPeg(){try{const j=await (await fetch('api/settings')).json();$('setuppeg').value=j.peg_topup_attempts==null?'':j.peg_topup_attempts}catch(e){}}
+ function open(){$('setupmodal').style.display='flex';load();loadPeg()}
+ function close(){$('setupmodal').style.display='none'}
+ function addSym(){const s=$('setupsym').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!/^[A-Z0-9]{3,6}$/.test(s)){msg('Use 3 to 6 letters or digits, e.g. EURUSD','r');return}if(syms.includes(s)){msg(s+' is already added','r');return}if(syms.length>=20){msg('Maximum 20 symbols','r');return}syms.push(s);$('setupsym').value='';msg('');chips()}
+ async function save(){
+  const body={htf:$('setuphtf').value,mtf:$('setupmtf').value,ltf:$('setupltf').value,risk_pct:Number($('setuprisk').value),symbols:syms.slice()};
+  const aggrNow=$('setupaggr').value===''?null:Number($('setupaggr').value);
+  $('setupsave').disabled=true;
+  try{
+   const r=await fetch('api/setup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const j=await r.json();
+   if(!r.ok){msg('Refused: '+(j.detail||r.status),'r');return}
+   let extra='';
+   if(aggrNow!==null&&aggrNow!==aggrLoaded){
+    const r2=await fetch('api/personal',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rules:{aggressive_share_pct:aggrNow}})});
+    const j2=await r2.json();
+    if(!r2.ok){await load();msg('Setup saved, but aggressive share refused: '+(j2.detail||r2.status),'r');return}
+    extra=' Aggressive share saved.';
+   }
+   await load();
+   document.dispatchEvent(new Event('neural:refresh'));
+   msg('Saved: '+j.written.join(', ')+'.'+extra+(j.needs_validate?' MTF, HTF, LTF or risk changed. Run algolab validate before trading resumes.':''),j.needs_validate?'a':'g');
+  }catch(e){msg('Save failed: '+e.message,'r')}
+  finally{$('setupsave').disabled=false}
+ }
+ $('setupbtn').addEventListener('click',open);$('setupcancel').addEventListener('click',close);$('setupsave').addEventListener('click',save);
+ $('setupadd').addEventListener('click',addSym);
+ $('setuppegsave').addEventListener('click',async()=>{try{const r=await fetch('api/settings/peg-topup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({attempts:Number($('setuppeg').value)})});const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);msg('Peg top-up attempts saved.','g')}catch(e){msg('Peg top-up refused: '+e.message,'r')}});$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
+ $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
+ const TFMIN={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};
+ function orderCheck(){const a=TFMIN[$('setupmtf').value],b=TFMIN[$('setuphtf').value],c=TFMIN[$('setupltf').value];
+   if(a>b&&b>c){if(/^Order must/.test($('setupmsg').textContent))msg('')}else msg('Order must be MTF > HTF > LTF: MTF higher than HTF, HTF higher than LTF.','r')}
+ ['setupmtf','setuphtf','setupltf'].forEach(id=>$(id).addEventListener('change',orderCheck));
+})();
+</script>
+<div id="setmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;align-items:center;justify-content:center;padding:12px">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Settings and credentials</b><span class="d">.env, secrets encrypted</span></div>
+  <div class="note"><span class="tip" title="A saved secret is never shown again: the box stays empty, and the status shows its last four characters. Leave a box empty to keep the current value. New values apply from the next cycle.">*</span></div>
+  <div id="grp_mt5" class="setgrid"></div><div id="grp_mt5x"></div><div id="grp_accts" class="ffsched" style="flex-direction:column;align-items:stretch"></div><div id="grp_ff" class="setgrid"></div><div id="grp_ffsched" class="ffsched"></div><div id="grp_cloud" class="setgrid"></div><div id="grp_comm" class="setgrid"></div>
+  <div class="note" id="setmsg"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="nav-btn" id="setcancel">Cancel</button><button class="nav-btn" id="setsave">Save</button></div>
+  </div>
+</div>
+<script>
+(()=>{
+const q=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let setState={secret:{},plain:{}};
+const note=(id,msg,cls)=>{const m=q(id);m.textContent=msg;m.className='note '+(cls||'')};
+async function call(method,path,body){
+  const opt={method,headers:{}};
+  if(body!==undefined){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body)}
+  const r=await fetch('api/'+path,opt);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.detail||('HTTP '+r.status));
+  return j;
+}
+
+/* ---- Neural shell: accounts, symbols, feedback gate ---- */
+function renderAccounts(list){
+  const box=q('grp_accts');if(!box)return;box.innerHTML='';
+  const h=document.createElement('div');h.className='d';h.textContent='MT5 accounts: name, type and enabled flag. Enabled accounts light up in the Neural shell and take part in its order flow.';box.append(h);
+  const kindSel=(cur,onchange)=>{const kd=document.createElement('select');kd.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:2px';
+    Object.entries(KINDS).forEach(([k,l])=>kd.append(new Option(l,k,false,k===cur)));if(onchange)kd.onchange=()=>onchange(kd.value);return kd};
+  list.forEach((a,i)=>{
+    const row=document.createElement('div');row.className='ffsched';
+    const t=document.createElement('span');t.textContent=a.name;t.style.minWidth='140px';
+    const kd=kindSel(a.kind,v=>saveAccounts(list.map((x,j)=>j===i?{...x,kind:v}:x)));
+    const en=document.createElement('button');en.className='nav-btn';en.textContent=a.enabled?'Enabled':'Disabled';en.title='Enable or disable this account in the Neural shell';
+    en.onclick=()=>{const on=!a.enabled;if(!confirm((on?'Enable ':'Disable ')+a.name+'?\n\nThis changes the Neural shell only. It does not yet route orders to this account: the bot still trades the single MT5 login set in .env.'))return;saveAccounts(list.map((x,j)=>j===i?{...x,enabled:on}:x))};
+    const rm=document.createElement('button');rm.className='nav-btn';rm.textContent='Remove';
+    rm.onclick=()=>saveAccounts(list.filter((_,j)=>j!==i));
+    row.append(t,kd,en,rm);box.append(row);
+  });
+  const add=document.createElement('div');add.className='ffsched';
+  const nm=document.createElement('input');nm.placeholder='account name, e.g. Prop 100k';nm.maxLength=40;
+  nm.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:3px;width:200px';
+  const kd=kindSel('personal');
+  const ad=document.createElement('button');ad.className='nav-btn';ad.textContent='Add account';
+  ad.onclick=()=>{const name=nm.value.trim();if(!name){note('setmsg','Enter an account name.','r');return}saveAccounts([...list,{name,kind:kd.value}])};
+  add.append(nm,kd,ad);box.append(add);
+}
+async function saveAccounts(list){
+  try{const j=await call('PUT','accounts',{accounts:list});KINDS=j.kinds||KINDS;note('setmsg','Accounts saved.','a');await loadAccounts()}
+  catch(e){note('setmsg','Accounts refused: '+e.message,'r')}
+}
+async function loadAccounts(){
+  try{const j=await call('GET','accounts');KINDS=j.kinds||KINDS;renderAccounts(j.accounts);setAccounts(j.accounts)}catch(e){}
+}
+const SHORT={prop_challenge:'Challenge',funded:'Funded',personal:'Personal',demo:'Demo'};
+function setAccounts(list){
+  const pnl=Object.fromEntries(AC.map(a=>[a.n,a.pnl]));
+  AC=list.map(a=>({n:a.name,kl:SHORT[a.kind]||a.kind,on:!!a.enabled,s:1/Math.max(1,list.length),pnl:pnl[a.name]||0,c:SY.map(()=>0)}));
+}
+function setSymbols(names){
+  const k=Object.fromEntries(SY.map(y=>[y.n,y.k]));
+  SY=names.map(n=>({n,k:k[n]||0}));
+  AC.forEach(a=>{a.c=SY.map(()=>0)});
+}
+async function loadNeural(){
+  try{const s=await (await fetch('api/setup')).json();if(Array.isArray(s.symbols))setSymbols(s.symbols)}catch(e){}
+  await loadAccounts();
+}
+loadNeural();setInterval(loadNeural,30000);document.addEventListener('neural:refresh',loadNeural);
+
+/* ---- Settings and credentials ---- */
+const FIELDS=[
+  ['MT5_LOGIN','MT5 login (account number)',false,'mt5'],['MT5_SERVER','MT5 server',false,'mt5'],['MT5_PASSWORD','MT5 password',true,'mt5'],
+  ['FF_LOGIN','Forex Factory login',true,'ff'],['FF_PASSWORD','Forex Factory password',true,'ff'],
+  ['DEPTH_FEED_KEY','Depth feed key',true,'cloud'],['ANTHROPIC_API_KEY','Anthropic API key',true,'cloud'],
+  ['OLLAMA_URL','Ollama URL',false,'cloud'],['OLLAMA_MODEL','Ollama model',false,'cloud'],['OLLAMA_API_KEY','Ollama API key',true,'cloud'],
+  ['TELEGRAM_CHAT_ID','Telegram chat ID',false,'comm'],['TELEGRAM_BOT_TOKEN','Telegram bot token',true,'comm']];
+function tipMark(text){const t=document.createElement('span');t.className='tip';t.title=text;t.textContent='*';return t}
+function renderMT5Extras(j){
+  const box=q('grp_mt5x');box.innerHTML='';
+  const w=j.session_window||{start:'',end:''};
+  const h1=document.createElement('div');h1.className='ffsched';
+  const hl=document.createElement('span');hl.className='d';hl.textContent='Session window (IST)';
+  const ws=document.createElement('input');ws.type='time';ws.value=w.start||'';
+  const we=document.createElement('input');we.type='time';we.value=w.end||'';
+  const sb=document.createElement('button');sb.className='nav-btn';sb.textContent='Save window';
+  sb.onclick=async()=>{try{await call('PUT','settings/session-window',{start:ws.value||null,end:we.value||null});note('setmsg','Session window saved.','a')}catch(e){note('setmsg','Session window refused: '+e.message,'r')}};
+  h1.append(hl,ws,' to ',we,sb,tipMark('New entries are refused outside this window. Leave both empty for no window. Open positions are not closed by it.'));
+  box.append(h1);
+}
+function renderFFSchedule(ff){
+  const box=q('grp_ffsched');box.innerHTML='';
+  const h=document.createElement('span');h.className='d';h.textContent='Forex Factory schedule';
+  const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!ff.scraper_enabled;
+  const tm=document.createElement('input');tm.type='time';tm.value=ff.fetch_time_ist||'';
+  const btn=document.createElement('button');btn.className='nav-btn';btn.textContent='Save schedule';
+  btn.onclick=async()=>{try{await call('PUT','settings/forex-factory',{scraper_enabled:cb.checked,fetch_time_ist:tm.value});note('setmsg','Forex Factory schedule saved.','a')}catch(e){note('setmsg','Schedule refused: '+e.message,'r')}};
+  box.append(h,' scraper on ',cb,' fetch time ',tm,btn,tipMark('The scraper stays off until a calendar source is confirmed (plan 6.8).'));
+}
+async function loadSettings(){
+  try{
+    const j=await call('GET','settings');
+    const secret={};
+    Object.values(j).forEach(v=>{if(Array.isArray(v))v.forEach(x=>{if(x&&x.key)secret[x.key]=x})});
+    setState={secret,plain:j.plain_values||{}};
+    renderFFSchedule(j.forex_factory_schedule||{});
+    renderMT5Extras(j);
+    loadAccounts();
+    ['grp_mt5','grp_ff','grp_cloud','grp_comm'].forEach(id=>q(id).innerHTML='');
+    FIELDS.forEach(([k,label,isSecret,grp])=>{
+      const box=q('grp_'+grp);
+      const lab=document.createElement('span');lab.textContent=label;
+      const inp=document.createElement('input');
+      inp.id='set_'+k;inp.autocomplete='off';
+      inp.style.cssText='background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:3px;width:100%';
+      if(isSecret){
+        const st=secret[k];
+        inp.type='password';
+        inp.placeholder=(st&&st.set)?('set: '+st.masked+' (type to replace)'):'not set';
+      }else{
+        inp.type='text';inp.value=setState.plain[k]||'';
+      }
+      box.append(lab,inp);
+    });
+    note('setmsg','');
+  }catch(e){note('setmsg','Could not load settings: '+e.message,'r')}
+}
+async function saveSettings(){
+  const jobs=[];
+  FIELDS.forEach(([k,label,isSecret])=>{
+    const v=q('set_'+k).value.trim();
+    if(!v)return;
+    if(isSecret)jobs.push(['settings/secret',k,v]);
+    else if(v!==(setState.plain[k]||''))jobs.push(['settings/plain',k,v]);
+  });
+  if(!jobs.length){note('setmsg','Nothing to save.');return}
+  let done=0;const errs=[];
+  for(const [path,k,v] of jobs){
+    try{await call('PUT',path,{key:k,value:v});done++}catch(e){errs.push(k+': '+e.message)}
+  }
+  note('setmsg',`Saved ${done} of ${jobs.length}.`+(errs.length?' Refused: '+errs.join('; '):' Secrets are encrypted in .env.'),errs.length?'r':'a');
+  loadSettings();
+}
+q('setbtn').addEventListener('click',()=>{q('setmodal').style.display='flex';loadSettings()});
+const closeSet=()=>{q('setmodal').style.display='none'};
+q('setcancel').addEventListener('click',closeSet);
+q('setsave').addEventListener('click',saveSettings);
+q('setmodal').addEventListener('click',e=>{if(e.target.id==='setmodal')closeSet()});
+})();
+</script>
+
+<div id="connmodal" style="display:none">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Sign in to MT5 and Forex Factory</b><span class="d">checks only, nothing trades</span></div>
+  <div class="note" id="connbody">Loading...</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button class="nav-btn" id="connrun">Sign in now</button>
+  </div>
+  <div class="note"><span class="tip" title="Uses the MT5 login and Forex Factory login in Settings. The MT5 terminal is started if it is not running. The Forex Factory check opens its login page in a headless browser; the site&#x27;s terms and any change to its page can stop it working. Passwords are never shown or saved.">*</span></div>
+  </div>
+</div>
+<div id="acctmodal" style="display:none">
+  <div style="background:var(--bg);border:1px solid var(--ln);padding:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto">
+  <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b class="c">Account</b><span class="d" id="acctinfo">owner</span></div>
+  <div class="note" id="acctmsg"></div>
+
+  <b class="c">Password</b>
+  <div class="note"><span class="tip" title="Changing the password signs out other browsers.">*</span></div>
+  <label class="d">Current password</label><input type="password" id="acct-old" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <label class="d">New password (12+ characters)</label><input type="password" id="acct-new" autocomplete="new-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+  <div id="acct-pwcode-row" style="display:none"><label class="d">6-digit 2FA code (needed while 2FA is on)</label><input id="acct-pwcode" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)"></div>
+  <button class="nav-btn" id="acct-pwbtn">Change password</button>
+
+
+  <div style="margin-top:14px"><b class="c">Two-factor sign-in (2FA)</b> <span class="d" id="acct-2fa"></span></div>
+  <div id="acct-2fa-off">
+    <div class="note"><span class="tip" title="Optional. After you turn it on, sign-in also asks for a 6-digit code from an authenticator app. Scripts that use Basic auth stop working while it is on.">*</span></div>
+    <label class="d">Password</label><input type="password" id="acct-pw2" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <button class="nav-btn" id="acct-totpstart">Set up 2FA</button>
+    <div id="acct-totpsetup" style="display:none;margin-top:8px">
+      <div class="note"><span class="tip" title="Scan this QR code with your authenticator app, then enter the first code it shows.">*</span></div>
+      <img id="acct-qr" alt="QR code for the authenticator app" style="background:#fff;padding:8px;width:220px;height:220px">
+      <div class="note">Or type this key: <span id="acct-secret" style="font-family:ui-monospace,monospace"></span></div>
+      <label class="d">6-digit code</label><input id="acct-code1" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+      <button class="nav-btn" id="acct-totpconfirm">Turn on 2FA</button>
+    </div>
+  </div>
+  <div id="acct-2fa-on" style="display:none">
+    <div class="note"><span class="tip" title="2FA is on. To turn it off, enter your password and a current code.">*</span></div>
+    <label class="d">Password</label><input type="password" id="acct-pw3" autocomplete="current-password" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <label class="d">6-digit code</label><input id="acct-code2" inputmode="numeric" autocomplete="one-time-code" style="width:100%;padding:8px;margin:4px 0 8px;box-sizing:border-box;background:var(--bg);color:inherit;border:1px solid var(--ln)">
+    <button class="nav-btn" id="acct-totpoff">Turn off 2FA</button>
+  </div>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+    <button class="nav-btn" id="acct-logout">Sign out</button>
+    <button class="nav-btn" id="acct-close">Close</button>
+  </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  async function api(method, url, body) {
+    var r = await fetch(url, { method: method, headers: { "Content-Type": "application/json" },
+                              body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+    if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+    var data = {};
+    try { data = await r.json(); } catch (e) { data = {}; }
+    if (!r.ok) {
+      var d = data.detail;
+      throw new Error(typeof d === "string" ? d : "request failed (" + r.status + ")");
+    }
+    return data;
+  }
+
+  // ---- Sign in
+  function line(parent, text) {
+    var p = document.createElement("div");
+    p.textContent = text;
+    parent.appendChild(p);
+  }
+  function renderConnect(res) {
+    var box = $("connbody");
+    box.replaceChildren();
+    if (!res) { line(box, "No sign-in check has run yet. Press \"Sign in now\"."); return; }
+    var m = res.mt5 || {}, f = res.forex_factory || {};
+    if (m.ok) line(box, "MT5: signed in to account " + m.login + " on " + m.server + " (balance " + m.balance + " " + m.currency + ", equity " + m.equity + ")");
+    else line(box, "MT5: not signed in. " + (m.error || ""));
+    if (f.ok) line(box, "Forex Factory: signed in");
+    else line(box, "Forex Factory: not signed in. " + (f.error || ""));
+    if (res.ts) line(box, "Checked " + new Date(res.ts).toLocaleString());
+  }
+  document.addEventListener("conn:open", async function () {
+    $("connmodal").style.display = "block";
+    try { renderConnect((await api("GET", "/api/connect")).result); }
+    catch (e) { $("connbody").textContent = e.message; }
+  });
+  $("connrun").addEventListener("click", async function () {
+    $("connbody").textContent = "Checking MT5 and Forex Factory. This can take up to two minutes...";
+    try { renderConnect((await api("POST", "/api/connect")).result); }
+    catch (e) { $("connbody").textContent = e.message; }
+  });
+
+  // ---- Account
+  function msg(text) { $("acctmsg").textContent = text || ""; }
+  async function openAccount() {
+    $("acctmodal").style.display = "flex";
+    msg("");
+    try {
+      var st = await api("GET", "/api/auth/state");
+      $("acctinfo").textContent = st.username ? "signed in as " + st.username : "owner";
+      $("acct-pwcode-row").style.display = st.totp_enabled ? "block" : "none";
+      $("acct-2fa").textContent = st.totp_enabled ? "on" : "off";
+      $("acct-2fa-off").style.display = st.totp_enabled ? "none" : "block";
+      $("acct-2fa-on").style.display = st.totp_enabled ? "block" : "none";
+    } catch (e) { msg(e.message); }
+  }
+  function closeAccount() { $("acctmodal").style.display = "none"; }
+  document.addEventListener("acct:open", openAccount);
+  $("acct-close").addEventListener("click", function () { $("setcancel").click(); });
+  $("acct-logout").addEventListener("click", async function () {
+    try { await api("POST", "/api/auth/logout"); } catch (e) {}
+    location.href = "/login";
+  });
+  $("acct-pwbtn").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/password", { old_password: $("acct-old").value, new_password: $("acct-new").value, code: $("acct-pwcode").value });
+      $("acct-old").value = ""; $("acct-new").value = ""; $("acct-pwcode").value = "";
+      msg("Password changed. Other browsers were signed out.");
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpstart").addEventListener("click", async function () {
+    try {
+      var res = await api("POST", "/api/account/totp/setup", { password: $("acct-pw2").value });
+      $("acct-qr").src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(res.qr_svg)));
+      $("acct-secret").textContent = res.secret;
+      $("acct-totpsetup").style.display = "block";
+      $("acct-pw2").value = "";
+      msg("Scan the code, then enter the first 6-digit code to turn 2FA on.");
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpconfirm").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/totp/confirm", { code: $("acct-code1").value });
+      msg("2FA is on. You will be asked for a code at the next sign-in.");
+      openAccount();
+    } catch (e) { msg(e.message); }
+  });
+  $("acct-totpoff").addEventListener("click", async function () {
+    try {
+      await api("POST", "/api/account/totp/disable", { password: $("acct-pw3").value, code: $("acct-code2").value });
+      $("acct-pw3").value = ""; $("acct-code2").value = "";
+      msg("2FA is off.");
+      openAccount();
+    } catch (e) { msg(e.message); }
+  });
+})();
+</script>
+
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ function strip(items,onPick){
+   const nav=document.createElement('nav');nav.className='tabs';nav.style.margin='8px 0';
+   const btns=items.map(([label,key])=>{const b=document.createElement('button');b.className='tabbtn';b.textContent=label;b.dataset.pane=key;b.addEventListener('click',()=>onPick(key));nav.appendChild(b);return b});
+   return {nav,btns};
+ }
+ const mark=(btns,key)=>btns.forEach(b=>b.classList.toggle('on',b.dataset.pane===key));
+
+ // ---- Trade setup: 1. Personal, 2. Prop firm (the setup form is the default view)
+ const sbox=$('setupmodal').firstElementChild, sHead=sbox.firstElementChild;
+ const sForm=document.createElement('div');sForm.id='setupform';
+ [...sbox.childNodes].filter(n=>n!==sHead).forEach(n=>sForm.appendChild(n));
+ sbox.appendChild(sForm);
+ const SETUP_EV={persmodal:'pers:open',propmodal:'prop:open'};
+ const sTabs=strip([['1. Personal','persmodal'],['2. Prop firm','propmodal']],key=>{
+   const cur=sTabs.btns.find(b=>b.classList.contains('on'));
+   if(cur&&cur.dataset.pane===key) return showSetup('form');
+   showSetup(key);document.dispatchEvent(new Event(SETUP_EV[key]));
+ });
+ sHead.after(sTabs.nav);
+ [$('persmodal'),$('propmodal')].forEach(p=>sbox.appendChild(p));
+ function showSetup(key){
+   sForm.style.display=key==='form'?'block':'none';
+   $('persmodal').style.display=key==='persmodal'?'flex':'none';
+   $('propmodal').style.display=key==='propmodal'?'flex':'none';
+   mark(sTabs.btns,key);
+ }
+ showSetup('form');
+ $('setupbtn').addEventListener('click',()=>showSetup('form'));
+ const mt5a=$('mt5btn');
+ mt5a.addEventListener('click',e=>{if(!mt5a.dataset.url){e.preventDefault();alert('The MT5 screen link is not set up on this machine.')}});
+ const mt5off=()=>{mt5a.classList.add('off');mt5a.title='MT5 screen link not set up on this machine'};
+ fetch('api/mt5/screen').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.url){mt5a.href=j.url;mt5a.dataset.url='1';mt5a.title='Open the MT5 terminal screen'}else mt5off()}).catch(mt5off);
+ $('perscancel').addEventListener('click',()=>showSetup('form'));
+ $('propcancel').addEventListener('click',()=>showSetup('form'));
+
+ // ---- Settings: Account profile, MT5, Forex Factory, Cloud API and LLM, Communication
+ const setBox=$('setmodal').firstElementChild, setHead=setBox.firstElementChild;
+ const saveBar=[setHead.nextElementSibling,$('setmsg'),$('setcancel').parentElement];
+ const mk=id=>{const d=document.createElement('div');d.id=id;d.style.display='none';return d};
+ const panes={acctmodal:$('acctmodal'),mt5pane:mk('mt5pane'),ffpane:mk('ffpane'),cloudpane:mk('cloudpane'),commpane:mk('commpane')};
+ panes.mt5pane.append($('grp_accts'),$('grp_mt5'),$('grp_mt5x'),$('connmodal'));
+ panes.ffpane.append($('grp_ff'),$('grp_ffsched'));
+ panes.cloudpane.append($('grp_cloud'));
+ panes.commpane.append($('grp_comm'));
+ const SET_EV={acctmodal:'acct:open',mt5pane:'conn:open'};
+ function showSet(key){
+   Object.entries(panes).forEach(([k,p])=>{p.style.display=k===key?(k==='acctmodal'?'flex':'block'):'none'});
+   saveBar.forEach(n=>{n.style.display=key&&key!=='acctmodal'?'':'none'});
+   mark(setTabs.btns,key);
+ }
+ const setTabs=strip([['Account profile','acctmodal'],['MT5','mt5pane'],['Forex Factory','ffpane'],['Cloud API and LLM','cloudpane'],['Communication','commpane']],key=>{
+   showSet(key);if(SET_EV[key])document.dispatchEvent(new Event(SET_EV[key]));
+ });
+ let anchor=setTabs.nav;setHead.after(anchor);
+ Object.values(panes).forEach(p=>{anchor.after(p);anchor=p});
+ $('setbtn').addEventListener('click',()=>showSet('acctmodal'));
+ const pm=$('profmenu');
+ $('profilebtn').addEventListener('click',e=>{e.stopPropagation();pm.hidden=!pm.hidden});
+ document.addEventListener('click',e=>{if(!pm.contains(e.target))pm.hidden=true});
+ $('profin').addEventListener('click',()=>{location.href='/login'});
+ $('profout').addEventListener('click',async()=>{try{await fetch('api/auth/logout',{method:'POST'})}catch(e){}location.href='/login'});
+ showSet(null);
+
+})();
+</script>
+</body></html>

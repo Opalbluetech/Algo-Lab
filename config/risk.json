@@ -14,8 +14,8 @@
   "peg_tick_size_ticks": 1,
   "peg_bid_fraction": 0.5,
   "peg_max_attempts": 3,
-  "peg_wait_seconds": 5,
+  "peg_wait_seconds": 5.0,
   "peg_topup_attempts": 2,
-  "target_rr": null,
-  "max_open_lots_per_instrument": null
+  "target_rr": 3.0,
+  "max_open_lots_per_instrument": 1.0
 }

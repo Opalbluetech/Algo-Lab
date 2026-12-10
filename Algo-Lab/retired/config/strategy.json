@@ -1,0 +1,11 @@
+{
+  "rsi_n": 9,
+  "ema_n": 3,
+  "atr_n": 14,
+  "sl_mult": 1.5,
+  "tp_mult": 3.0,
+  "ml_threshold": 0.0,
+  "version": 1,
+  "updated": null,
+  "reason": "initial values"
+}

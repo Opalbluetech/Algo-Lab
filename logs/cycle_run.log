@@ -1,0 +1,294 @@
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-08 08:33:10,412 WARNING algolab.live skipped: framework cycle already running (pid 1576)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-08 08:33:18,133 WARNING algolab.live skipped: framework cycle already running (pid 1576)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-08 08:33:24,168 WARNING algolab.live skipped: framework cycle already running (pid 1576)
+2026-12-08 08:34:07,205 ERROR algolab.live framework cycle failed
+Traceback (most recent call last):
+  File "C:\Python313\Lib\asyncio\tasks.py", line 507, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 177, in _run
+    return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\tasks.py", line 506, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\timeouts.py", line 116, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 107, in run_once
+    asyncio.run(framework_cycle())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 194, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\base_events.py", line 720, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 76, in framework_cycle
+    async with Mt5Adapter() as ad:
+               ~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 161, in __aenter__
+    ok = await self._run(self.mt5.initialize, **kwargs)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 180, in _run
+    raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed") from e
+algolab.live.adapter.AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:34:07,508 WARNING algolab.alerts no alert channel configured: [AlgoLab CRITICAL] framework cycle failed: AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:34:07,508 ERROR algolab.live cycle loop stopped after a failed cycle; press Start in the dashboard to resume
+2026-12-08 08:38:18,341 WARNING algolab.live skipped: framework cycle already running (pid 1620)
+2026-12-08 08:38:24,372 WARNING algolab.live skipped: framework cycle already running (pid 1620)
+2026-12-08 08:39:11,075 ERROR algolab.live framework cycle failed
+Traceback (most recent call last):
+  File "C:\Python313\Lib\asyncio\tasks.py", line 507, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 177, in _run
+    return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\tasks.py", line 506, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\timeouts.py", line 116, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 107, in run_once
+    asyncio.run(framework_cycle())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 194, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\base_events.py", line 720, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 76, in framework_cycle
+    async with Mt5Adapter() as ad:
+               ~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 161, in __aenter__
+    ok = await self._run(self.mt5.initialize, **kwargs)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 180, in _run
+    raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed") from e
+algolab.live.adapter.AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:39:11,457 WARNING algolab.alerts no alert channel configured: [AlgoLab CRITICAL] framework cycle failed: AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:39:11,458 ERROR algolab.live cycle loop stopped after a failed cycle; press Start in the dashboard to resume
+2026-12-08 08:43:24,594 WARNING algolab.live skipped: framework cycle already running (pid 1668)
+2026-12-08 08:44:18,958 ERROR algolab.live framework cycle failed
+Traceback (most recent call last):
+  File "C:\Python313\Lib\asyncio\tasks.py", line 507, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 177, in _run
+    return await asyncio.wait_for(asyncio.to_thread(fn, *args, **kwargs), timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\tasks.py", line 506, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\timeouts.py", line 116, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 107, in run_once
+    asyncio.run(framework_cycle())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 194, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\base_events.py", line 720, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 76, in framework_cycle
+    async with Mt5Adapter() as ad:
+               ~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 161, in __aenter__
+    ok = await self._run(self.mt5.initialize, **kwargs)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 180, in _run
+    raise AdapterError(f"MT5 call {name} timed out after {timeout:g} s: failing closed") from e
+algolab.live.adapter.AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:44:19,271 WARNING algolab.alerts no alert channel configured: [AlgoLab CRITICAL] framework cycle failed: AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:44:19,271 ERROR algolab.live cycle loop stopped after a failed cycle; press Start in the dashboard to resume
+2026-12-08 08:49:25,262 ERROR algolab.live framework cycle failed
+Traceback (most recent call last):
+  File "C:\Python313\Lib\asyncio\tasks.py", line 507, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 177, in _run
+    def _sync(self, fn, *args, **kwargs):
+                   ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\tasks.py", line 506, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\timeouts.py", line 116, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 107, in run_once
+    asyncio.run(framework_cycle())
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 194, in run
+    return runner.run(main)
+           ~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "C:\Python313\Lib\asyncio\base_events.py", line 720, in run_until_complete
+    return future.result()
+           ~~~~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\pipeline.py", line 76, in framework_cycle
+    async with Mt5Adapter() as ad:
+               ~~~~~~~~~~^^
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 161, in __aenter__
+  File "Z:\workspaces\Algo-Lab\src\algolab\live\adapter.py", line 180, in _run
+    timeout = _limits()["mt5_call_timeout_s"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+algolab.live.adapter.AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:49:25,589 WARNING algolab.alerts no alert channel configured: [AlgoLab CRITICAL] framework cycle failed: AdapterError: MT5 call initialize timed out after 20 s: failing closed
+2026-12-08 08:49:25,589 ERROR algolab.live cycle loop stopped after a failed cycle; press Start in the dashboard to resume
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 05:07:37,663 INFO algolab.live automation is off: the live cycle does not run (press Start in the dashboard)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 05:07:45,433 WARNING algolab.live new entries blocked: validation failed: framework replay: no framework strategies enabled: nothing to validate (enable a seq_* strategy) (open positions are still managed)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 05:09:19,322 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:12:45,773 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:14:19,671 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:17:46,181 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:19:20,183 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:22:46,717 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:24:20,710 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:27:47,161 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:29:21,092 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:32:47,595 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:34:21,533 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:37:48,008 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:39:22,010 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:42:48,404 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:44:22,425 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:47:48,819 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:49:22,767 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:52:49,124 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:54:23,067 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:57:49,453 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 05:59:23,401 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:02:49,790 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:04:23,703 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:07:50,090 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:09:23,995 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:12:50,382 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:14:24,303 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:17:50,713 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:19:24,626 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:22:51,018 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 06:24:24,922 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 11:34:05,630 INFO algolab.live cycle loop ended (kill switch on, automation off)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 11:34:47,146 INFO algolab.framework strategy seq_engulfing_fail disabled in config; skipped
+2026-12-09 11:34:47,146 INFO algolab.framework strategy seq_ocl disabled in config; skipped
+2026-12-09 11:34:47,146 INFO algolab.framework strategy seq_ocl_sell_fail_top disabled in config; skipped
+2026-12-09 11:34:47,147 INFO algolab.framework strategy seq_ocl_sell_fail_bottom disabled in config; skipped
+2026-12-09 11:39:47,856 INFO algolab.framework strategy seq_engulfing_fail disabled in config; skipped
+2026-12-09 11:39:47,856 INFO algolab.framework strategy seq_ocl disabled in config; skipped
+2026-12-09 11:39:47,856 INFO algolab.framework strategy seq_ocl_sell_fail_top disabled in config; skipped
+2026-12-09 11:39:47,856 INFO algolab.framework strategy seq_ocl_sell_fail_bottom disabled in config; skipped
+2026-12-09 11:44:48,539 INFO algolab.framework strategy seq_engulfing_fail disabled in config; skipped
+2026-12-09 11:44:48,539 INFO algolab.framework strategy seq_ocl disabled in config; skipped
+2026-12-09 11:44:48,539 INFO algolab.framework strategy seq_ocl_sell_fail_top disabled in config; skipped
+2026-12-09 11:44:48,539 INFO algolab.framework strategy seq_ocl_sell_fail_bottom disabled in config; skipped
+2026-12-09 11:49:49,156 INFO algolab.live cycle loop ended (kill switch on, automation off)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 12:19:33,796 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 12:19:33,840 INFO algolab.framework strategy seq_engulfing_fail disabled in config; skipped
+2026-12-09 12:19:33,840 INFO algolab.framework strategy seq_ocl disabled in config; skipped
+2026-12-09 12:19:33,840 INFO algolab.framework strategy seq_ocl_sell_fail_top disabled in config; skipped
+2026-12-09 12:19:33,840 INFO algolab.framework strategy seq_ocl_sell_fail_bottom disabled in config; skipped
+2026-12-09 12:19:33,840 INFO algolab.framework new entries not allowed this cycle: settings changed since validation (run: algolab validate)
+2026-12-09 12:19:38,905 INFO algolab.live cycle loop ended (kill switch on, automation off)
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+secrets: key file permissions are not checked on Windows; restrict it to your account
+2026-12-09 12:36:23,443 WARNING algolab.live new entries blocked: settings changed since validation (run: algolab validate) (open positions are still managed)
+2026-12-09 12:36:23,491 INFO algolab.framework strategy seq_engulfing_fail disabled in config; skipped
+2026-12-09 12:36:23,491 INFO algolab.framework strategy seq_ocl disabled in config; skipped
+2026-12-09 12:36:23,491 INFO algolab.framework strategy seq_ocl_sell_fail_top disabled in config; skipped
+2026-12-09 12:36:23,491 INFO algolab.framework strategy seq_ocl_sell_fail_bottom disabled in config; skipped
+2026-12-09 12:36:23,492 INFO algolab.framework new entries not allowed this cycle: settings changed since validation (run: algolab validate)

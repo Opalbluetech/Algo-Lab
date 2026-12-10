@@ -1,0 +1,237 @@
+2026-12-08T12:34:07+00:00 WATCH start; files=['KILL', 'risk.json', 'net_deposits.json', 'framework_last_cycle.json', 'automation.json']
+2026-12-08T12:34:07+00:00 INIT KILL: 2026-12-08T11:35:36.038597+00:00 max drawdown 15% breached
+2026-12-08T12:34:07+00:00 INIT risk.json: {
+  "peak": 100000.0,
+  "day": "2026-12-08",
+  "day_start": 100000.0,
+  "deposits_base": 100000.0
+}
+2026-12-08T12:34:07+00:00 INIT net_deposits.json: {
+  "through": 1796733036,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:34:07+00:00 INIT framework_last_cycle.json: {
+  "ts": "2026-12-08T12:30:36.667479+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:34:07+00:00 INIT automation.json: {
+  "enabled": true,
+  "ts": "2026-12-08T08:33:19.784760+00:00",
+  "by": "dashboard start"
+}
+2026-12-08T12:35:37+00:00 CHANGE net_deposits.json: {
+  "through": 1796733336,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:35:37+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T12:35:36.825954+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:35:37+00:00 EQUITY {"ts": "2026-12-08T12:35:36+00:00", "equity": 100000.0}
+2026-12-08T12:40:37+00:00 CHANGE net_deposits.json: {
+  "through": 1796733637,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:40:37+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T12:40:37.718120+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:40:37+00:00 EQUITY {"ts": "2026-12-08T12:40:37+00:00", "equity": 100000.0}
+2026-12-08T12:45:38+00:00 CHANGE net_deposits.json: {
+  "through": 1796733937,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:45:38+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T12:45:37.326127+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:45:38+00:00 EQUITY {"ts": "2026-12-08T12:45:37+00:00", "equity": 100000.0}
+2026-12-08T12:50:46+00:00 CHANGE net_deposits.json: {
+  "through": 1796734245,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:50:46+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T12:50:45.696332+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:50:46+00:00 EQUITY {"ts": "2026-12-08T12:50:45+00:00", "equity": 100000.0}
+2026-12-08T12:55:42+00:00 CHANGE net_deposits.json: {
+  "through": 1796734541,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T12:55:42+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T12:55:41.306986+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T12:55:42+00:00 EQUITY {"ts": "2026-12-08T12:55:41+00:00", "equity": 100000.0}
+2026-12-08T13:00:36+00:00 CHANGE net_deposits.json: {
+  "through": 1796734835,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:00:36+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:00:35.859829+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:00:36+00:00 EQUITY {"ts": "2026-12-08T13:00:35+00:00", "equity": 100000.0}
+2026-12-08T13:05:36+00:00 CHANGE net_deposits.json: {
+  "through": 1796735136,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:05:36+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:05:36.056836+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:05:36+00:00 EQUITY {"ts": "2026-12-08T13:05:36+00:00", "equity": 100000.0}
+2026-12-08T13:10:36+00:00 CHANGE net_deposits.json: {
+  "through": 1796735436,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:10:36+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:10:36.246588+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:10:36+00:00 EQUITY {"ts": "2026-12-08T13:10:36+00:00", "equity": 100000.0}
+2026-12-08T13:15:35+00:00 CHANGE net_deposits.json: {
+  "through": 1796735735,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:15:35+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:15:34.952934+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:15:37+00:00 EQUITY {"ts": "2026-12-08T13:15:35+00:00", "equity": 100000.0}
+2026-12-08T13:20:35+00:00 CHANGE net_deposits.json: {
+  "through": 1796736034,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:20:35+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:20:34.562956+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:20:35+00:00 EQUITY {"ts": "2026-12-08T13:20:34+00:00", "equity": 100000.0}
+2026-12-08T13:25:37+00:00 CHANGE net_deposits.json: {
+  "through": 1796736335,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:25:37+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:25:35.273081+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:25:37+00:00 EQUITY {"ts": "2026-12-08T13:25:35+00:00", "equity": 100000.0}
+2026-12-08T13:30:35+00:00 CHANGE net_deposits.json: {
+  "through": 1796736635,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:30:35+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:30:35.009406+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:30:35+00:00 EQUITY {"ts": "2026-12-08T13:30:35+00:00", "equity": 100000.0}
+2026-12-08T13:35:35+00:00 CHANGE net_deposits.json: {
+  "through": 1796736934,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:35:35+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:35:34.781191+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:35:35+00:00 EQUITY {"ts": "2026-12-08T13:35:34+00:00", "equity": 100000.0}
+2026-12-08T13:40:35+00:00 CHANGE net_deposits.json: {
+  "through": 1796737234,
+  "deals": {
+    "11535934534": 100000.0
+  }
+}
+2026-12-08T13:40:35+00:00 CHANGE framework_last_cycle.json: {
+  "ts": "2026-12-08T13:40:34.486238+00:00",
+  "dry_run": true,
+  "may_trade": false,
+  "reason": "kill switch active",
+  "equity": 100000.0,
+  "open_positions": 0
+}
+2026-12-08T13:40:35+00:00 EQUITY {"ts": "2026-12-08T13:40:34+00:00", "equity": 100000.0}

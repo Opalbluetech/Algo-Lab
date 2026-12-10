@@ -1,0 +1,62 @@
+INFO:     Started server process [70370]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8050 (Press CTRL+C to quit)
+INFO:     127.0.0.1:60150 - "GET / HTTP/1.1" 303 See Other
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 401 Unauthorized
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 401 Unauthorized
+INFO:     223.185.27.198:0 - "GET /api/accounts HTTP/1.1" 401 Unauthorized
+INFO:     223.185.27.198:0 - "GET / HTTP/1.1" 303 See Other
+INFO:     223.185.27.198:0 - "GET /login HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/auth/state HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "POST /api/auth/login HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET / HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/mt5/screen HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/connect HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/accounts HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/settings HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/accounts HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/prop HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "PUT /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/accounts HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "PUT /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/personal HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/prop HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/setup HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/accounts HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "POST /api/cycle/stop HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "POST /api/kill/reset HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "POST /api/cycle/start HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
+INFO:     223.185.27.198:0 - "GET /api/home HTTP/1.1" 200 OK
