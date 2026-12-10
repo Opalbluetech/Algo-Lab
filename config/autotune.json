@@ -25,5 +25,12 @@
       ]
     }
   },
-  "window_dates": null
+  "window_dates": null,
+  "discovery_lean": {
+    "_note": "Lean discovery genome (docs/DISCOVERY_MATRIX_PLAN.md section 3). Limits NEW candidate generation, mutation and breeding only. Legacy genomes already in framework.json still validate and replay. Exits stay fixed ATR SL/TP with the constant hold (discovery_factory EXIT_SPACE).",
+    "families": ["hm_cross", "engulfing_ocl"],
+    "filters": ["none", "vol_high", "vol_low", "session"],
+    "mtf_filters": ["none", "vol_high", "vol_low"],
+    "htf_filters": ["none"]
+  }
 }

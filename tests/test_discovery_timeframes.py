@@ -195,6 +195,8 @@ def test_nudge_and_hill_climb_lock_symbol_timeframes_and_filter_names(market, ar
     eng = Engine(market, args, ltf="M15", pool=["M15", "H1", "H4"])
     rng = np.random.default_rng(8)
     g = _tf_genome(rng, eng.tfs, eng.symbols)
+    # The lean space may draw a filter with no numeric params ("none"); pin one that has them so the test can move mfp.
+    g.update(mflt="vol_high", mfp={"n": 20, "ratio": 1.0})
     locked = ("symbol", "ltf", "mtf", "htf", "mflt", "hflt")
     moved = 0
     for _ in range(200):

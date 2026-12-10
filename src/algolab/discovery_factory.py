@@ -762,6 +762,46 @@ TF_ROLE_FILTERS = {   # same filter functions as LTF, minus session (an hour of 
 TF_KEYS = ("ltf", "mtf", "htf")
 
 
+# ---- Lean search space (docs/DISCOVERY_MATRIX_PLAN.md section 3). ---------------------------------------
+# Limits NEW candidate generation, mutation and breeding only. valid_genome() still accepts every family and
+# filter, so genomes already promoted into framework.json keep validating and replaying.
+# Lists live in config/autotune.json under "discovery_lean". Exits are not searched beyond EXIT_SPACE, so there
+# are no trailing-stop genes to remove.
+_LEAN_CFG_FILE = Path(__file__).resolve().parents[2] / "config" / "autotune.json"
+
+
+def _load_lean_space(path=_LEAN_CFG_FILE):
+    block = json.loads(Path(path).read_text(encoding="utf-8")).get("discovery_lean")
+    if not isinstance(block, dict):
+        raise RuntimeError(f"{path} has no discovery_lean block")
+    lists = {k: list(block.get(k) or []) for k in ("families", "filters", "mtf_filters", "htf_filters")}
+    known = {"families": FAMILIES, "filters": FILTERS, "mtf_filters": TF_ROLE_FILTERS["m"],
+             "htf_filters": TF_ROLE_FILTERS["h"]}
+    for k, names in lists.items():
+        bad = [n for n in names if n not in known[k]]
+        if not names or bad:
+            raise RuntimeError(f"discovery_lean.{k} must be non-empty known names; bad: {bad or 'empty'}")
+    return lists
+
+
+_LEAN = _load_lean_space()
+LEAN_FAMILIES = _LEAN["families"]
+LEAN_FILTERS = _LEAN["filters"]
+LEAN_MTF_FILTERS = _LEAN["mtf_filters"]
+LEAN_HTF_FILTERS = _LEAN["htf_filters"]
+LEAN_FAM_MASK = np.array([1.0 if f in LEAN_FAMILIES else 0.0 for f in FAM_NAMES])
+LEAN_FLT_P = FLT_P * np.array([1.0 if f in LEAN_FILTERS else 0.0 for f in FLT_NAMES])
+LEAN_FLT_P = LEAN_FLT_P / LEAN_FLT_P.sum()
+
+
+def _lean_fam_p(fw):
+    """Family draw probabilities restricted to the lean families. `fw` keeps its FAM_NAMES alignment."""
+    p = np.asarray(fw, float) * LEAN_FAM_MASK
+    if p.sum() <= 0:                                  # no weight on any lean family: fall back to uniform
+        p = LEAN_FAM_MASK.copy()
+    return p / p.sum()
+
+
 def tf_seconds(tf):
     return TimeFrame(str(tf).upper()).seconds
 
@@ -925,15 +965,15 @@ def _tf_genes(rng, tfs, symbols, sw):
 
 
 def _tf_filters(rng):
-    mf = str(rng.choice(list(TF_ROLE_FILTERS["m"])))
-    hf = str(rng.choice(list(TF_ROLE_FILTERS["h"])))
+    mf = str(rng.choice(LEAN_MTF_FILTERS))
+    hf = str(rng.choice(LEAN_HTF_FILTERS))
     return dict(mflt=mf, mfp=rand_params(TF_ROLE_FILTERS["m"][mf]["space"], rng),
                 hflt=hf, hfp=rand_params(TF_ROLE_FILTERS["h"][hf]["space"], rng))
 
 
 def random_genome(rng, fw, symbols=None, sw=None, tfs=None):
-    fam = str(rng.choice(FAM_NAMES, p=fw))
-    flt = str(rng.choice(FLT_NAMES, p=FLT_P))
+    fam = str(rng.choice(FAM_NAMES, p=_lean_fam_p(fw)))
+    flt = str(rng.choice(FLT_NAMES, p=LEAN_FLT_P))
     g = dict(fam=fam, p=rand_params(FAMILIES[fam]["space"], rng),
              flt=flt, fp=rand_params(FILTERS[flt]["space"], rng),
              sl=_rand_val(EXIT_SPACE["sl"], rng), tp=_rand_val(EXIT_SPACE["tp"], rng),
@@ -949,7 +989,7 @@ def random_genome(rng, fw, symbols=None, sw=None, tfs=None):
 
 def _pinned_genome(pin, rng, symbols=None, sw=None, tfs=None):
     g = dict(fam=pin, p=rand_params(FAMILIES[pin]["space"], rng),
-             flt=str(rng.choice(FLT_NAMES, p=FLT_P)), fp=None,
+             flt=str(rng.choice(FLT_NAMES, p=LEAN_FLT_P)), fp=None,
              sl=_rand_val(EXIT_SPACE["sl"], rng), tp=_rand_val(EXIT_SPACE["tp"], rng),
              hold=_rand_val(EXIT_SPACE["hold"], rng),
              dir=int(rng.choice([0, 1, -1], p=[0.6, 0.2, 0.2])))
@@ -1029,14 +1069,15 @@ def _set(g, sec, k, v):
 def _mutate_genes(g, rng, rate, fw, pinned_fam=None):
     g = copy.deepcopy(g)
     if pinned_fam is None and rng.random() < rate * 0.15:
-        fam = str(rng.choice(FAM_NAMES, p=fw))
+        fam = str(rng.choice(FAM_NAMES, p=_lean_fam_p(fw)))
         g["fam"], g["p"] = fam, rand_params(FAMILIES[fam]["space"], rng)
     if rng.random() < rate * 0.15:
-        flt = str(rng.choice(FLT_NAMES, p=FLT_P))
+        flt = str(rng.choice(FLT_NAMES, p=LEAN_FLT_P))
         g["flt"], g["fp"] = flt, rand_params(FILTERS[flt]["space"], rng)
-    for name_k, p_k, table in (("mflt", "mfp", TF_ROLE_FILTERS["m"]), ("hflt", "hfp", TF_ROLE_FILTERS["h"])):
+    for name_k, p_k, table, lean in (("mflt", "mfp", TF_ROLE_FILTERS["m"], LEAN_MTF_FILTERS),
+                                     ("hflt", "hfp", TF_ROLE_FILTERS["h"], LEAN_HTF_FILTERS)):
         if name_k in g and rng.random() < rate * 0.15:
-            nm = str(rng.choice(list(table)))
+            nm = str(rng.choice(lean))
             g[name_k], g[p_k] = nm, rand_params(table[nm]["space"], rng)
     for sec, k, spec in numeric_keys(g):
         if rng.random() < rate:
@@ -1548,8 +1589,8 @@ def gate_feedback(bank, eng):
 def breed(eng: Engine, args, rng, bank):
     N, key = args.pop, eng.data.key
     pin = getattr(args, "pin", None)
-    if pin and pin not in FAMILIES:
-        sys.exit(f"--pin family '{pin}' is not in FAMILIES (use one of {FAM_NAMES})")
+    if pin and pin not in LEAN_FAMILIES:
+        sys.exit(f"--pin family '{pin}' is not a lean family (config/autotune.json discovery_lean: {LEAN_FAMILIES})")
     w = np.array([bank.get("weights", {}).get(f, 1.0) for f in FAM_NAMES], float)
     fw = w / w.sum()
     syms = eng.symbols if len(eng.symbols) > 1 else None   # single symbol: no symbol gene (as before)

@@ -207,8 +207,10 @@ def test_live_compatible_refuses_bad_multi_timeframe_genomes():
 
 def test_single_timeframe_genome_keeps_the_plain_path():
     rng = np.random.default_rng(3)
-    g = df_mod.repair(dict(df_mod.random_genome(rng, np.ones(len(df_mod.FAM_NAMES)) / len(df_mod.FAM_NAMES)),
-                           hold=df_mod.SLTP_HOLD, dir=1, symbol="EURUSD"))
+    g = df_mod.random_genome(rng, np.ones(len(df_mod.FAM_NAMES)) / len(df_mod.FAM_NAMES))
+    # Pin a live-compatible family: the lean search space may draw engulfing_ocl (fib limit), which is not live.
+    g.update(fam="hm_cross", p=df_mod.rand_params(df_mod.FAMILIES["hm_cross"]["space"], rng))
+    g = df_mod.repair(dict(g, hold=df_mod.SLTP_HOLD, dir=1, symbol="EURUSD"))
     g.pop("mtf", None), g.pop("htf", None)
     strat = DiscoveredStrategy("EURUSD", "M15", genome=g)
     assert not strat.uses_frames
