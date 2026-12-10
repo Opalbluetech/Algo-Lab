@@ -62,7 +62,7 @@ def promote(root: Path, rank: int) -> dict:
     cand = cands[int(rank) - 1]
     genome = cand.get("genome") or {}
 
-    ok, why = df_mod.live_compatible(genome)
+    ok, why = df_mod.live_compatible(genome, ltf=cand["tf"])
     if not ok:
         raise PromoteError(f"candidate #{rank} cannot run live: {why}")
 
@@ -73,6 +73,7 @@ def promote(root: Path, rank: int) -> dict:
             raise PromoteError(f"candidate #{rank} is already in framework.json")
 
     test = cand.get("test") or {}
+    tf_params = {"mtf": genome["mtf"], "htf": genome["htf"]} if "mtf" in genome else {}
     entry = {
         "type": "discovered",
         "enabled": False,
@@ -82,6 +83,7 @@ def promote(root: Path, rank: int) -> dict:
             "timeframe": cand["tf"],
             "count": COUNT_BARS,
             "only_symbol": cand["symbol"],
+            **tf_params,              # higher frames named here so the replay and the Bot load them
             "genome": genome,
             "candidate": {"score": cand.get("score"), "trades": cand.get("trades"),
                           "holdout_pf": test.get("pf"), "rule": cand.get("desc", "")},
@@ -125,7 +127,7 @@ def bank_rows(root: Path) -> list[dict]:
 def _bank_row(i, c, entries):
     genome = c.get("genome") or {}
     test = c.get("test") or {}
-    ok, why = df_mod.live_compatible(genome)
+    ok, why = df_mod.live_compatible(genome, ltf=c.get("tf"))
     match = next((e for e in entries if (e.get("params") or {}).get("genome") == genome), None)
     if match is not None:
         status = "enabled" if match.get("enabled", True) else "promoted (disabled)"

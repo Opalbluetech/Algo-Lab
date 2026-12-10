@@ -103,7 +103,7 @@ def cmd_promote(args) -> int:
     try:
         if not args.rank:
             for i, c in enumerate(dp.list_candidates(ROOT), 1):
-                ok, why = df_mod.live_compatible(c["genome"])
+                ok, why = df_mod.live_compatible(c["genome"], ltf=c.get("tf"))
                 print(f"{i:>2}. {c['symbol']} {c['tf']} {c['genome']['fam']} score {c['score']} "
                       f"{'live-ready' if ok else 'NOT live: ' + why}")
             return 0

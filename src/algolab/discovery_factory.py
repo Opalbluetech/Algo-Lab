@@ -697,10 +697,28 @@ EXIT_SPACE = dict(sl=("f", 0.8, 4.0), tp=("f", 0.8, 6.0), hold=("i", SLTP_HOLD, 
 FIB_FAMILIES = {"engulfing_ocl"}
 
 
-def live_compatible(genome) -> tuple[bool, str]:
-    """Can the live bot run this genome as written? Returns (ok, reason)."""
+def live_compatible(genome, ltf=None) -> tuple[bool, str]:
+    """Can the live bot run this genome as written? Returns (ok, reason). ltf is the execution timeframe
+    (the entry's timeframe), checked against the genome's mtf/htf when given."""
+    if ("mflt" in genome or "hflt" in genome) and not ("mtf" in genome and "htf" in genome):
+        return False, "higher-timeframe filter without mtf and htf"
     if "mtf" in genome or "htf" in genome:
-        return False, "multi-timeframe genome (mtf/htf): live cannot run higher-timeframe filters yet"
+        if not ("mtf" in genome and "htf" in genome):
+            return False, "multi-timeframe genome needs both mtf and htf"
+        ltf = ltf if ltf is not None else genome.get("ltf")
+        try:
+            mtf, htf = (TimeFrame(str(genome[k]).upper()).seconds for k in ("mtf", "htf"))
+            ltf_s = TimeFrame(str(ltf).upper()).seconds if ltf is not None else None
+        except (KeyError, ValueError) as e:
+            return False, f"multi-timeframe genome has an unknown timeframe: {e}"
+        if not mtf > htf:
+            return False, "multi-timeframe genome: mtf must be higher than htf"
+        if ltf_s is not None and not htf > ltf_s:
+            return False, "multi-timeframe genome: htf must be higher than the execution timeframe"
+        if genome.get("mflt", "none") not in TF_ROLE_FILTERS["m"]:
+            return False, f"mflt {genome.get('mflt')} is not a higher-timeframe filter"
+        if genome.get("hflt", "none") not in TF_ROLE_FILTERS["h"]:
+            return False, f"hflt {genome.get('hflt')} is not a higher-timeframe filter"
     if genome.get("fam") in FIB_FAMILIES:
         return False, f"entry family {genome.get('fam')} uses a resting fib limit (live places market orders only)"
     if int(genome.get("hold", -1)) != SLTP_HOLD:
@@ -1935,6 +1953,48 @@ def sig_and_fill_for_genome(df, genome):
     s = _S()
     s.ind = Ind(df)
     sig, fill = _sig_fill_with(s.ind, genome)
+    if fill is None:
+        fill = np.full(len(sig), np.nan)
+    return sig, fill
+
+
+def higher_tf_ctx(genome, ltf_closed, higher_closed):
+    """Higher-timeframe context for LIVE closed bars, built exactly as Engine builds it for the backtest:
+    align_pos maps each LTF bar to the last HIGHER bar that had closed at or before that bar's open, so the
+    filters never see a forming or future bar. Fails closed (raises) when a needed higher-timeframe bar is
+    missing or stale. higher_closed maps timeframe name -> closed bars only (the caller drops forming bars)."""
+    if len(ltf_closed) == 0:
+        raise ValueError("no closed LTF bars")
+    t_open = ltf_closed.index[-1]
+    ctx = {}
+    for role in ("mtf", "htf"):
+        tf = genome.get(role)
+        if tf is None:
+            continue
+        hdf = higher_closed.get(tf)
+        if hdf is None or len(hdf) == 0:
+            raise ValueError(f"no closed {role} {tf} bars (fail closed)")
+        secs = tf_seconds(tf)
+        pos = align_pos(ltf_closed.index, hdf.index, secs)
+        last = int(pos[-1])
+        if last < 0:
+            raise ValueError(f"no completed {role} {tf} bar before {t_open} (fail closed)")
+        # Stale check, calendar-aware: if the next higher bar has finished before t_open AND the LTF market
+        # traded inside it, that bar must be in the feed. Weekends and holidays have no LTF bars, so they pass.
+        nxt_start = hdf.index[last] + pd.Timedelta(seconds=secs)
+        nxt_end = nxt_start + pd.Timedelta(seconds=secs)
+        if nxt_end <= t_open and ((ltf_closed.index >= nxt_start) & (ltf_closed.index < nxt_end)).any():
+            raise ValueError(f"stale {role} {tf}: the bar opening {nxt_start} is missing (fail closed)")
+        ctx[role] = AlignedInd(Ind(hdf), pos)
+    return ctx
+
+
+def sig_and_fill_for_genome_mtf(ltf_closed, genome, higher_closed):
+    """LIVE API for multi-timeframe genomes: same signal as the backtest on the same bars. ltf_closed is the
+    closed LTF frame; higher_closed maps each mtf/htf name to its closed frame. Returns (sig, fill) like
+    sig_and_fill_for_genome. Raises ValueError when a higher-timeframe bar is missing or stale."""
+    ctx = higher_tf_ctx(genome, ltf_closed, higher_closed)
+    sig, fill = _sig_fill_with(Ind(ltf_closed), genome, ctx)
     if fill is None:
         fill = np.full(len(sig), np.nan)
     return sig, fill
