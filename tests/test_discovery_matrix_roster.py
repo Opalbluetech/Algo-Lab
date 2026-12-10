@@ -134,3 +134,22 @@ def test_non_matrix_entries_and_existing_live_entry_are_untouched(matrix_2x2):
     assert fw["strategies"][1]["enabled"] is False     # only the explicit row switch changed it
     assert {k: v for k, v in fw["strategies"][1].items() if k != "enabled"} == \
         {k: v for k, v in before_gbp_live.items() if k != "enabled"}
+
+
+def test_expand_col_can_be_limited_to_tested_rows(matrix_2x2):
+    fw = copy.deepcopy(matrix_2x2)
+    first_row = M.row_key(fw["strategies"][1])
+    added = M.expand_col(fw, "usdjpy", rows=[first_row])
+    assert len(added) == 1                                   # only the tested strategy gets the new symbol
+    assert M.col_key(fw["strategies"][added[0]]) == "USDJPY"
+    assert M.row_key(fw["strategies"][added[0]]) == first_row
+
+
+def test_cloned_cells_keep_the_original_promotion_reason(matrix_2x2):
+    fw = copy.deepcopy(matrix_2x2)
+    for e in fw["strategies"]:
+        e["reason"] = "promoted from discovery run X, rank 1."
+    added = M.expand_col(fw, "USDJPY")
+    assert len(added) == 2
+    assert all(fw["strategies"][i]["reason"] == "promoted from discovery run X, rank 1." for i in added)
+    assert all(fw["strategies"][i]["enabled"] is False for i in added)

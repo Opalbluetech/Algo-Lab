@@ -101,6 +101,11 @@ def cmd_promote(args) -> int:
     from algolab import discovery_factory as df_mod
     from algolab import discovery_promote as dp
     try:
+        if getattr(args, "symbol", None):
+            res = dp.promote_symbol(ROOT, args.symbol)
+            print(f"new-symbol gate passed for {res['symbol']}: {res['staged_cells']} DISABLED matrix cells "
+                  f"staged across {len(res['rows'])} strategies. Next: algolab validate, then enable by hand.")
+            return 0
         if not args.rank:
             for i, c in enumerate(dp.list_candidates(ROOT), 1):
                 ok, why = df_mod.live_compatible(c["genome"], ltf=c.get("tf"))
@@ -111,7 +116,8 @@ def cmd_promote(args) -> int:
     except dp.PromoteError as e:
         print(f"refused: {e}")
         return 1
-    print(f"promoted rank {args.rank} as a DISABLED entry in config/framework.json "
+    print(f"promoted rank {args.rank} as DISABLED matrix cells in config/framework.json "
+          f"(new-strategy gate passed on {len(entry['params']['candidate']['gate']['symbols'])} symbols) "
           f"(backup: config/framework.json.bak).\nNext: algolab validate, then enable it by hand.")
     print(json.dumps(entry["params"]["genome"], indent=2))
     return 0
@@ -228,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=list(COMMANDS))
     parser.add_argument("--rank", type=int, default=0,
                         help="promote: candidate rank to add (disabled). Omit to list candidates")
+    parser.add_argument("--symbol", default=None,
+                        help="promote: new-symbol gate. Stage this config/symbols.json symbol as DISABLED cells")
     parser.add_argument("--apply", action="store_true",
                         help="select: write framework.json. optimize: apply an approved candidate (gate still applies)")
     parser.add_argument("rest", nargs="*", help="secret: set KEY")

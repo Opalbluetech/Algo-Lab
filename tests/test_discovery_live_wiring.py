@@ -215,3 +215,13 @@ def test_bank_rows_status_and_order(tmp_path):
     assert rows[0]["status"] == "promoted (disabled)" and not rows[0]["can_promote"]
     assert rows[2]["symbol"] == "GBPUSD"
     assert dp.bank_rows(tmp_path / "nothing") == []
+
+
+@pytest.fixture(autouse=True)
+def _gate_passes(monkeypatch):
+    """These tests cover promote's file writing. The replay gate has its own tests (tests/test_discovery_matrix_gates.py),
+    so here the gate is stubbed to pass; no CSV data or autotune config is needed."""
+    from algolab import discovery_promote as dp_mod
+    monkeypatch.setattr(dp_mod, "gate_settings", lambda root: {"min_share": 1.0, "symbol_min_share": 1.0,
+                                                               "min_trades": 1, "min_pf": 0.0})
+    monkeypatch.setattr(dp_mod, "eval_on_symbol", lambda root, g, ltf, sym: {"n": 100, "exp": 0.1, "pf": 1.5})

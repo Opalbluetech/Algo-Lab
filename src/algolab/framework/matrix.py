@@ -105,22 +105,23 @@ def _has_cell(fw: dict, row: str, col: str) -> bool:
 
 def _clone_for(entry: dict, symbol: str) -> dict:
     new = copy.deepcopy(entry)
-    new["enabled"] = False
+    new["enabled"] = False                              # cloned cells are never enabled by the expansion itself
     new["params"]["only_symbol"] = symbol
     new["params"]["genome"]["symbol"] = symbol
-    new["reason"] = f"matrix cell staged disabled: {symbol} x {row_key(entry)}. Enable only after validate passes."
     return new
 
 
-def expand_col(fw: dict, symbol: str) -> list[int]:
-    """New symbol: add one DISABLED cell per existing strategy row, cloned from that row's first cell.
-    Cells that already exist are skipped, so the call is idempotent. Returns the indexes of new cells."""
+def expand_col(fw: dict, symbol: str, rows: list[str] | None = None) -> list[int]:
+    """New symbol: add one DISABLED cell per strategy row, cloned from that row's first cell.
+    `rows` limits the expansion to the strategies that were tested (default: every row). Cells that already exist
+    are skipped, so the call is idempotent. Returns the indexes of new cells."""
     sym = str(symbol).strip().upper()
     if not sym:
         raise MatrixError("empty symbol")
-    rows = list(dict.fromkeys(c["row"] for c in cells(fw)))
-    if not rows:
+    all_rows = list(dict.fromkeys(c["row"] for c in cells(fw)))
+    if not all_rows:
         raise MatrixError("no matrix rows to expand; add a strategy first")
+    rows = all_rows if rows is None else [r for r in rows if r in all_rows]
     added = []
     for row in rows:
         if _has_cell(fw, row, sym):
