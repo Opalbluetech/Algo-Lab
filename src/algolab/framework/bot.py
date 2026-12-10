@@ -223,12 +223,13 @@ class Bot:
                                     "error": f"key not persisted: {type(e).__name__}: {e}"})
                     continue
 
-                rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **one}
+                entry_index = getattr(s, "entry_index", None)   # which framework.json entry (two may share a name)
+                rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, "entry_index": entry_index, **one}
                 try:
                     rec = await self._place(rec)
                 except Exception as e:                  # an order error must not stop the other signals
                     log.error("order for %s failed: %s", key, e)
-                    rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, **one,
+                    rec = {"strategy": s.name, "symbol": s.symbol.name, "bar": bar, "entry_index": entry_index, **one,
                            "executed": False, "error": f"{type(e).__name__}: {e}"}
                 if self.on_signal:
                     try:

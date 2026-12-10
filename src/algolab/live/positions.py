@@ -57,6 +57,7 @@ def new_record(rec: dict, *, strategy: str, ltf: str, htf: str) -> dict:
     delta = TimeFrame(ltf).seconds
     return {
         "ticket": int(rec["ticket"]), "strategy": strategy, "symbol": rec["symbol"], "side": side,
+        "entry_index": rec.get("entry_index"),
         "ltf": ltf, "htf": htf, "volume": float(rec["lots"]),
         "protect": protect.to_dict(), "trade": trade.to_dict(),
         "atr_period": int(rec.get("atr_period", 14)),
@@ -70,6 +71,7 @@ def new_group_record(rec: dict, *, strategy: str) -> dict:
     """Tracking record for a ladder child. Its exits belong to the position group (live/groups.py), so manage()
     skips it. It stays tracked so reconcile() sees the broker position and flatten() can close it."""
     return {"ticket": int(rec["ticket"]), "strategy": strategy, "symbol": rec["symbol"], "side": rec.get("side", "BUY"),
+            "entry_index": rec.get("entry_index"),
             "volume": float(rec["lots"]), "group_id": rec["group_id"],
             "entry": float(rec.get("fill_price") or rec.get("entry") or 0.0)}
 
@@ -90,6 +92,7 @@ def new_plain_record(rec: dict, *, strategy: str, tf: str, hold_bars: int | None
         exit_after = str(signal_bar + pd.Timedelta(seconds=delta * (1 + int(hold_bars))))
     return {
         "kind": "plain", "ticket": int(rec["ticket"]), "strategy": strategy, "symbol": rec["symbol"],
+        "entry_index": rec.get("entry_index"),
         "side": rec.get("side", "BUY"), "ltf": tf, "volume": float(rec["lots"]),
         "sl": float(rec["sl"]), "tp": tp, "entry": float(rec["fill_price"]),
         "last_bar": str(signal_bar + pd.Timedelta(seconds=delta)), "delta_s": delta,
@@ -98,7 +101,8 @@ def new_plain_record(rec: dict, *, strategy: str, tf: str, hold_bars: int | None
 
 
 def _event(rec: dict, reason: str, price: float, pnl: float | None) -> dict:
-    return {"strategy": rec["strategy"], "symbol": rec["symbol"], "reason": reason,
+    return {"strategy": rec["strategy"], "entry_index": rec.get("entry_index"), "symbol": rec["symbol"],
+            "reason": reason,
             "price": float(price), "ticket": rec["ticket"], "pnl": pnl}
 
 

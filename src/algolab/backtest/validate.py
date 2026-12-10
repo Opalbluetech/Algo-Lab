@@ -111,14 +111,17 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0, symbols=None, only_s
     fw = json.loads(FRAMEWORK_CONFIG.read_text())
     if timeframe is not None:                 # validate against a set (e.g. a PENDING one), in memory only
         fw = scope.with_timeframe_set(fw, timeframe)
+    # The exact framework.json positions to replay. Selection is by index, never by type: two entries can share a
+    # type (two "discovered" candidates on different symbols), and a type match would replay both.
     if only_strategy is not None:
-        enabled = [fw["strategies"][only_strategy]["type"]]
+        selected = [only_strategy]
     elif entry_only:
         # Per-item symbol runs: the entries' own enabled flags decide, not the framework's top-level switch (which
         # stays off until the whole framework is validated). Otherwise a symbol could never pass on its own.
-        enabled = [e["type"] for e in fw["strategies"] if _enabled(e)]
+        selected = [i for i, e in enumerate(fw["strategies"]) if _enabled(e)]
     else:
-        enabled = [e["type"] for e in fw["strategies"] if fw.get("enabled") and _enabled(e)]
+        selected = [i for i, e in enumerate(fw["strategies"]) if fw.get("enabled") and _enabled(e)]
+    enabled = [fw["strategies"][i]["type"] for i in selected]
     if not enabled:
         # Fail closed: a validation with nothing to test must not pass (plan Phase 1).
         return {"passed": False, "types": [], "trades": 0, "net": 0.0, "profit_factor": None,
@@ -132,10 +135,7 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0, symbols=None, only_s
     # The replay loads exactly the timeframes the replayed entries name in their config (htf, ltf, timeframe),
     # the same selection run_e2e makes by type. A strategy on H4 therefore needs {SYMBOL}_H4.csv.
     from algolab.framework.e2e import required_timeframes
-    if only_strategy is not None:
-        replayed = [fw["strategies"][only_strategy]]
-    else:
-        replayed = [e for e in fw["strategies"] if e["type"] in set(enabled)]
+    replayed = [fw["strategies"][i] for i in selected]
     tfs = required_timeframes(replayed, fw.get("timeframe", "M5"))
     symbols = list(symbols) if symbols is not None else load_profile_symbols()
     if not symbols:
@@ -153,7 +153,8 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0, symbols=None, only_s
                       seed=int(defaults["framework_replay_seed"]), data_dir=data,
                       prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
                       strategy_types=tuple(enabled), keep_fraction=keep_fraction,
-                      framework_cfg=fw)   # always this root's framework file, never the profile's default
+                      framework_cfg=fw,   # always this root's framework file, never the profile's default
+                      strategy_indexes=tuple(selected))
     except ValueError as e:
         # Audit A9: the replay cannot convert a symbol's P&L to USD from the data it has. Not validatable.
         return {"passed": False, "types": enabled, "trades": 0, "net": 0.0, "profit_factor": None,

@@ -18,6 +18,9 @@ from algolab.framework.timeframe import TimeFrame
 
 class Strategy(ABC):
     name: str = "strategy"
+    # Position of this strategy's entry in framework.json, set by the runner. Two entries can share a name (two
+    # "discovered" candidates), so the entry index is what tells their orders and closures apart. None when unset.
+    entry_index: int | None = None
 
     def __init__(self, symbol: ForexSymbol | str, timeframe: TimeFrame | str = TimeFrame.H4,
                  count: int = 300, **params):

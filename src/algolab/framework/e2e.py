@@ -228,19 +228,29 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
             warmup: int = 130, strategy_types: tuple[str, ...] = (),
             keep_fraction: float = 1.0, framework_cfg: dict | None = None,
             strategy_params: dict[str, dict] | None = None,
-            prebuilt: WindowData | None = None) -> dict:
+            prebuilt: WindowData | None = None,
+            strategy_indexes: tuple[int, ...] | None = None) -> dict:
     base = framework_cfg if framework_cfg is not None else json.loads(
         (ROOT / "config" / "framework.json").read_text())
     # strategy_types is the explicit list to replay (validation passes only the strategies it enabled).
     # Selected entries are replayed as enabled; the others are left out. strategy_params overrides the
     # named strategy's params for this replay only (the tuner uses it for each trial).
+    # strategy_indexes, when given, selects exact framework.json entries by position instead. Several entries can
+    # share a type (two "discovered" candidates), so a type alone cannot say which one to replay. Every position
+    # is kept in that case, with the unselected entries switched off, so an entry's index in the replay is its
+    # framework.json index, the same index the live runner uses.
     entries = []
-    for s in base["strategies"]:
-        if s["type"] not in strategy_types:
-            continue
+    for idx, s in enumerate(base["strategies"]):
+        if strategy_indexes is not None:
+            chosen = idx in strategy_indexes
+        else:
+            chosen = s["type"] in strategy_types
+            if not chosen:
+                continue
         params = dict(s.get("params", {}))
-        params.update((strategy_params or {}).get(s["type"], {}))
-        entries.append({**s, "enabled": True, "params": params})
+        if chosen:
+            params.update((strategy_params or {}).get(s["type"], {}))
+        entries.append({**s, "enabled": chosen, "params": params})
     cfg = {**base, "enabled": True, "strategies": entries}
     cfg["max_spread_atr"] = cfg.get("max_spread_atr", 0.25)
 
@@ -250,7 +260,7 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
     pcfg = {**pcfg, "enabled": prop_enabled}
     rules = PropRules.from_dict(pcfg) if prop_enabled else None
 
-    tfs = required_timeframes(cfg["strategies"], cfg.get("timeframe", "M5"))
+    tfs = required_timeframes([e for e in cfg["strategies"] if e["enabled"]], cfg.get("timeframe", "M5"))
     if prebuilt is not None:
         per, index, source = prebuilt.per, prebuilt.index, prebuilt.source
     else:
@@ -272,7 +282,8 @@ def run_e2e(symbols: list[str], bars: int = 3000, seed: int = 7, data_dir: Path 
     pnl = [t["pnl"] for t in sim.trades]
     report = {
         "data": source, "symbols": symbols, "bars": len(index), "seed": seed,
-        "strategy_types": list(strategy_types), "timeframes": tfs,
+        "strategy_types": list(strategy_types),
+        "strategy_indexes": None if strategy_indexes is None else list(strategy_indexes), "timeframes": tfs,
         "profile": pcfg.get("firm") if prop_enabled else None,
         "balance": {"start": sim.start_balance, "end": round(sim.balance, 2)},
         "orders": len(sim.orders), "trades": len(sim.trades),

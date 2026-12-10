@@ -440,11 +440,11 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
 
     bot.gate = combined_gate
     saved = read_json(STRATEGY_STATE, {}, strict=True)
-    objs: dict[tuple[str, str], object] = {}
+    objs: dict[tuple[int, str, str], object] = {}   # (entry index, strategy name, symbol)
 
     def on_fill(rec: dict) -> None:
         """Runs the moment an order fills: track the position and journal it, both persisted now."""
-        obj = objs.get((rec["strategy"], rec["symbol"]))
+        obj = _strategy_obj(objs, rec["strategy"], rec["symbol"], rec.get("entry_index"))
         if rec.get("ladder") and obj is not None:
             obj.on_entry()
             tracked[str(rec["ticket"])] = positions.new_group_record(rec, strategy=rec["strategy"])
@@ -503,7 +503,7 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                             "WARNING", key=f"fw-skip-{rec['strategy']}-{rec['symbol']}", cooldown_min=60)
 
     bot.on_signal = notify
-    for entry in cfg["strategies"]:
+    for entry_index, entry in enumerate(cfg["strategies"]):
         if not registry.enabled(entry):
             log.info("strategy %s disabled in config; skipped", entry.get("type"))
             continue
@@ -532,16 +532,27 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                     continue
                 obj.ladder = ctx
                 obj.atr_cache = _atr_cache(ad, s, obj.ltf, obj.atr_period)
-            objs[(obj.name, s)] = obj
+            obj.entry_index = entry_index
+            objs[(entry_index, obj.name, s)] = obj
             if isinstance(obj, MultiTimeframeStrategy) and _key(obj.name, s) in saved:
                 obj.restore(saved[_key(obj.name, s)])
             bot.add(obj)
     return bot, objs
 
 
+def _strategy_obj(objs: dict, strategy: str, symbol: str, entry_index: int | None):
+    """The live strategy object a record or event belongs to. The entry index is exact. A record written before
+    indexes were stored has none, so it falls back to the (name, symbol) pair, and only when that pair is unique.
+    An ambiguous old record gets None: the caller then skips the strategy hook, it does not guess."""
+    if entry_index is not None and (entry_index, strategy, symbol) in objs:
+        return objs[(entry_index, strategy, symbol)]
+    matches = [o for (_, name, sym), o in objs.items() if name == strategy and sym == symbol]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _apply_events(objs: dict, events: list[dict]) -> None:
     for ev in events:
-        obj = objs.get((ev["strategy"], ev["symbol"]))
+        obj = _strategy_obj(objs, ev["strategy"], ev["symbol"], ev.get("entry_index"))
         if obj is not None and hasattr(obj, "on_exit"):
             obj.on_exit(ev["reason"], ev["price"])
         pnl = ev.get("pnl")
@@ -634,7 +645,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
         results = []
         log.info("new entries not allowed this cycle: %s", entry_block_reason)
 
-    write_json(STRATEGY_STATE, {_key(name, sym): o.state() for (name, sym), o in objs.items()
+    write_json(STRATEGY_STATE, {_key(name, sym): o.state() for (_, name, sym), o in objs.items()
                                 if isinstance(o, MultiTimeframeStrategy)})
     write_json(POSITIONS_STATE, tracked)
     groupstore.save(write_json, group_book)
