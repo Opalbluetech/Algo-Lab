@@ -1,3 +1,4 @@
+from algolab import discovery_factory as DF_BREED
 """Phase 4 acceptance: symbol weights feedback loop (docs/DISCOVERY_SYMBOL_GENE_PLAN.md, Phase 4).
 
 Synthetic data only.
@@ -98,7 +99,8 @@ def test_gate_feedback_uses_nudge_survivors_and_ignores_holdout(market, args):
     assert abs(sum(w.values()) - 1.0) < 1e-12 and min(w.values()) >= SYM_FLOOR - 1e-12
 
 
-def test_breed_stores_floored_weights_and_the_prior_steers_the_population(market, args):
+def test_breed_stores_floored_weights_and_the_prior_steers_the_population(market, args, monkeypatch):
+    monkeypatch.setattr(DF_BREED, "DISCOVERY_BREEDING_ENABLED", True)   # these tests run breed()
     eng = Engine(market, args)
     bank = {"symbol_weights": {"EURUSD": 0.9, "GBPUSD": 0.1}}
     breed(eng, args, np.random.default_rng(args.seed), bank)

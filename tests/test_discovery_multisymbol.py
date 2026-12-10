@@ -1,3 +1,4 @@
+from algolab import discovery_factory as DF_BREED
 """Phase 2 acceptance: multi-symbol data and routing (docs/DISCOVERY_SYMBOL_GENE_PLAN.md, Phase 2).
 
 Synthetic data only: real CSV history is not in the repo.
@@ -135,7 +136,8 @@ def test_market_refuses_when_no_shared_window(args):
         Engine([a, b], args)
 
 
-def test_breed_wires_the_symbol_gene_across_the_market(market, args):
+def test_breed_wires_the_symbol_gene_across_the_market(market, args, monkeypatch):
+    monkeypatch.setattr(DF_BREED, "DISCOVERY_BREEDING_ENABLED", True)   # these tests run breed()
     from algolab.discovery_factory import breed, run_gates
     eng = Engine(market, args)
     rng = np.random.default_rng(args.seed)

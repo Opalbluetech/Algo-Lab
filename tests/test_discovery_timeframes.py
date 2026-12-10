@@ -225,7 +225,8 @@ def test_live_accepts_multi_timeframe_genomes_with_a_valid_hierarchy(market, arg
 
 # ---- end to end through the real entry point ------------------------------------------------------------
 
-def test_end_to_end_three_timeframes_with_a_missing_file(tmp_path, capsys):
+def test_end_to_end_three_timeframes_with_a_missing_file(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(df_mod, "DISCOVERY_BREEDING_ENABLED", True)   # this test runs the breeding pipeline
     root = tmp_path / "repo"
     (root / "data").mkdir(parents=True)
     (root / "config").mkdir()

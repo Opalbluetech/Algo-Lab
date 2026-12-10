@@ -775,9 +775,12 @@ def _load_lean_space(path=_LEAN_CFG_FILE):
     if not isinstance(block, dict):
         raise RuntimeError(f"{path} has no discovery_lean block")
     lists = {k: list(block.get(k) or []) for k in ("families", "filters", "mtf_filters", "htf_filters")}
+    # Breeding is OFF unless the config says true. A missing or non-boolean value also means off (fail closed).
+    lists["breeding_enabled"] = block.get("breeding_enabled") is True
     known = {"families": FAMILIES, "filters": FILTERS, "mtf_filters": TF_ROLE_FILTERS["m"],
              "htf_filters": TF_ROLE_FILTERS["h"]}
-    for k, names in lists.items():
+    for k in known:
+        names = lists[k]
         bad = [n for n in names if n not in known[k]]
         if not names or bad:
             raise RuntimeError(f"discovery_lean.{k} must be non-empty known names; bad: {bad or 'empty'}")
@@ -789,6 +792,7 @@ LEAN_FAMILIES = _LEAN["families"]
 LEAN_FILTERS = _LEAN["filters"]
 LEAN_MTF_FILTERS = _LEAN["mtf_filters"]
 LEAN_HTF_FILTERS = _LEAN["htf_filters"]
+DISCOVERY_BREEDING_ENABLED = _LEAN["breeding_enabled"]
 LEAN_FAM_MASK = np.array([1.0 if f in LEAN_FAMILIES else 0.0 for f in FAM_NAMES])
 LEAN_FLT_P = FLT_P * np.array([1.0 if f in LEAN_FILTERS else 0.0 for f in FLT_NAMES])
 LEAN_FLT_P = LEAN_FLT_P / LEAN_FLT_P.sum()
@@ -1587,6 +1591,8 @@ def gate_feedback(bank, eng):
 
 
 def breed(eng: Engine, args, rng, bank):
+    if not DISCOVERY_BREEDING_ENABLED:
+        sys.exit("discovery breeding is off: config/autotune.json discovery_lean.breeding_enabled is false")
     N, key = args.pop, eng.data.key
     pin = getattr(args, "pin", None)
     if pin and pin not in LEAN_FAMILIES:

@@ -125,3 +125,21 @@ def test_shipped_config_matches_module_constants():
     shipped = DF._load_lean_space()
     assert shipped["families"] == DF.LEAN_FAMILIES
     assert shipped["filters"] == DF.LEAN_FILTERS
+
+
+def test_discovery_breeding_is_off_in_the_shipped_config():
+    assert DF.DISCOVERY_BREEDING_ENABLED is False
+    assert DF._load_lean_space()["breeding_enabled"] is False
+
+
+def test_breed_refuses_to_run_while_breeding_is_off():
+    with pytest.raises(SystemExit, match="breeding is off"):
+        DF.breed(None, None, np.random.default_rng(0), {})
+
+
+def test_missing_breeding_flag_means_off(tmp_path):
+    cfg = json.loads(DF._LEAN_CFG_FILE.read_text(encoding="utf-8"))
+    cfg["discovery_lean"].pop("breeding_enabled")
+    p = tmp_path / "autotune.json"
+    p.write_text(json.dumps(cfg))
+    assert DF._load_lean_space(p)["breeding_enabled"] is False
