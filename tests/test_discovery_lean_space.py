@@ -38,10 +38,20 @@ def test_lean_config_loads_and_names_are_known():
     assert set(DF.LEAN_HTF_FILTERS) <= set(DF.TF_ROLE_FILTERS["h"])
     # The owner-named core: Hilega Milega (hm_cross) must be in the lean families.
     assert "hm_cross" in DF.LEAN_FAMILIES
-    # Extra trend and momentum filters are excluded from the new-genome space.
-    for banned in ("trend_ema", "adx_min", "adx_max", "rsi_align"):
-        assert banned not in DF.LEAN_FILTERS
-        assert banned not in DF.LEAN_MTF_FILTERS and banned not in DF.LEAN_HTF_FILTERS
+    # Minimalist rule: no entry or higher-timeframe filters at all; only "none" is drawn for new genomes.
+    assert DF.LEAN_FILTERS == ["none"]
+    assert DF.LEAN_MTF_FILTERS == ["none"] and DF.LEAN_HTF_FILTERS == ["none"]
+
+
+def test_every_lean_family_is_live_compatible():
+    """Live places market orders only: fib-limit families (engulfing_ocl) must not be in the lean space."""
+    assert not set(DF.LEAN_FAMILIES) & DF.FIB_FAMILIES
+    assert DF.LEAN_FAMILIES == ["hm_cross"]
+    rng = np.random.default_rng(2)
+    for fam in DF.LEAN_FAMILIES:
+        g = DF.random_genome(rng, FW_UNIFORM)
+        g.update(fam=fam, p=DF.rand_params(DF.FAMILIES[fam]["space"], rng))
+        assert DF.live_compatible(DF.repair(g))[0]
 
 
 def test_lean_fam_probabilities_are_zero_outside_lean_and_sum_to_one():
