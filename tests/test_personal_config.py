@@ -88,7 +88,9 @@ def test_missing_field_is_refused():
 # ---- live blockers: fail closed ----
 
 def test_null_target_rr_blocks_live():
-    rules = pr.PersonalRules.from_dict(_base())
+    d = _base()
+    d["target_rr"] = None                       # the shipped value is set; this checks the blocker itself
+    rules = pr.PersonalRules.from_dict(d)
     assert rules.target_rr is None
     assert any("target_rr" in b for b in pr.live_blockers(rules))
 
@@ -110,7 +112,7 @@ def test_null_max_open_lots_per_instrument_means_calculated_and_does_not_block()
 def test_editor_view_lists_every_field_and_saved_config_status(root):
     view = pe.get_active(root)
     assert {f["name"] for f in view["fields"]} == set(pr.TYPES)
-    assert view["live_blockers"]                      # target_rr is still null
+    assert not any("target_rr" in b for b in view["live_blockers"])   # target_rr is set (2.0)
 
 
 def test_valid_save_applies_backs_up_and_audits(root):

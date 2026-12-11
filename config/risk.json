@@ -15,7 +15,7 @@
   "peg_max_attempts": 3,
   "peg_wait_seconds": 5,
   "peg_topup_attempts": 2,
-  "target_rr": null,
+  "target_rr": 2.0,
   "max_open_lots_per_instrument": null,
   "matrix_risk_scaling": true
 }
