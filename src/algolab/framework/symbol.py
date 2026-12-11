@@ -34,3 +34,23 @@ class ForexSymbol:
 
     def tick(self, adapter) -> dict:
         return adapter.tick(self.name)
+
+
+class CandleCache:
+    """Candle fetches shared within ONE cycle (the group manager and the Bot). A request is served from a cached
+    frame of the same symbol and timeframe that holds at least as many bars: the newest `count` rows of it. A
+    fresh frame replaces the cached one only when it is longer. Build one per cycle; never keep it across cycles,
+    or a stale frame would be served."""
+
+    def __init__(self) -> None:
+        self._frames: dict = {}
+
+    async def get(self, adapter, symbol: "ForexSymbol", timeframe, count: int) -> pd.DataFrame:
+        key = (symbol.name, TimeFrame(timeframe).value)
+        hit = self._frames.get(key)
+        if hit is not None and len(hit) >= count:
+            return hit.iloc[-count:].copy()
+        df = await symbol.candles(adapter, timeframe, count)
+        if hit is None or len(df) > len(hit):
+            self._frames[key] = df
+        return df.copy()

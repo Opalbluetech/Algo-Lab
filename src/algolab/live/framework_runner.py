@@ -27,6 +27,7 @@ from algolab.framework import matrix
 from algolab.framework.prop import FAILED, session_open, PROP_CONFIG, PROP_STATE, PropGuard, guard_from_config, utc_naive
 from algolab.framework.personal import PersonalError, PersonalRules, load_personal
 from algolab.framework.protect import Protection
+from algolab.framework.symbol import CandleCache
 from algolab.framework.strategies import MultiTimeframeStrategy
 from algolab.framework.strategies import registry
 from algolab.framework.strategies.ladder.book import LotSpec, personal_buffer_room
@@ -611,8 +612,10 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     dry = bool(p["dry_run"])
     events = await positions.manage(ad, tracked, magic=cfg["magic"], deviation=cfg["deviation_points"],
                                     dry_run=dry)
+    candle_cache = CandleCache()     # one fetch per (symbol, timeframe) for this whole cycle
     events += await groupstore.manage(ad, group_book, tracked, magic=cfg["magic"],
-                                      deviation=cfg["deviation_points"], dry_run=dry)
+                                      deviation=cfg["deviation_points"], dry_run=dry,
+                                      candle_cache=candle_cache)
 
     orphans = positions.reconcile(ad, tracked, magic=cfg["magic"])
     block_reason = None
@@ -656,7 +659,7 @@ async def run_framework(ad, p: dict, symbols: list[str], equity: float, now: dat
     if allow_entries:
         # Remainders of earlier entries go first (plan 6.10). Nothing is sent when entries are blocked.
         results = await peg.run_topups(bot) if bot.entry_executor is not None else []
-        results += await bot.run_once()
+        results += await bot.run_once(candle_cache)
     else:
         # No new entries this cycle. Signals are not consumed, so nothing is marked as traded.
         results = []

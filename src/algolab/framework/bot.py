@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from algolab.framework.strategies import MultiTimeframeStrategy, Strategy
 from algolab.framework.strategies.ladder.group import PositionGroup
+from algolab.framework.symbol import CandleCache
 
 log = logging.getLogger("algolab.bot")
 REQUIRED_ORDER_KEYS = ("lots", "sl", "tp")
@@ -176,17 +177,19 @@ class Bot:
             return None
         return reason
 
-    async def run_once(self) -> list[dict]:
+    async def run_once(self, candle_cache: CandleCache | None = None) -> list[dict]:
+        """candle_cache: the cycle's shared fetches (see CandleCache). None = a cache for this call only."""
         results: list[dict] = []
+        cache = CandleCache() if candle_cache is None else candle_cache
         for s in self.strategies:
             try:
                 if isinstance(s, MultiTimeframeStrategy) or getattr(s, "uses_frames", False):
-                    frames = {tf: await s.symbol.candles(self.adapter, tf, s.count)
+                    frames = {tf: await cache.get(self.adapter, s.symbol, tf, s.count)
                               for tf in s.timeframes}
                     sig = s.signal_frames(frames)
                     df = frames[s.timeframes[-1]]       # bar identity comes from the lower timeframe
                 else:
-                    df = await s.symbol.candles(self.adapter, s.timeframe, s.count)
+                    df = await cache.get(self.adapter, s.symbol, s.timeframe, s.count)
                     sig = s.signal(df)
             except Exception as e:                      # one broken strategy must not stop the rest
                 log.error("strategy %s failed: %s", s.name, e)

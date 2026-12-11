@@ -15,7 +15,7 @@ import math
 from algolab.backtest.engine import atr as atr_series
 from algolab.framework.bot import Bot
 from algolab.framework.strategies.ladder.group import PositionGroup
-from algolab.framework.symbol import ForexSymbol
+from algolab.framework.symbol import CandleCache, ForexSymbol
 from algolab.framework.timeframe import TimeFrame
 from algolab.live import positions
 from algolab.live.adapter import AdapterError
@@ -23,6 +23,9 @@ from algolab.ops import alerts
 
 log = logging.getLogger("algolab.groups")
 GROUPS_STATE = "framework_groups.json"
+# Same count as the seq strategies' default fetch, so the cycle's shared CandleCache serves both with one call.
+# The trail ATR is a rolling mean over its period, so the last bar's value does not depend on the extra history.
+GROUP_BARS = 300
 
 
 def load(read_json) -> dict:
@@ -51,16 +54,17 @@ def sync(groups: dict, tracked: dict) -> list[str]:
 
 
 async def manage(ad, groups: dict, tracked: dict, *, magic: int, deviation: int,
-                 dry_run: bool = False) -> list[dict]:
+                 dry_run: bool = False, candle_cache: CandleCache | None = None) -> list[dict]:
     """Exit checks for every open group. Mutates groups and tracked. Returns the closure events.
     Audit H2: a group that fails is reported and kept; the other groups are still checked."""
     live = {int(p["ticket"]) for p in ad.positions_by_magic(magic)}
     events: list[dict] = []
+    cache = CandleCache() if candle_cache is None else candle_cache
     for gid, g in list(groups.items()):
         if g.closed:
             continue
         try:
-            events += await _manage_one_group(ad, groups, gid, g, tracked, live, magic, deviation, dry_run)
+            events += await _manage_one_group(ad, groups, gid, g, tracked, live, magic, deviation, dry_run, cache)
         except Exception as e:
             log.exception("group %s could not be managed: %s", gid, e)
             alerts.send(f"CRITICAL: {g.symbol} group {gid} could not be managed ({type(e).__name__}: {e}). "
@@ -88,10 +92,10 @@ def _exit_event(strategy: str, symbol: str, ticket: int, reason: str, price: flo
 
 
 async def _manage_one_group(ad, groups: dict, gid: str, g, tracked: dict, live: set, magic: int,
-                            deviation: int, dry_run: bool) -> list[dict]:
+                            deviation: int, dry_run: bool, cache: CandleCache) -> list[dict]:
     events: list[dict] = []
     strategy = gid.split("|", 1)[0]
-    df = await ForexSymbol(g.symbol).candles(ad, TimeFrame(g.ltf), 60)   # fetched before any state changes
+    df = await cache.get(ad, ForexSymbol(g.symbol), TimeFrame(g.ltf), GROUP_BARS)   # before any state changes
     closed = df.iloc[:-1]                                # the last row is still forming
     last = closed.iloc[-1]
     bar_close = float(last["close"])

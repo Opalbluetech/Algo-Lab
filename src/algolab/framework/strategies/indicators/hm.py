@@ -72,6 +72,25 @@ def hm_direction(closes: Sequence[float], rsi_period: int = 9,
     return out
 
 
+_DIR_MEMO: dict = {}
+_DIR_MEMO_MAX = 256
+
+
+def hm_direction_cached(closes: Sequence[float], rsi_period: int = 9, ema_period: int = 3) -> np.ndarray:
+    """hm_direction, memoised by the exact closes and the periods. The same closed frame is checked by every seq
+    strategy in a cycle; the result is read-only. Same numbers as hm_direction."""
+    c = np.asarray(closes, dtype=float)
+    key = (c.tobytes(), int(rsi_period), int(ema_period))
+    hit = _DIR_MEMO.get(key)
+    if hit is None:
+        hit = hm_direction(c, rsi_period, ema_period)
+        hit.setflags(write=False)
+        if len(_DIR_MEMO) >= _DIR_MEMO_MAX:
+            _DIR_MEMO.clear()
+        _DIR_MEMO[key] = hit
+    return hit
+
+
 def hm_bullish(closes: Sequence[float], rsi_period: int = 9, ema_period: int = 3,
                oversold: Optional[float] = None) -> bool:
     """Latest-bar Hilega-Milega gate.

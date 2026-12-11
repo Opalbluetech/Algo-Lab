@@ -16,7 +16,7 @@ from typing import Optional
 import pandas as pd
 
 from algolab.backtest.engine import atr as atr_series
-from algolab.framework.strategies.indicators.hm import hm_direction
+from algolab.framework.strategies.indicators.hm import hm_direction_cached
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.seq import sequence as Q
 from algolab.framework.strategies.ladder.book import LotSpec
@@ -125,7 +125,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         for frame in (htf, mtf):
             if len(frame) == 0:
                 return False
-            direction = hm_direction(frame["close"].to_numpy(), self.hm_rsi_period, self.hm_ema_period)
+            direction = hm_direction_cached(frame["close"].to_numpy(), self.hm_rsi_period, self.hm_ema_period)
             if int(direction[-1]) != want:
                 return False
         return True

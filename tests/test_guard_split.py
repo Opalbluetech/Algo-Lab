@@ -46,7 +46,7 @@ def test_blocked_entries_still_run_position_management(isolated, monkeypatch):
         calls["manage"] += 1
         return []
 
-    async def fake_run_once(self):
+    async def fake_run_once(self, candle_cache=None):
         calls["run_once"] += 1
         return []
 
@@ -69,7 +69,7 @@ def test_blocked_entries_still_run_position_management(isolated, monkeypatch):
 def test_allowed_entries_run_the_bot(isolated, monkeypatch):
     calls = {"run_once": 0}
 
-    async def fake_run_once(self):
+    async def fake_run_once(self, candle_cache=None):
         calls["run_once"] += 1
         return []
 
