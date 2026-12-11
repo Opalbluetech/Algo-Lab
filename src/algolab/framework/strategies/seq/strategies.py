@@ -30,6 +30,8 @@ class LadderContext:
     spec: LotSpec
     allocation_pct: float
     atr_multiplier: float                    # THE one ATR multiplier: sizing stop and trail (protect.atr_multiplier)
+    target_rr: Optional[float]               # aggressive MTF entries exit at this RR (personal target_rr; None = refused)
+    trail_enabled: bool                      # conservative MTF entries exit on the trail (protect.atr_trail_enabled)
     aggressive_share: float = 0.60
     loss_ceiling: float = 0.005
     per_order_cap: float = 0.004
@@ -88,14 +90,15 @@ class SeqStrategy(MultiTimeframeStrategy):
                                allocation_pct=lc.allocation_pct, aggressive_share=lc.aggressive_share,
                                loss_ceiling=lc.loss_ceiling, per_order_cap=lc.per_order_cap,
                                buffer_room=lc.buffer_room, atr_by_time=atr_by_time,
-                               atr_mult=lc.atr_multiplier, buffer_pct=self.sizing_stop_buffer_pct)
-        group_id = f"{self.name}|{self.symbol.name}|{touch_time}"
+                               atr_mult=lc.atr_multiplier, buffer_pct=self.sizing_stop_buffer_pct,
+                               target_rr=lc.target_rr, trail_enabled=lc.trail_enabled)
         return [{"side": "BUY", "entry": o.price, "lots": o.lots,
                  "sl": broker_stop(o.price, o.htf_low, self.sizing_stop_buffer_pct), "tp": 0.0,
                  "htf_low": o.htf_low, "sizing_stop": o.stop, "atr": atr_by_time.get(ltf.index[-1]),
                  "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
-                 "atr_period": self.atr_period,
-                 "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
+                 "atr_period": self.atr_period, "tier": o.tier,
+                 "order_key": f"{o.ocl_id}|{o.price:.6f}",
+                 "group_id": f"{self.name}|{self.symbol.name}|{touch_time}|{o.tier}", "ltf": self.ltf}
                 for o in orders]
 
     def hm_confirms(self, side: str, mtf: pd.DataFrame) -> bool:

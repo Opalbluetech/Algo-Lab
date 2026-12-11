@@ -31,7 +31,7 @@ from algolab.framework.symbol import CandleCache
 from algolab.framework.strategies import MultiTimeframeStrategy
 from algolab.framework.strategies import registry
 from algolab.framework.strategies.ladder.book import LotSpec, personal_buffer_room
-from algolab.framework.strategies.ladder.group import PositionGroup
+from algolab.framework.strategies.ladder.group import EXIT_FIXED_RR, EXIT_LEGACY, EXIT_TRAIL, PositionGroup
 from algolab.framework.strategies.ladder.tree import symbol_allocation_pct
 from algolab.framework.strategies.seq.strategies import AtrCache, LadderContext, SeqStrategy
 from algolab.live import groups as groupstore
@@ -309,7 +309,8 @@ def personal_entry_check(ad, tracked: dict, groups: dict, account_ccy: str, equi
 
 def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
                     allocation_pct: float, buffer_room: float, max_lots: float | None = None, *,
-                    atr_multiplier: float) -> LadderContext | None:
+                    atr_multiplier: float, target_rr: float | None = None,
+                    trail_enabled: bool = True) -> LadderContext | None:
     """The ladder inputs for one symbol, from the broker spec and the personal settings. None when the
     conversion rate is unknown: the strategy is then not run for that symbol (fail closed)."""
     rate = quote_to_account_rate(ad, symbol, account_ccy)
@@ -326,6 +327,7 @@ def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, acc
     spec = LotSpec(contract_size=float(info["contract_size"]), lot_step=float(info.get("volume_step") or 0.01),
                    min_lot=float(info["volume_min"]), max_lots=cap, rate=rate)
     return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct, atr_multiplier=atr_multiplier,
+                         target_rr=target_rr, trail_enabled=trail_enabled,
                          aggressive_share=personal.aggressive_share_pct / 100.0,
                          loss_ceiling=personal.per_cycle_loss_ceiling_pct / 100.0,
                          per_order_cap=personal.per_order_max_loss_pct / 100.0, buffer_room=buffer_room)
@@ -340,10 +342,18 @@ def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
         if gid in groups:
             return groups[gid]
         sym = rec["symbol"]
+        # The MTF entry tier sets the exit rule (plan: aggressive = fixed RR, conservative = trail).
+        tier = rec.get("tier")
+        if tier == "aggressive":
+            mode, target = EXIT_FIXED_RR, (personal.target_rr if personal is not None else None)
+        elif tier == "conservative":
+            mode, target = EXIT_TRAIL, None
+        else:
+            mode, target = EXIT_LEGACY, (personal.target_rr if personal is not None else None)
         return PositionGroup(group_id=gid, symbol=sym, htf_low=float(rec["htf_low"]),
                              protection=Protection.from_dict(cfg.get("protect", {})),
-                             target_rr=personal.target_rr if personal is not None else None,
-                             pip=ForexSymbol(sym).pip, ltf=rec["ltf"], atr_period=int(rec["atr_period"]))
+                             target_rr=target, pip=ForexSymbol(sym).pip, ltf=rec["ltf"],
+                             atr_period=int(rec["atr_period"]), exit_mode=mode)
     return factory
 
 
@@ -532,7 +542,9 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                 ctx = _ladder_context(ad, s, personal, equity, account_ccy,
                                       symbol_allocation_pct(len(symbols)), buffer_room,
                                       max_lots=cfg.get("max_lots"),
-                                      atr_multiplier=float(cfg["protect"]["atr_multiplier"]))
+                                      atr_multiplier=float(cfg["protect"]["atr_multiplier"]),
+                                      target_rr=personal.target_rr,
+                                      trail_enabled=Protection.from_dict(cfg["protect"]).atr_trail_enabled)
                 if ctx is None:
                     continue
                 obj.ladder = ctx

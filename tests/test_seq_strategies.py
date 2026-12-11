@@ -147,6 +147,7 @@ def ladder_case(kind):
 def ladder_strat(kind_name, buffer_room=0.01):
     s = strat(kind_name)
     s.ladder = LadderContext(equity=1_000_000, spec=SPEC, allocation_pct=2.5, atr_multiplier=1.0,
+                              target_rr=2.0, trail_enabled=True,
                               buffer_room=buffer_room)
     return s
 

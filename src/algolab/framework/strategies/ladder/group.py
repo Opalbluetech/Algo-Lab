@@ -20,6 +20,15 @@ from algolab.framework.protect import Protection
 
 _PRICE_EPS = 1e-9   # float noise at the trigger price; far below any tick
 
+# Exit rule of a group, by its MTF entry tier (plan item: MTF entry-tier exit rule):
+#   fixed_rr: an aggressive MTF entry. Closes only at the fixed RR target, or at the soft stop. No breakeven, no trail.
+#   trail:    a conservative MTF entry. The bot-managed trail (after breakeven) is the exit. No fixed target.
+#   legacy:   a group recorded before the tier existed. Keeps its previous rule (target if set, plus the trail).
+EXIT_FIXED_RR = "fixed_rr"
+EXIT_TRAIL = "trail"
+EXIT_LEGACY = "legacy"
+EXIT_MODES = (EXIT_FIXED_RR, EXIT_TRAIL, EXIT_LEGACY)
+
 
 @dataclass
 class Child:
@@ -48,8 +57,15 @@ class PositionGroup:
     best_close: float = 0.0
     trail: Optional[float] = None
     closed: bool = False
+    exit_mode: str = EXIT_LEGACY
 
     def __post_init__(self) -> None:
+        if self.exit_mode not in EXIT_MODES:
+            raise ValueError(f"unknown exit_mode {self.exit_mode!r}")
+        if self.exit_mode == EXIT_FIXED_RR and self.target_rr is None:
+            raise ValueError("fixed-RR exit needs target_rr (fail closed)")
+        if self.exit_mode == EXIT_TRAIL and not self.protection.atr_trail_enabled:
+            raise ValueError("trail exit needs the ATR trail enabled (fail closed)")
         if self.target_rr is None and not self.protection.atr_trail_enabled:
             raise ValueError("no exit rule: set target_rr or enable the ATR trail (fail closed)")
         if self.target_rr is not None and self.target_rr < 0:
@@ -164,6 +180,8 @@ class PositionGroup:
             return None
         if close < self.stop:
             return self._close_all("SL")
+        if self.exit_mode == EXIT_FIXED_RR:
+            return None                       # fixed target only: no breakeven, no trail
         if self.trail is not None and close < self.trail:
             return self._close_all("TRAIL")
         if not self.be_armed and self.be_trigger is not None and high + _PRICE_EPS >= self.be_trigger:
@@ -190,7 +208,8 @@ class PositionGroup:
                              for c in self.children],
                 "pending_lots": self.pending_lots, "cancelled_lots": self.cancelled_lots,
                 "closed_lots": self.closed_lots, "stop": self.stop, "be_armed": self.be_armed,
-                "best_close": self.best_close, "trail": self.trail, "closed": self.closed}
+                "best_close": self.best_close, "trail": self.trail, "closed": self.closed,
+                "exit_mode": self.exit_mode}
 
     @classmethod
     def from_dict(cls, d: dict) -> "PositionGroup":
@@ -208,5 +227,6 @@ class PositionGroup:
         g.best_close = float(d.get("best_close", 0.0))
         g.trail = d.get("trail")
         g.closed = bool(d.get("closed", False))
+        g.exit_mode = str(d.get("exit_mode", EXIT_LEGACY))
         return g
 

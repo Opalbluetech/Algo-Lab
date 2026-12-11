@@ -40,6 +40,7 @@ class Order:
     carry: float = 0.0     # lots carried in from an earlier invalidated order
     stop: Optional[float] = None
     htf_low: float = 0.0    # the stop the broker holds this order to (plan 6.5: HTF L for every level)
+    tier: Optional[str] = None   # MTF entry tier: "aggressive" | "conservative" (sets the exit rule of its group)
     filled: float = 0.0
     closed: bool = False
 
@@ -66,7 +67,8 @@ class LadderBook:
         self.htf_planned = 0.0
 
     def place(self, ocl_id: str, price: float, fraction: Optional[float], sizing_stop: Optional[float],
-              spec: LotSpec, buffer_room: Optional[float] = None) -> Tuple[Optional[Order], Optional[str]]:
+              spec: LotSpec, buffer_room: Optional[float] = None,
+              tier: Optional[str] = None) -> Tuple[Optional[Order], Optional[str]]:
         """Size one entry (a child). Returns (order, None) or (None, reason).
 
         The slot budget (fraction) sizes the fresh lots; carry is added. The cap (min of per-order cap and buffer
@@ -98,7 +100,7 @@ class LadderBook:
             return None, "loss_ceiling"
         blocked = round(uncapped - child, 8)
         order = Order(ocl_id=ocl_id, price=float(price), lots=child, risk_fraction=min(float(fraction), cap_frac),
-                      htf_risk=risk, carry=self.carry, stop=stop, htf_low=self.htf_low)
+                      htf_risk=risk, carry=self.carry, stop=stop, htf_low=self.htf_low, tier=tier)
         self.orders.append(order)
         self.carry = blocked                 # what the cap blocked waits for the next OCL
         self.htf_planned += risk

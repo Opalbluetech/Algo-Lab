@@ -77,7 +77,8 @@ def test_orders_are_placed_on_real_touches_when_the_account_is_large_enough():
                 for name, ocl, price, t in [e for e in c.events if e[0] in ("aggressive", "conservative")][:1]:
                     mm, hh, ll = m.loc[:t], h.loc[:t], l.loc[:t]
                     orders = LF.newest_orders(kind, mm, hh, ll, equity=1_000_000, spec=SPEC, allocation_pct=2.5,
-                                              buffer_room=0.01, atr_by_time=atr_for(ll))
+                                              buffer_room=0.01, atr_by_time=atr_for(ll),
+                                              target_rr=2.0, trail_enabled=True)
                     for o in orders:
                         assert o.ocl_id == ocl and o.price == pytest.approx(price)
                     placed += len(orders)

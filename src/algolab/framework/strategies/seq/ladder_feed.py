@@ -20,14 +20,32 @@ from algolab.framework.strategies.seq import cycle as C
 from algolab.framework.strategies.seq.stops import sizing_stop
 
 TOUCH_EVENT = {"aggressive": "ltf_agg_touch", "conservative": "ltf_cons_touch"}
+TIERS = ("aggressive", "conservative")
+
+
+def _mtf_tier(d) -> Optional[str]:
+    """The MTF entry tier of an LTF touch: the stage of the MTF OCL it belongs to (tree context[0][0])."""
+    ctx = d.context[0] if d.context else None
+    stage = ctx[0] if ctx else None
+    return stage if stage in TIERS else None
+
+
+def _exit_rule_configured(tier: str, target_rr: Optional[float], trail_enabled: bool) -> bool:
+    if tier == "aggressive":
+        return target_rr is not None
+    return bool(trail_enabled)
 
 
 def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataFrame, *, equity: float,
                   spec: LotSpec, allocation_pct: float, aggressive_share: float = 0.60,
                   loss_ceiling: float = 0.005, per_order_cap: float = 0.004, buffer_room: Optional[float] = None,
                   atr_by_time: Optional[Dict[object, float]] = None, atr_mult: float = 1.0,
-                  buffer_pct: float = 0.05) -> List[Order]:
-    """Orders placed on the newest closed LTF bar by the ladder. Empty list = nothing to place (fail closed)."""
+                  buffer_pct: float = 0.05, target_rr: Optional[float] = None,
+                  trail_enabled: bool = True) -> List[Order]:
+    """Orders placed on the newest closed LTF bar by the ladder. Empty list = nothing to place (fail closed).
+
+    Each order carries its MTF entry tier. An aggressive order needs a fixed RR target (target_rr); a conservative
+    order needs the trailing stop. An order whose exit rule is not configured is refused before any broker action."""
     ev = C.run(kind, mtf, htf, ltf)
     if ev is None or not ev.cycles or equity is None or equity <= 0:
         return []
@@ -49,9 +67,13 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
             d = decisions.get((TOUCH_EVENT[name], ocl_id, t))
             if d is None or d.refused is not None or d.fraction <= 0:
                 continue
+            tier = _mtf_tier(d)
+            if tier is None or not _exit_rule_configured(tier, target_rr, trail_enabled):
+                continue                                  # fail closed: no tier, or its exit rule is off
             atr = atr_by_time.get(t) if atr_by_time is not None else None
             stop = sizing_stop(float(price), float(cycle.htf_low), atr, atr_mult, buffer_pct)
-            order, _why = book.place(ocl_id, float(price), d.fraction, stop, spec, buffer_room=buffer_room)
+            order, _why = book.place(ocl_id, float(price), d.fraction, stop, spec, buffer_room=buffer_room,
+                                     tier=tier)
             if order is None:
                 continue
             book.record_fill(order, order.lots)     # full fill assumed for the replay
