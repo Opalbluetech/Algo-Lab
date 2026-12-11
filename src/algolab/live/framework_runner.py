@@ -38,7 +38,7 @@ from algolab.live import groups as groupstore
 from algolab.live import positions
 from algolab.live import peg
 from algolab.live.adapter import AdapterError
-from algolab.live.sizing import lots_for_stop, matrix_risk_factor, quote_to_account_rate, scaled_lots
+from algolab.live.sizing import matrix_risk_factor, quote_to_account_rate, scaled_lots
 from algolab.ops import alerts, journal, news_scraper
 from algolab.ops.state import now_utc, read_json, write_json
 from algolab.profile import ROOT
@@ -133,14 +133,7 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
 
         # N x M matrix: risk per trade shrinks with the number of live matrix slots (docs plan section 6).
         factor = matrix_risk_factor(matrix.active_slots(cfg) if slots is None else slots, matrix_scaling)
-        seq_stop = "sizing_stop" in rec              # seq_* signals: the stop distance is the sizing stop (6.4)
-        if seq_stop:
-            if rec["sizing_stop"] is None:
-                return {"skip": "no sizing stop (no ATR or HTF low): fail closed"}
-            sl_dist = float(rec["sizing_stop"])
-            tp_dist = None
-            sl = entry - sign * sl_dist
-        elif rec.get("sl_price") is not None:
+        if rec.get("sl_price") is not None:
             sl = float(rec["sl_price"])
             sl_dist = sign * (entry - sl)
             if rec.get("tp_dist") is not None and rec.get("htf_sl") is not None:
@@ -159,18 +152,10 @@ def make_sizer(ad, equity: float, cfg: dict, account_ccy: str = "USD",
             log.warning("[%s] no %s conversion pair; trade skipped (fail closed)", sym, account_ccy)
             return {"skip": f"no {account_ccy} conversion pair"}
         risk_per_lot = sl_dist * info["contract_size"] * rate
-        if seq_stop:
-            cap = min(float(cfg["max_lots"]), float(info.get("volume_max") or cfg["max_lots"]))
-            lots, why = lots_for_stop(equity, float(cfg["risk_per_trade"]) * factor, sl_dist, rate,
-                                      float(info["contract_size"]), float(info.get("volume_step") or 0.01),
-                                      float(info["volume_min"]), cap)
-            if why:
-                return {"skip": why}
-        else:
-            lots, why = scaled_lots(equity, float(cfg["risk_per_trade"]), risk_per_lot, float(cfg["max_lots"]),
-                                    info, factor)
-            if why:
-                return {"skip": why}
+        lots, why = scaled_lots(equity, float(cfg["risk_per_trade"]), risk_per_lot, float(cfg["max_lots"]),
+                                info, factor)
+        if why:
+            return {"skip": why}
         if guard is not None:
             open_risk, open_lots, n_open = exposure()
             lots = min(lots, _snap_volume(

@@ -60,7 +60,7 @@ def test_invalid_inputs_are_refused_fail_closed(kwargs):
     assert got == 0.0 and why == "invalid sizing inputs"
 
 
-# ---- the runner's sizer uses the sizing stop and the same function ----
+# ---- the runner's sizer for the plain strategies (seq signals take the ladder path, not this sizer) ----
 
 class FakeAd:
     def symbol_info(self, sym):
@@ -78,20 +78,6 @@ class FakeAd:
 
 
 CFG = {"risk_per_trade": 0.005, "max_lots": 5.0, "max_margin_use": 0.5}
-
-
-def test_runner_sizer_sizes_a_seq_signal_from_its_sizing_stop():
-    plan = FR.make_sizer(FakeAd(), 10_000, CFG)({"symbol": "EURUSD", "side": "BUY", "sizing_stop": 0.0050,
-                                                 "atr": 0.0030})
-    assert plan["lots"] == pytest.approx(0.10)
-    assert plan["sl"] == pytest.approx(1.1001 - 0.0050, abs=1e-5)     # stop at the sizing distance
-    assert plan["tp"] == 0.0                                           # exit is set by the group/exit rules
-
-
-def test_runner_sizer_skips_a_seq_signal_with_no_sizing_stop():
-    plan = FR.make_sizer(FakeAd(), 10_000, CFG)({"symbol": "EURUSD", "side": "BUY", "sizing_stop": None,
-                                                 "atr": None})
-    assert plan["skip"].startswith("no sizing stop")
 
 
 def test_runner_sizer_keeps_the_old_path_for_other_strategies():

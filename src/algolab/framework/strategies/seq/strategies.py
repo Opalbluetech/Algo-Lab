@@ -1,15 +1,13 @@
-"""The five seq_* strategies (plan 6.3): BUY entries from the sequence engine (sequence.py).
+"""The five seq_* strategies (plan 6.3): BUY and SELL entries from the sequence engine (sequence.py).
 
 Each strategy is one setup kind. The Bot calls signal_frames() with the HTF, MTF and LTF frames (each with a
-still-forming last row). The trade dict carries the entry and the stop inputs; the Bot's sizer turns them
-into lots (plan 6.4). The sizing stop is max(atr_mult x ATR, HTF stop + buffer), with the HTF stop = entry minus
-the HTF swing low. It is None (no order, fail closed) when the ATR or the HTF swing low is missing.
+still-forming last row). Every entry runs through the ladder (ladder_feed.newest_orders): the ladder book sizes
+the lots, and the broker disaster stop sits beyond the HTF swing low. Without a ladder context there is no signal.
 
 signal_frames() is pure: no orders, no network, no file writes.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -18,11 +16,10 @@ import pandas as pd
 from algolab.backtest.engine import atr as atr_series
 from algolab.framework.strategies.indicators.hm import hm_direction_cached
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
-from algolab.framework.strategies.seq import sequence as Q
 from algolab.framework.strategies.ladder.book import LotSpec
 from algolab.framework.strategies.seq.cycle import mtf_touch
 from algolab.framework.strategies.seq.ladder_feed import newest_orders
-from algolab.framework.strategies.seq.stops import broker_stop, sizing_stop
+from algolab.framework.strategies.seq.stops import broker_stop
 
 
 @dataclass
@@ -65,41 +62,20 @@ class SeqStrategy(MultiTimeframeStrategy):
         self.hm_ema_period = int(hm_ema_period)
         self.entries = 0
         self.exits = 0
-        self.ladder: LadderContext | None = None     # set by the runner; None = single-trigger signals
+        self.ladder: LadderContext | None = None     # set by the runner; None = no signal (fail closed)
         self.atr_cache = AtrCache()                  # the runner may share one across the strategy objects it builds
 
     def signal_frames(self, frames: dict[str, pd.DataFrame]) -> dict | list | None:
         htf = closed(frames[self.htf])
         mtf = closed(frames[self.mtf])
         ltf = closed(frames[self.ltf])
-        if self.ladder is not None:
-            return self._ladder_signals(htf, mtf, ltf)
-        # Without a ladder context there is no sizing configuration: no signal (fail closed). The single-trigger
-        # body below is unreachable and is removed by the single-path change.
-        if self.ladder is None:
+        if self.ladder is None:                        # no ladder context: no sizing config, no signal (fail closed)
             return None
-        got = Q.evaluate(self.kind, mtf, htf, ltf, fresh=True)
-        if got is None:
-            return None
-        if not self.hm_confirms("BUY", htf, mtf):     # Hilega-Milega gate: fail closed
-            return None
-        atr_value = self._atr_at(ltf, got["trigger_time"])
-        entry = got["entry"]
-        htf_low = got["htf_low"]
-        return {
-            "side": "BUY",
-            "entry": entry,
-            "htf_low": htf_low,
-            "conservative": got["conservative"],
-            "atr": atr_value,
-            "sizing_stop": self._sizing_stop(entry, htf_low, atr_value),
-            "trigger_time": str(got["trigger_time"]),
-            "pattern": self.kind,
-        }
+        return self._ladder_signals(htf, mtf, ltf)
 
     def _ladder_signals(self, htf: pd.DataFrame, mtf: pd.DataFrame, ltf: pd.DataFrame) -> list:
         """One BUY per order the ladder places on the newest closed LTF bar. Empty list = nothing (fail closed).
-        The broker stop is the HTF L (plan 6.5); the lots come from the ladder book, not the single-trigger sizer."""
+        The broker stop is the HTF L (plan 6.5); the lots come from the ladder book."""
         lc = self.ladder
         got = mtf_touch(self.kind, mtf)
         if got is None:
@@ -150,16 +126,6 @@ class SeqStrategy(MultiTimeframeStrategy):
             cache.by_time.update({t: float(v) for t, v in series.items()})
             cache.last = ltf.index[-1]
         return cache.by_time
-
-    def _atr_at(self, ltf: pd.DataFrame, when) -> float | None:
-        series = atr_series(ltf, self.atr_period)
-        value = series.loc[when] if when in series.index else None
-        if value is None or pd.isna(value):
-            return None
-        return float(value)
-
-    def _sizing_stop(self, entry: float, htf_low: float | None, atr_value: float | None) -> float | None:
-        return sizing_stop(entry, htf_low, atr_value, self.ladder.atr_multiplier, self.sizing_stop_buffer_pct)
 
     def signal(self, df: pd.DataFrame) -> dict | None:
         raise TypeError(f"{type(self).__name__} needs three timeframes; the Bot calls signal_frames()")
