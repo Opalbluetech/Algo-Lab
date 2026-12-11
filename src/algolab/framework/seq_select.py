@@ -80,7 +80,8 @@ def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict
     gains, losses = sum(x for x in pnls if x > 0), -sum(x for x in pnls if x <= 0)
     pf = round(gains / losses, 3) if losses > 0 else (math.inf if gains > 0 else None)
     checks_ok = all(c["ok"] for c in rep["checks"])
-    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "checks_ok": checks_ok}
+    win_pct = round(100.0 * sum(1 for x in pnls if x > 0) / len(pnls), 1) if pnls else None
+    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "win_pct": win_pct, "checks_ok": checks_ok}
 
 
 def passes(res: dict, st: dict) -> bool:
