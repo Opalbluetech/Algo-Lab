@@ -254,14 +254,19 @@ Locate Algo-Pro's `risk_ladder.py` and `risk_tree.py` (or equivalent). Port into
 
 Numbers to match (test against these):
 - Symbol allocation: `min(2.5 %, 8 % / n)`. Table: 1–3 instruments 2.5 %; 4 → 2.0 %; 5 → 1.6 %; 6 → 1.33 %; 7 → 1.14 %; 8 → 1.0 %; 9 → 0.89 %.
-- Budgets at allocation A: HTF OCL 0.20 × A; LTF OCL 0.04 × A; leaf entry 0.008 × A.
-- At A = 2.5 %: HTF 0.50 %, LTF 0.10 %, leaf 0.020 %.
-- Structure: 3 aggressive slots per level, then a wait for the conservative touch, then 2 conservative slots. LTF OCL splits 60/40.
-- Carry: unfilled units carry to the next entry in the same MTF cycle. Carry clears on the conviction entry. A refused carry stays in the pool.
+- Nominal slot budgets at allocation A: HTF OCL 0.20 × A; LTF OCL 0.04 × A. A conservative draw can be smaller than its nominal slot (the pool's last draw takes the remainder).
+- At A = 2.5 %: HTF 0.50 %, LTF 0.10 %. Leaves: aggressive touch 0.06 % and conservative touch 0.04 % (LTF OCL splits 60/40).
+- Structure (budget pool, owner decisions 2026-12-11), applied per level (MTF over its HTF OCLs; HTF over its LTF OCLs):
+  - Aggressive phase: the first 3 OCLs at the level each take an aggressive slot = parent × share / 3.
+  - Touch: a conservative touch at the level ends the aggressive phase. It is accepted after the level's first OCL, before or after 3 aggressive OCLs. Without a touch the level waits (no timer).
+  - After a touch, the conservative pool = parent − aggressive drawn (= parent × (1 − share) plus the unused aggressive budget). Each OCL draws parent × (1 − share) / 2 from the pool, capped at what is left. Draws stop when the pool is empty.
+  - Forfeit: an HTF OCL's unused budget is forfeited at HTF invalidation. The MTF level's unused budget is forfeited at the end of the MTF cycle. Nothing passes to the next level.
+  - A second touch at the same level does nothing. Pass-down is within a level only.
+- Carry (order level): unfilled lots carry to the next accepted order in the same MTF cycle (`ladder/book.py`). The conviction entry is not in the tree (see the 2026-12-05 decision note). A refused carry stays in the pool. Budget pass-down (above) is separate from lot carry.
 - Ceiling: 0.5 % of equity planned loss at HTF stop per HTF cycle.
 - Effective order cap: `min(per-order max loss (0.4 %), remaining internal buffer room)`.
 
-Tests: slot sums at every level; carry across two HTF OCLs; ceiling never exceeded; refused carry kept; numbers above.
+Tests: pool total equals the parent when a touch happens (shares 0.50, 0.60, 0.80); the pass-down case studies; forfeit at HTF invalidation and MTF cycle end; no budget created; carry across two HTF OCLs; ceiling never exceeded; refused carry kept; numbers above.
 
 ### 6.6 Group and exit (`framework/bot.py` extension)
 

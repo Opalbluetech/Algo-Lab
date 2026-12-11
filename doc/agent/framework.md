@@ -20,6 +20,7 @@ The Bot and its building blocks: symbols, timeframes, prop rules, stop and exit 
 - Inverse (SELL) blueprints mirror prices. Never use `x * 0.995` on a price. Use `x ± 0.005 * abs(x)`. Never clamp with `max(x, 0)` unless the value is known to be positive.
 - SELL handoff state uses the `"SELL:"` prefix in `state/framework_handoff.json`.
 - Prop mode and the Bot's default gate must both pass. Return the first failure.
+- Ladder gate (plan 6.5, owner 2026-12-11): each level is a budget pool. The first 3 OCLs take aggressive slots (parent x share / 3). A conservative touch ends the aggressive phase. After a touch each OCL draws parent x (1 - share) / 2 from what is left in the pool. Unused budget passes down only within a level, and is forfeited at HTF invalidation and at the end of the MTF cycle. The planner (`ladder/tree.py` `plan()`) must never create budget and must stay stateless.
 - Replay and e2e must use the active prop profile and the costs from `config/backtest.json`.
 
 ## Replay speed contract (audit A12)

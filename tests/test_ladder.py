@@ -1,6 +1,7 @@
 """Risk ladder / tree (plan 6.5), ported from Algo-Pro risk_tree.py and risk_ladder.py at 32442ef.
 
-Numbers are the plan's: symbol allocation min(2.5 %, 8 % / n); at A = 2.5 %: HTF 0.50 %, LTF 0.10 %, leaf 0.020 %.
+Numbers are the plan's: symbol allocation min(2.5 %, 8 % / n); at A = 2.5 %: HTF 0.50 %, LTF 0.10 %, leaves 0.06 % / 0.04 % (60/40).
+Budget pool (owner decisions 2026-12-11): unused aggressive budget passes to the conservative stage of the same level.
 Ceiling: 0.5 % of equity planned loss at the HTF stop per HTF cycle. Order cap: min(0.4 % equity, buffer room)."""
 import pytest
 
@@ -23,7 +24,7 @@ def test_budgets_at_two_and_a_half_percent_match_the_plan():
     t = T.tree_budgets(2.5)
     assert t.htf_slot[AGG] == pytest.approx(0.0050)               # HTF 0.50 %
     assert t.ltf_slot[(AGG, AGG)] == pytest.approx(0.0010)        # LTF 0.10 %
-    assert t.entry[(AGG, AGG, AGG)] == pytest.approx(0.00020)     # leaf 0.020 %
+    assert t.entry[(AGG, AGG, AGG)] == pytest.approx(0.00020)     # UNUSED TABLE: planner leaves are LTF draw x share
 
 
 def test_budgets_are_0_2_0_04_0_008_of_the_allocation():
@@ -31,7 +32,7 @@ def test_budgets_are_0_2_0_04_0_008_of_the_allocation():
     t = T.tree_budgets(4.0)
     assert t.htf_slot[AGG] == pytest.approx(0.20 * a) and t.htf_slot[CONS] == pytest.approx(0.20 * a)
     assert t.ltf_slot[(AGG, AGG)] == pytest.approx(0.04 * a)
-    assert t.entry[(AGG, AGG, AGG)] == pytest.approx(0.008 * a)
+    assert t.entry[(AGG, AGG, AGG)] == pytest.approx(0.008 * a)  # UNUSED TABLE (tree_budgets().entry is not read by plan())
 
 
 # ---- slot sums: every level adds back to its parent budget ----
@@ -49,6 +50,7 @@ def test_htf_and_ltf_slots_sum_to_their_parents_at_every_stage():
         ltf_total = 3 * t.ltf_slot[(h, AGG)] + 2 * t.ltf_slot[(h, CONS)]
         assert ltf_total == pytest.approx(parent)
         for l in (AGG, CONS):
+            # UNUSED TABLE: tree_budgets().entry is not read by plan(); kept for display only
             entry_total = 3 * t.entry[(h, l, AGG)] + 2 * t.entry[(h, l, CONS)]
             assert entry_total == pytest.approx(t.ltf_slot[(h, l)])
 
@@ -67,13 +69,16 @@ def test_aggressive_share_outside_the_owner_bounds_is_refused_not_clamped():
 
 # ---- gates: 3 aggressive slots, wait for the conservative touch, 2 conservative slots ----
 
-def test_mtf_level_fires_three_aggressive_then_waits_then_one_conservative_per_arm():
+def test_mtf_level_waits_then_the_pool_draws_conservative_until_empty():
+    # 2.5 % level, share 0.60: 3 aggressive draws of 0.50 %, pool left 1.00 %, conservative draw 0.50 %.
     ev = [("htf_ocl", "a"), ("htf_ocl", "b"), ("htf_ocl", "c"), ("htf_ocl", "d"),   # 4th refused: waiting
           ("mtf_cons_touch",), ("htf_ocl", "e"), ("htf_ocl", "f"), ("htf_ocl", "g")]
     out = T.plan(ev, 2.5)
     stages = [d.stage for d in out if d.event[0] == "htf_ocl"]
     assert stages[:3] == [AGG, AGG, AGG] and stages[3] is None
-    assert stages[4] == CONS and stages[5] is None                  # 2nd conservative needs another arm
+    assert stages[4] == CONS and out[4 + 1].fraction == pytest.approx(0.0050)   # e draws 0.50 %
+    assert stages[5] == CONS                                                    # f draws the second 0.50 %
+    assert stages[6] is None and out[7].refused == "mtf_slots_used_or_not_armed"  # pool empty
 
 
 def test_untouched_conservative_key_refuses_the_slot():
@@ -209,3 +214,179 @@ def test_personal_buffer_room_with_nothing_open_is_the_whole_cap():
 def test_personal_buffer_room_fails_closed_on_bad_inputs():
     assert B.personal_buffer_room(0, 0.0, 8.0) == 0.0
     assert B.personal_buffer_room(10_000, 0.0, 0.0) == 0.0
+
+
+# ---- budget pool (owner decisions 2026-12-11): pass-down within a level, forfeit at invalidation ----
+# Budgets are fractions of equity at 2.5 %, share 0.60: an HTF OCL is 0.50 %, an LTF OCL draws 0.10 %.
+# Aggressive draw = parent x 0.60 / 3 = 0.10 % (LTF). Conservative draw = parent x 0.40 / 2 = 0.10 % (LTF).
+
+def _ltf_fracs(out):
+    return [d.fraction for d in out if d.event[0] == "ltf_ocl" and d.refused is None]
+
+
+def test_case1_touch_after_the_first_ocl_passes_the_unused_aggressive_budget_down():
+    # unused = 2 x 0.10 = 0.20 %, pool = 0.20 + 0.20 = 0.40 %, four conservative draws of 0.10 %
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_cons_touch",),
+          ("ltf_ocl", "b"), ("ltf_ocl", "c"), ("ltf_ocl", "d"), ("ltf_ocl", "e")]
+    out = T.plan(ev, 2.5)
+    assert out[0].stage == AGG and out[0].fraction == pytest.approx(0.0050)
+    assert out[1].stage == AGG and out[1].fraction == pytest.approx(0.0010)
+    assert out[2].refused is None                                       # touch accepted in the aggressive phase
+    for d in out[3:]:
+        assert d.stage == CONS and d.fraction == pytest.approx(0.0010) and d.refused is None
+    assert sum(_ltf_fracs(out)) == pytest.approx(0.0050)                # 0.10 aggressive + 4 x 0.10 = 0.50 %
+
+
+def test_case2_touch_after_the_third_aggressive_ocl_draws_the_pool_until_empty():
+    # pool = 0.20 %, so exactly two conservative draws; the 6th OCL finds the pool empty
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("ltf_ocl", "b"), ("ltf_ocl", "c"),
+          ("htf_cons_touch",), ("ltf_ocl", "d"), ("ltf_ocl", "e"), ("ltf_ocl", "f")]
+    out = T.plan(ev, 2.5)
+    assert [out[i].stage for i in (1, 2, 3)] == [AGG, AGG, AGG]
+    assert out[4].refused is None
+    assert out[5].stage == CONS and out[5].fraction == pytest.approx(0.0010)
+    assert out[6].stage == CONS and out[6].fraction == pytest.approx(0.0010)
+    assert out[7].stage is None and out[7].refused == "htf_slots_used_or_not_armed"
+    assert sum(_ltf_fracs(out)) == pytest.approx(0.0050)
+
+
+def test_case3_no_touch_refuses_the_last_two_and_forfeits_the_unused_budget():
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("ltf_ocl", "b"), ("ltf_ocl", "c"),
+          ("ltf_ocl", "d"), ("ltf_ocl", "e")]
+    out = T.plan(ev, 2.5)
+    assert [out[i].stage for i in (1, 2, 3)] == [AGG, AGG, AGG]
+    assert out[4].stage is None and out[4].refused == "htf_slots_used_or_not_armed"
+    assert out[5].stage is None and out[5].refused == "htf_slots_used_or_not_armed"
+    assert sum(_ltf_fracs(out)) == pytest.approx(0.0030)                 # 0.20 % forfeited, not drawn
+
+
+def test_case4_a_second_touch_at_the_same_level_changes_nothing():
+    base = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_cons_touch",), ("ltf_ocl", "b"), ("ltf_ocl", "c")]
+    once = T.plan(base, 2.5)
+    twice = T.plan(base[:3] + [("htf_cons_touch",)] + base[3:], 2.5)
+    assert twice[3].refused == "not_waiting" and twice[3].fraction == 0.0
+    assert _ltf_fracs(twice) == _ltf_fracs(once)                        # same draws, no extra pool
+
+
+def test_case5_htf_invalidation_starts_the_next_htf_ocl_with_a_fresh_pool():
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_invalidated",), ("ltf_ocl", "x"),
+          ("htf_ocl", "H2"), ("ltf_ocl", "c"), ("ltf_ocl", "d"), ("ltf_ocl", "e"), ("ltf_ocl", "f")]
+    out = T.plan(ev, 2.5)
+    assert out[3].refused == "no_open_htf_ocl"                           # H1's pool is gone
+    assert out[4].stage == AGG and out[4].fraction == pytest.approx(0.0050)   # H2 takes its own 0.50 %
+    # fresh H2 pool: three aggressive LTF draws, then a wait (H1's unused budget did not carry)
+    assert [out[i].stage for i in (5, 6, 7)] == [AGG, AGG, AGG]
+    assert out[8].stage is None and out[8].refused == "htf_slots_used_or_not_armed"
+
+
+def test_case6_mtf_level_unused_aggressive_budget_passes_to_mtf_conservative_only():
+    # MTF pool: parent 2.5 %, one aggressive draw 0.50 % -> pool 2.00 %, conservative draws 0.50 % each
+    ev = [("htf_ocl", "H1"), ("mtf_cons_touch",)] + [("htf_ocl", f"h{i}") for i in range(2, 8)]
+    out = T.plan(ev, 2.5)
+    assert out[0].fraction == pytest.approx(0.0050) and out[0].stage == AGG
+    assert out[1].refused is None
+    draws = [d for d in out[2:] if d.refused is None]
+    assert len(draws) == 4 and all(d.stage == CONS and d.fraction == pytest.approx(0.0050) for d in draws)
+    assert sum(d.fraction for d in draws) == pytest.approx(0.0200)
+    assert out[-1].refused == "mtf_slots_used_or_not_armed"
+
+
+def test_case6_mtf_no_touch_forfeits_the_mtf_unused_budget_and_grants_nothing_below():
+    ev = [("htf_ocl", f"h{i}") for i in range(1, 6)]
+    out = T.plan(ev, 2.5)
+    assert sum(d.fraction for d in out if d.refused is None) == pytest.approx(0.0150)   # 1.00 % forfeited
+    assert all(d.refused == "mtf_slots_used_or_not_armed" for d in out[3:])
+
+
+def test_case7_first_conservative_draw_after_a_third_aggressive_touch_is_the_same_as_before():
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("ltf_ocl", "b"), ("ltf_ocl", "c"),
+          ("htf_cons_touch",), ("ltf_ocl", "d")]
+    out = T.plan(ev, 2.5)
+    assert out[5].stage == CONS and out[5].fraction == pytest.approx(0.0010)   # the same draw as the old gate
+    # Deliberate change: the second draw no longer needs a second touch (owner rule d).
+    out2 = T.plan(ev + [("ltf_ocl", "e")], 2.5)
+    assert out2[6].stage == CONS and out2[6].fraction == pytest.approx(0.0010)
+
+
+def test_touch_before_the_first_ocl_of_a_level_is_refused():
+    out = T.plan([("mtf_cons_touch",), ("htf_cons_touch",), ("htf_ocl", "H1")], 2.5)
+    assert out[0].refused == "not_waiting" and out[1].refused == "no_open_htf_ocl"
+    assert out[2].stage == AGG
+
+
+# ---- conservation and statelessness ----
+
+@pytest.mark.parametrize("share", [0.50, 0.60, 0.80])
+def test_pool_total_equals_the_parent_budget_when_a_touch_happens(share):
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_cons_touch",)] + [("ltf_ocl", c) for c in "bcdefghijklmnop"]
+    out = T.plan(ev, 2.5, share)
+    parent = T.tree_budgets(2.5, share).htf_slot[AGG]
+    assert sum(_ltf_fracs(out)) == pytest.approx(parent)
+
+
+def test_share_080_draws_match_the_formula_and_the_last_draw_is_the_remainder():
+    share = 0.80
+    parent = T.tree_budgets(2.5, share).htf_slot[AGG]                  # 2.5 x 0.8 / 3 = 0.6667 %
+    agg_slot = parent * share / 3                                      # = 0.2667 of parent (not 0.1333)
+    cons_slot = parent * (1 - share) / 2                               # = 0.10 of parent
+    assert agg_slot / parent == pytest.approx(0.8 / 3)
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_cons_touch",)] + [("ltf_ocl", c) for c in "bcdefghijk"]
+    fr = _ltf_fracs(T.plan(ev, 2.5, share))
+    assert fr[0] == pytest.approx(agg_slot)
+    pool = parent - agg_slot                                           # = parent(1-share) + unused aggressive
+    full = int(pool // cons_slot)
+    assert fr[1:1 + full] == [pytest.approx(cons_slot)] * full
+    assert fr[1 + full] == pytest.approx(pool - full * cons_slot)      # the remainder
+    assert sum(fr) == pytest.approx(parent)
+
+
+def _random_events(rng, n):
+    kinds = ["htf_ocl", "htf_cons_touch", "ltf_ocl", "ltf_agg_touch", "ltf_cons_touch",
+             "htf_invalidated", "mtf_cons_touch"]
+    ids = [f"o{i}" for i in range(12)]
+    events = []
+    for _ in range(n):
+        k = rng.choice(kinds)
+        if k in ("htf_cons_touch", "htf_invalidated", "mtf_cons_touch"):
+            events.append((k,))
+        elif k == "htf_ocl" or k == "ltf_ocl":
+            events.append((k, rng.choice(ids)))
+        else:
+            events.append((k, rng.choice(ids)))
+    return events
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_no_budget_is_created_per_htf_ocl_or_per_mtf_cycle(seed):
+    # Random event sequences. Each HTF OCL's LTF draws must fit its own budget; the MTF draws must fit 2.5 %.
+    import random
+    rng = random.Random(seed)
+    events = _random_events(rng, 120)
+    out = T.plan(events, 2.5, rng.choice([0.50, 0.60, 0.80]))
+    mtf_total = 0.0
+    htf_budget = None
+    htf_used = 0.0
+    for d in out:
+        if d.event[0] == "htf_ocl" and d.refused is None:
+            mtf_total += d.fraction
+            htf_budget, htf_used = d.fraction, 0.0
+        elif d.event[0] == "htf_invalidated":
+            htf_budget = None
+        elif d.event[0] == "ltf_ocl" and d.refused is None and htf_budget is not None:
+            htf_used += d.fraction
+            assert htf_used <= htf_budget + 1e-12
+    assert mtf_total <= 0.025 + 1e-12
+
+
+def test_plan_is_stateless_for_the_same_events():
+    ev = [("htf_ocl", "H1"), ("ltf_ocl", "a"), ("htf_cons_touch",), ("ltf_ocl", "b"), ("ltf_ocl", "c")]
+    first = [(d.stage, d.fraction, d.refused, d.slot) for d in T.plan(ev, 2.5)]
+    second = [(d.stage, d.fraction, d.refused, d.slot) for d in T.plan(ev, 2.5)]
+    assert first == second
+
+
+def test_refusal_reasons_keep_their_names():
+    assert T.plan([("htf_cons_touch",)], 2.5)[0].refused == "no_open_htf_ocl"
+    assert T.plan([("ltf_ocl", "x")], 2.5)[0].refused == "no_open_htf_ocl"
+    waiting = T.plan([("htf_ocl", "a"), ("htf_ocl", "b"), ("htf_ocl", "c"), ("htf_ocl", "d")], 2.5)
+    assert waiting[3].refused == "mtf_slots_used_or_not_armed"

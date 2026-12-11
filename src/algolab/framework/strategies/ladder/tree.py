@@ -1,23 +1,43 @@
 """Three-level risk budget tree (plan 6.5). Pure: no broker, no clock, no files.
 
 Ported from Algo-Pro src/quant/engines/alpha/strategies/risk_tree.py at commit 32442ef (owner 2026-11-20).
-Only the module header and symbol_allocation_pct() are new. The budgets, slot gates and planner are unchanged.
+Differences from the source: this module header, symbol_allocation_pct(), and the budget pool gate
+(SlotGate and plan(), owner decisions of 2026-12-11). The budget functions (stage_slot, tree_budgets) are unchanged.
 
-Every level splits its budget into 5 equal-count stages: 3 AGGRESSIVE slots, a WAIT for the matching
-conservative touch, then 2 CONSERVATIVE slots. aggressive_share (personal config, default 0.60) sets the split.
-At 2.5 % allocation the budgets are: HTF OCL 0.50 %, LTF OCL 0.10 %, leaf entry 0.020 % (aggressive path).
+Each level has a budget pool. MTF is the pool over its HTF OCLs (parent = the symbol allocation). Each HTF OCL is
+a pool over its LTF OCLs (parent = the budget that HTF OCL drew). aggressive_share (personal config, default 0.60)
+sets the split. The flow, per level:
+  a. Aggressive phase: the first 3 OCLs at the level each take an aggressive slot = parent x share / 3.
+  b. Touch: a conservative touch at the level ends the aggressive phase. It is accepted after the level's first
+     OCL, even before 3 aggressive OCLs have formed. Before any OCL, a touch is refused.
+     With no touch, the level waits after 3 aggressive OCLs (no timer).
+  c. After a touch, the conservative pool = parent - aggressive drawn. That equals parent x (1 - share) plus the
+     unused aggressive budget.
+  d. Each OCL after the touch draws parent x (1 - share) / 2 from the pool, capped at what is left. The last draw
+     takes the remainder. Draws stop when the pool is empty.
+  e. Forfeit: an HTF OCL's unused budget is forfeited at HTF invalidation. The MTF level's unused budget is forfeited
+     at the end of the MTF cycle. Nothing passes to the next level.
+  f. A second conservative touch at the same level does nothing.
+  g. The planner is stateless: the same events always give the same decisions.
+
+At 2.5 % allocation and share 0.60: HTF OCL 0.50 %, LTF OCL 0.10 % (aggressive draw 0.10 %, conservative draws 0.10 %).
+Each LTF OCL splits 60/40 between its leaves: aggressive touch 0.06 %, conservative touch 0.04 % (at 2.5 %).
+
+tree_budgets() gives nominal slot sizes. Its `entry` table is not used by the planner: a leaf is the LTF OCL draw x share
+(aggressive touch) or x (1 - share) (conservative touch).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 AGGRESSIVE_COUNT = 3
 CONSERVATIVE_COUNT = 2
-SHARE_MIN = 0.30
+SHARE_MIN = 0.30           # known difference: config/risk.json bounds are 50 to 80 (see docs/IMPLEMENTATION_PHASES_LADDER_POOL.md)
 SHARE_MAX = 0.80
 DEFAULT_AGGRESSIVE_SHARE = 0.60
 REFERENCE_SYMBOL_PCT = 0.04  # 4 % = the reference the fractions were derived from
+EPS = 1e-12                  # pool below this is empty
 
 
 def validate_share(aggressive_share: float) -> float:
@@ -33,7 +53,7 @@ CONSERVATIVE = "conservative"
 
 
 def stage_slot(parent_budget: float, stage: str, aggressive_share: float) -> float:
-    """One slot of a level, given its parent's budget (fraction of equity).
+    """One nominal slot of a level, given its parent's budget (fraction of equity).
 
     aggressive slot   = parent x share / 3
     conservative slot = parent x (1 - share) / 2
@@ -48,12 +68,12 @@ def stage_slot(parent_budget: float, stage: str, aggressive_share: float) -> flo
 
 @dataclass(frozen=True)
 class TreeBudgets:
-    """Every budget in the tree, as fractions of equity. Keys are the parent stage, then the child stage."""
+    """Every nominal budget in the tree, as fractions of equity. Keys are the parent stage, then the child stage."""
     allocation: float                       # symbol allocation (fraction of equity, 0.04 = 4 %)
     aggressive_share: float
     htf_slot: Dict[str, float]              # HTF OCL budget by its MTF stage
     ltf_slot: Dict[tuple, float]            # LTF OCL budget by (HTF stage, LTF stage)
-    entry: Dict[tuple, float]               # one LTF entry by (HTF stage, LTF stage, entry stage)
+    entry: Dict[tuple, float]               # unused by the planner (see module docstring)
 
     def as_percent(self) -> Dict[str, object]:
         return {
@@ -65,7 +85,7 @@ class TreeBudgets:
 
 
 def tree_budgets(allocation_pct: float, aggressive_share: float = DEFAULT_AGGRESSIVE_SHARE) -> TreeBudgets:
-    """The whole tree for one symbol allocation (percent, e.g. 4.0 or 1.0)."""
+    """The nominal tree for one symbol allocation (percent, e.g. 4.0 or 1.0)."""
     if allocation_pct is None or float(allocation_pct) <= 0:
         raise ValueError("symbol allocation must be a positive percent")
     share = validate_share(aggressive_share)
@@ -81,49 +101,83 @@ def tree_budgets(allocation_pct: float, aggressive_share: float = DEFAULT_AGGRES
 
 @dataclass
 class SlotGate:
-    """Slot counter for one level (MTF over its HTF OCLs; HTF over its LTF OCLs).
+    """Budget pool for one level (MTF over its HTF OCLs; HTF over its LTF OCLs). See the module docstring.
 
-    3 aggressive slots fire when a new OCL forms. After the 3rd, the level waits. A conservative touch arms
-    one conservative slot. The next OCL to form takes it (owner: 'wait for the conservative key level, then a
-    new OCL forms'). 2 conservative slots in total. Nothing else fires."""
+    `parent` is the budget of the level's parent OCL (fraction of equity). Aggressive OCLs draw
+    parent x share / 3. Once touched, every OCL draws parent x (1 - share) / 2 from what is left in the pool.
+    Nothing is created: the pool is parent minus everything drawn so far.
+
+    Legacy docs (from_doc): `armed` maps to `touched`. Pool fields default to zero, so a legacy gate cannot be
+    resumed exactly. Nothing persists a SlotGate today."""
+    parent: float = 0.0
+    aggressive_share: float = DEFAULT_AGGRESSIVE_SHARE
     aggressive_used: int = 0
     conservative_used: int = 0
-    armed: bool = False
+    touched: bool = False
+    aggressive_drawn: float = 0.0
+    conservative_drawn: float = 0.0
+
+    def __post_init__(self) -> None:
+        self.aggressive_share = validate_share(self.aggressive_share)
+
+    @property
+    def aggressive_slot(self) -> float:
+        return float(self.parent) * self.aggressive_share / AGGRESSIVE_COUNT
+
+    @property
+    def conservative_slot(self) -> float:
+        return float(self.parent) * (1.0 - self.aggressive_share) / CONSERVATIVE_COUNT
+
+    @property
+    def pool_left(self) -> float:
+        return max(0.0, float(self.parent) - self.aggressive_drawn - self.conservative_drawn)
 
     @property
     def waiting(self) -> bool:
-        return self.aggressive_used >= AGGRESSIVE_COUNT and self.conservative_used < CONSERVATIVE_COUNT
-
-    @property
-    def closed(self) -> bool:
-        return self.aggressive_used >= AGGRESSIVE_COUNT and self.conservative_used >= CONSERVATIVE_COUNT
+        """No touch yet, and the 3 aggressive OCLs are used: the level waits for a conservative touch."""
+        return not self.touched and self.aggressive_used >= AGGRESSIVE_COUNT
 
     def on_conservative_touch(self) -> bool:
-        """Arms the next conservative slot. Only while waiting. Returns True when armed."""
-        if self.waiting and not self.armed:
-            self.armed = True
-            return True
-        return False
+        """Ends the aggressive phase. Accepted once per level, after its first OCL. Returns True when accepted."""
+        if self.touched or self.aggressive_used == 0:
+            return False
+        self.touched = True
+        return True
 
-    def on_new_ocl(self) -> Optional[str]:
-        """A new OCL forms. Returns the stage of the slot it takes, or None (refused)."""
-        if self.aggressive_used < AGGRESSIVE_COUNT:
-            self.aggressive_used += 1
-            return AGGRESSIVE
-        if self.armed and self.conservative_used < CONSERVATIVE_COUNT:
-            self.armed = False
-            self.conservative_used += 1
-            return CONSERVATIVE
-        return None
+    def on_new_ocl(self) -> Tuple[Optional[str], float]:
+        """A new OCL forms. Returns (stage it takes, budget it draws), or (None, 0.0) when refused."""
+        if not self.touched:
+            if self.aggressive_used < AGGRESSIVE_COUNT:
+                self.aggressive_used += 1
+                draw = self.aggressive_slot
+                self.aggressive_drawn += draw
+                return AGGRESSIVE, draw
+            return None, 0.0                          # waiting for a conservative touch
+        left = self.pool_left
+        if left <= EPS:
+            return None, 0.0                          # pool empty
+        draw = min(self.conservative_slot, left)      # the last draw takes the remainder
+        self.conservative_used += 1
+        self.conservative_drawn += draw
+        return CONSERVATIVE, draw
 
     def to_doc(self) -> Dict[str, object]:
-        return {"aggressive_used": self.aggressive_used, "conservative_used": self.conservative_used,
-                "armed": self.armed}
+        return {"parent": self.parent, "aggressive_share": self.aggressive_share,
+                "aggressive_used": self.aggressive_used, "conservative_used": self.conservative_used,
+                "touched": self.touched, "aggressive_drawn": self.aggressive_drawn,
+                "conservative_drawn": self.conservative_drawn}
 
     @staticmethod
     def from_doc(d: Dict[str, object]) -> "SlotGate":
-        return SlotGate(aggressive_used=int(d["aggressive_used"]), conservative_used=int(d["conservative_used"]),
-                        armed=bool(d.get("armed", False)))
+        return SlotGate(
+            parent=float(d.get("parent", 0.0)),
+            aggressive_share=float(d.get("aggressive_share", DEFAULT_AGGRESSIVE_SHARE)),
+            aggressive_used=int(d["aggressive_used"]),
+            conservative_used=int(d["conservative_used"]),
+            touched=bool(d.get("touched", d.get("armed", False))),
+            aggressive_drawn=float(d.get("aggressive_drawn", 0.0)),
+            conservative_drawn=float(d.get("conservative_drawn", 0.0)),
+        )
 
 
 # ---- planner -------------------------------------------------------------------------------------
@@ -135,7 +189,7 @@ class SlotGate:
 #   ("ltf_agg_touch", ocl_id)      the LTF OCL's aggressive level touched
 #   ("ltf_cons_touch", ocl_id)     the same LTF OCL's conservative level touched
 #   ("ltf_invalidated", ocl_id)    the LTF OCL closed (its untouched budget is forfeited)
-#   ("htf_invalidated",)           the current HTF OCL closed (its LTF gate ends)
+#   ("htf_invalidated",)           the current HTF OCL closed (its LTF pool ends; unused budget is forfeited)
 @dataclass(frozen=True)
 class Decision:
     event: tuple
@@ -143,7 +197,7 @@ class Decision:
     stage: Optional[str]       # aggressive | conservative | leaf_aggressive | leaf_conservative | None
     fraction: float            # budget as a fraction of equity (0 when refused)
     refused: Optional[str]     # None, or why nothing was allocated
-    slot: Optional[int] = None  # slot number at its level: aggressive 1-3, conservative 1-2 (None when refused)
+    slot: Optional[int] = None  # slot number at its level: aggressive 1-3; conservative 1..n in draw order (None when refused)
     # LTF touches only: ((mtf stage, mtf slot, mtf budget) or None, (htf stage, htf slot, htf budget) or None,
     # leaf stage) of the OCL's chain. Budgets are fractions of equity, as in `fraction`.
     context: tuple = ()
@@ -156,48 +210,44 @@ def _slot_no(gate: "SlotGate", stage: str) -> int:
 
 def plan(events, allocation_pct: float, aggressive_share: float = DEFAULT_AGGRESSIVE_SHARE) -> list:
     """Budget for every event. Stateless: the same events always give the same decisions.
-    An LTF OCL's budget is fixed when it forms; its aggressive touch uses share of it and its conservative
-    touch uses (1 - share) of it. Each touch is used at most once, and only while its OCL is open."""
+
+    An LTF OCL's budget is fixed when it forms (its draw from the HTF pool). Its aggressive touch uses share of it and
+    its conservative touch uses (1 - share) of it. Each touch is used at most once, and only while its OCL is open."""
     t = tree_budgets(allocation_pct, aggressive_share)
     share = t.aggressive_share
-    mtf = SlotGate()
-    htf = None                 # SlotGate of the current HTF OCL (its LTF slots)
-    htf_stage = None           # stage the current HTF OCL took from the MTF gate
-    mtf_ctx = None             # (stage, slot) the current MTF OCL took
-    htf_ctx = None             # (stage, slot) the current HTF OCL's LTF OCL took (set per LTF OCL)
-    ltf = {}                   # open LTF OCLs: id -> {"budget", "agg", "cons", "open", "ctx"}
+    mtf = SlotGate(parent=t.allocation, aggressive_share=share)
+    htf = None                 # SlotGate of the current HTF OCL (its LTF pool; parent = its drawn budget)
+    mtf_ctx = None             # (stage, slot, budget) the current HTF OCL drew from the MTF pool
+    ltf = {}                   # open LTF OCLs: id -> {"budget", "stage", "agg", "cons", "open", "ctx"}
     out = []
     for ev in events:
         kind = ev[0]
         if kind == "mtf_cons_touch":
-            armed = mtf.on_conservative_touch()
-            out.append(Decision(ev, "mtf", None, 0.0, None if armed else "not_waiting"))
+            accepted = mtf.on_conservative_touch()
+            out.append(Decision(ev, "mtf", None, 0.0, None if accepted else "not_waiting"))
         elif kind == "htf_ocl":
-            stage = mtf.on_new_ocl()
+            stage, budget = mtf.on_new_ocl()
             if stage is None:
                 out.append(Decision(ev, "mtf", None, 0.0, "mtf_slots_used_or_not_armed"))
-                htf, htf_stage, mtf_ctx = None, None, None
+                htf, mtf_ctx = None, None
                 continue
-            htf_stage = stage
-            htf = SlotGate()
-            htf_ctx = None
-            mtf_ctx = (stage, _slot_no(mtf, stage), t.htf_slot[stage])
-            out.append(Decision(ev, "mtf", stage, t.htf_slot[stage], None, slot=mtf_ctx[1]))
+            htf = SlotGate(parent=budget, aggressive_share=share)
+            mtf_ctx = (stage, _slot_no(mtf, stage), budget)
+            out.append(Decision(ev, "mtf", stage, budget, None, slot=mtf_ctx[1]))
         elif kind == "htf_cons_touch":
             if htf is None:
                 out.append(Decision(ev, "htf", None, 0.0, "no_open_htf_ocl"))
             else:
-                armed = htf.on_conservative_touch()
-                out.append(Decision(ev, "htf", None, 0.0, None if armed else "not_waiting"))
+                accepted = htf.on_conservative_touch()
+                out.append(Decision(ev, "htf", None, 0.0, None if accepted else "not_waiting"))
         elif kind == "ltf_ocl":
             if htf is None:
                 out.append(Decision(ev, "ltf", None, 0.0, "no_open_htf_ocl"))
                 continue
-            stage = htf.on_new_ocl()
+            stage, budget = htf.on_new_ocl()
             if stage is None:
                 out.append(Decision(ev, "ltf", None, 0.0, "htf_slots_used_or_not_armed"))
                 continue
-            budget = stage_slot(t.htf_slot[htf_stage], stage, share)
             htf_ctx = (stage, _slot_no(htf, stage), budget)
             ltf[ev[1]] = {"budget": budget, "stage": stage, "agg": False, "cons": False, "open": True,
                           "ctx": (mtf_ctx, htf_ctx)}
@@ -228,7 +278,7 @@ def plan(events, allocation_pct: float, aggressive_share: float = DEFAULT_AGGRES
                 o["open"] = False
             out.append(Decision(ev, "ltf", None, 0.0, None))
         elif kind == "htf_invalidated":
-            htf, htf_stage = None, None
+            htf = None                                   # its unused pool is forfeited; nothing carries over
             out.append(Decision(ev, "htf", None, 0.0, None))
         else:
             raise ValueError(f"unknown event {kind!r}")
