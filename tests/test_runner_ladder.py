@@ -132,7 +132,7 @@ def test_group_factory_creates_one_group_per_group_id_and_reuses_it():
     groups = {}
     factory = FR.make_group_factory(cfg, personal, groups)
     rec = {"symbol": "EURUSD", "ladder": True, "group_id": "seq_ocl|EURUSD|t1",
-           "htf_low": 1.09, "ltf": "M5"}
+           "htf_low": 1.09, "ltf": "M5", "atr_period": 14}
     first = factory(rec)
     assert isinstance(first, PositionGroup) and first.group_id == "seq_ocl|EURUSD|t1"
     groups[first.group_id] = first
@@ -145,7 +145,7 @@ def _personal_rules(**over):
     rules = {
         "per_cycle_loss_ceiling_pct": 0.5, "per_order_max_loss_pct": 0.4, "portfolio_cap_pct": 8.0,
         "per_symbol_cap_pct": 2.5, "aggressive_share_pct": 60, "aggressive_share_min_pct": 50,
-        "aggressive_share_max_pct": 80, "internal_buffer_pct": 8.0, "sizing_stop_atr_mult": 1.0,
+        "aggressive_share_max_pct": 80, "internal_buffer_pct": 8.0,
         "sizing_stop_buffer_pct": 0.05, "spread_window_bars": 100, "spread_limit_mult": 1.5,
         "peg_tick_size_ticks": 1, "peg_bid_fraction": 0.5, "peg_max_attempts": 3, "peg_wait_seconds": 5, "peg_topup_attempts": 2,
         "target_rr": None, "max_open_lots_per_instrument": None,
@@ -157,7 +157,7 @@ def _personal_rules(**over):
 def test_ladder_context_takes_the_personal_settings_and_the_broker_spec():
     personal = PersonalRules.from_dict(_personal_rules())
     ctx = FR._ladder_context(FakeAd(rates={}), "EURUSD", personal, equity=10_000.0, account_ccy="USD",
-                             allocation_pct=2.5, buffer_room=0.05)
+                             allocation_pct=2.5, buffer_room=0.05, atr_multiplier=1.0)
     assert isinstance(ctx, LadderContext)
     assert ctx.loss_ceiling == pytest.approx(0.005) and ctx.per_order_cap == pytest.approx(0.004)
     assert ctx.aggressive_share == pytest.approx(0.60) and ctx.buffer_room == 0.05
@@ -167,7 +167,7 @@ def test_ladder_context_takes_the_personal_settings_and_the_broker_spec():
 def test_ladder_context_is_none_without_a_conversion_rate():
     personal = PersonalRules.from_dict(_personal_rules())
     ad = FakeAd(rates={})
-    assert FR._ladder_context(ad, "EURGBP", personal, 10_000.0, "USD", 2.5, 0.05) is None
+    assert FR._ladder_context(ad, "EURGBP", personal, 10_000.0, "USD", 2.5, 0.05, atr_multiplier=1.0) is None
 
 
 def test_seq_strategy_is_not_built_when_personal_settings_are_invalid():

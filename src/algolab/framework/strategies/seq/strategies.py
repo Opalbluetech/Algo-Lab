@@ -32,6 +32,7 @@ class LadderContext:
     equity: float
     spec: LotSpec
     allocation_pct: float
+    atr_multiplier: float                    # THE one ATR multiplier: sizing stop and trail (protect.atr_multiplier)
     aggressive_share: float = 0.60
     loss_ceiling: float = 0.005
     per_order_cap: float = 0.004
@@ -52,15 +53,13 @@ class SeqStrategy(MultiTimeframeStrategy):
     kind: str = ""
 
     def __init__(self, symbol, htf: str = "H1", mtf: str = "M15", ltf: str = "M5", count: int = 300,
-                 atr_period: int = 14, sizing_stop_atr_mult: float = 1.0, sizing_stop_buffer_pct: float = 0.05,
+                 atr_period: int = 14, sizing_stop_buffer_pct: float = 0.05,
                  hm_rsi_period: int = 9, hm_ema_period: int = 3, **extra):
         super().__init__(symbol, ltf, count, htf=htf, mtf=mtf, ltf=ltf, atr_period=atr_period,
-                         sizing_stop_atr_mult=sizing_stop_atr_mult,
                          sizing_stop_buffer_pct=sizing_stop_buffer_pct, **extra)
         self.timeframes = (htf, mtf, ltf)          # the LAST name (ltf) is the bar identity for the Bot
         self.htf, self.mtf, self.ltf = htf, mtf, ltf
         self.atr_period = int(atr_period)
-        self.sizing_stop_atr_mult = float(sizing_stop_atr_mult)
         self.sizing_stop_buffer_pct = float(sizing_stop_buffer_pct)
         self.hm_rsi_period = int(hm_rsi_period)     # Hilega-Milega gate (same defaults as the scanner)
         self.hm_ema_period = int(hm_ema_period)
@@ -75,6 +74,10 @@ class SeqStrategy(MultiTimeframeStrategy):
         ltf = closed(frames[self.ltf])
         if self.ladder is not None:
             return self._ladder_signals(htf, mtf, ltf)
+        # Without a ladder context there is no sizing configuration: no signal (fail closed). The single-trigger
+        # body below is unreachable and is removed by the single-path change.
+        if self.ladder is None:
+            return None
         got = Q.evaluate(self.kind, mtf, htf, ltf, fresh=True)
         if got is None:
             return None
@@ -109,12 +112,13 @@ class SeqStrategy(MultiTimeframeStrategy):
                                allocation_pct=lc.allocation_pct, aggressive_share=lc.aggressive_share,
                                loss_ceiling=lc.loss_ceiling, per_order_cap=lc.per_order_cap,
                                buffer_room=lc.buffer_room, atr_by_time=atr_by_time,
-                               atr_mult=self.sizing_stop_atr_mult, buffer_pct=self.sizing_stop_buffer_pct)
+                               atr_mult=lc.atr_multiplier, buffer_pct=self.sizing_stop_buffer_pct)
         group_id = f"{self.name}|{self.symbol.name}|{touch_time}"
         return [{"side": "BUY", "entry": o.price, "lots": o.lots,
                  "sl": broker_stop(o.price, o.htf_low, self.sizing_stop_buffer_pct), "tp": 0.0,
                  "htf_low": o.htf_low, "sizing_stop": o.stop, "atr": atr_by_time.get(ltf.index[-1]),
                  "trigger_time": str(ltf.index[-1]), "pattern": self.kind, "ocl_id": o.ocl_id, "ladder": True,
+                 "atr_period": self.atr_period,
                  "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
                 for o in orders]
 
@@ -155,7 +159,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         return float(value)
 
     def _sizing_stop(self, entry: float, htf_low: float | None, atr_value: float | None) -> float | None:
-        return sizing_stop(entry, htf_low, atr_value, self.sizing_stop_atr_mult, self.sizing_stop_buffer_pct)
+        return sizing_stop(entry, htf_low, atr_value, self.ladder.atr_multiplier, self.sizing_stop_buffer_pct)
 
     def signal(self, df: pd.DataFrame) -> dict | None:
         raise TypeError(f"{type(self).__name__} needs three timeframes; the Bot calls signal_frames()")

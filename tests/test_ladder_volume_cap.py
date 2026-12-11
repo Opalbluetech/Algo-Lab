@@ -39,16 +39,16 @@ def test_a_spec_without_a_maximum_volume_runs_no_ladder_and_says_so(caplog):
     info = base_info()
     del info["volume_max"]
     with caplog.at_level(logging.ERROR):
-        ctx = FR._ladder_context(Ad(info), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0)
+        ctx = FR._ladder_context(Ad(info), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0, atr_multiplier=1.0)
     assert ctx is None
     assert any("volume_max unknown" in r.getMessage() for r in caplog.records)
 
 
 def test_a_spec_with_a_zero_maximum_is_treated_the_same():
-    ctx = FR._ladder_context(Ad(base_info(volume_max=0.0)), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0)
+    ctx = FR._ladder_context(Ad(base_info(volume_max=0.0)), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0, atr_multiplier=1.0)
     assert ctx is None
 
 
 def test_a_known_maximum_is_used_as_the_cap():
-    ctx = FR._ladder_context(Ad(base_info(volume_max=50.0)), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0)
+    ctx = FR._ladder_context(Ad(base_info(volume_max=50.0)), "EURUSD", personal(), 10000.0, "USD", 2.5, 1000.0, atr_multiplier=1.0)
     assert ctx is not None and ctx.spec.max_lots == 50.0

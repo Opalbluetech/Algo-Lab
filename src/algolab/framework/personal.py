@@ -21,7 +21,7 @@ TYPES: dict[str, type] = {
     "per_cycle_loss_ceiling_pct": float, "per_order_max_loss_pct": float,
     "portfolio_cap_pct": float, "per_symbol_cap_pct": float,
     "aggressive_share_pct": float, "aggressive_share_min_pct": float, "aggressive_share_max_pct": float,
-    "internal_buffer_pct": float, "sizing_stop_atr_mult": float, "sizing_stop_buffer_pct": float,
+    "internal_buffer_pct": float, "sizing_stop_buffer_pct": float,
     "spread_window_bars": int, "spread_limit_mult": float,
     "peg_tick_size_ticks": int, "peg_bid_fraction": float, "peg_max_attempts": int, "peg_wait_seconds": float,
     "peg_topup_attempts": int,
@@ -44,7 +44,6 @@ class PersonalRules:
     aggressive_share_min_pct: float
     aggressive_share_max_pct: float
     internal_buffer_pct: float
-    sizing_stop_atr_mult: float
     sizing_stop_buffer_pct: float
     spread_window_bars: int
     spread_limit_mult: float

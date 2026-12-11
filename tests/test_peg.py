@@ -243,7 +243,7 @@ def test_build_bot_attaches_the_peg_executor_in_peg_mode_only():
                                      target_rr=None, per_symbol_cap_pct=2.5, per_order_max_loss_pct=0.4,
                                      aggressive_share_pct=60.0, aggressive_share_min_pct=50.0,
                                      aggressive_share_max_pct=80.0, internal_buffer_pct=8.0,
-                                     sizing_stop_atr_mult=1.0, sizing_stop_buffer_pct=0.05,
+                                     sizing_stop_buffer_pct=0.05,
                                      spread_window_bars=100, per_cycle_loss_ceiling_pct=0.5,
                                      max_open_lots_per_instrument=None)
     bot, _ = FR.build_bot(ad, {"dry_run": False}, [], 10000.0, cfg, "USD", {}, personal=personal,

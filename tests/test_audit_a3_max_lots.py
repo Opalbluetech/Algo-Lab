@@ -30,14 +30,14 @@ def _rules():
     return PersonalRules.from_dict({
         "per_cycle_loss_ceiling_pct": 0.5, "per_order_max_loss_pct": 0.4, "portfolio_cap_pct": 8.0,
         "per_symbol_cap_pct": 2.5, "aggressive_share_pct": 60, "aggressive_share_min_pct": 50,
-        "aggressive_share_max_pct": 80, "internal_buffer_pct": 8.0, "sizing_stop_atr_mult": 1.0,
+        "aggressive_share_max_pct": 80, "internal_buffer_pct": 8.0,
         "sizing_stop_buffer_pct": 0.05, "spread_window_bars": 100, "spread_limit_mult": 1.5,
         "peg_tick_size_ticks": 1, "peg_bid_fraction": 0.5, "peg_max_attempts": 3, "peg_wait_seconds": 5,
         "peg_topup_attempts": 2, "target_rr": None, "max_open_lots_per_instrument": None})
 
 
 def test_ladder_context_caps_the_spec_at_the_framework_max_lots():
-    ctx = FR._ladder_context(Ad(), "EURUSD", _rules(), 10_000.0, "USD", 2.5, 1000.0, max_lots=0.5)
+    ctx = FR._ladder_context(Ad(), "EURUSD", _rules(), 10_000.0, "USD", 2.5, 1000.0, max_lots=0.5, atr_multiplier=1.0)
     assert ctx is not None and ctx.spec.max_lots == 0.5
 
 

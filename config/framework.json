@@ -23,7 +23,6 @@
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 2.4084509670722305,
         "sizing_stop_buffer_pct": 0.22793383853043725
       }
     },
@@ -35,7 +34,6 @@
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
       }
     },
@@ -47,7 +45,6 @@
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
       }
     },
@@ -59,7 +56,6 @@
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
       }
     },
@@ -71,7 +67,6 @@
         "mtf": "M15",
         "ltf": "M1",
         "atr_period": 14,
-        "sizing_stop_atr_mult": 1.0,
         "sizing_stop_buffer_pct": 0.05
       }
     }

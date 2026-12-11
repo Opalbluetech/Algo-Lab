@@ -26,7 +26,7 @@ HTF_LOW = 1.0880
 
 
 def strat(name, **over):
-    params = dict(htf="H1", mtf="M15", ltf="M5", sizing_stop_atr_mult=1.0, sizing_stop_buffer_pct=0.05,
+    params = dict(htf="H1", mtf="M15", ltf="M5", sizing_stop_buffer_pct=0.05,
                   atr_period=14)
     params.update(over)
     return registry.load(name)(ForexSymbol("EURUSD"), **params)
@@ -77,28 +77,12 @@ def hm_passes(monkeypatch):
 
 
 @pytest.mark.parametrize("name", list(CASES))
-def test_trigger_emits_a_buy_signal_with_the_stop_inputs(name, monkeypatch):
+def test_without_a_ladder_context_there_is_no_signal(name, monkeypatch):
+    """Item 2 of the seq plan: the single-trigger path is retired. No ladder context = no sizing configuration =
+    no signal (fail closed). The ladder path is covered by the ladder tests."""
     hm_passes(monkeypatch)
     kind, sweep = CASES[name]
-    sig = strat(name).signal_frames(frames(kind, sweep))
-    assert sig is not None, f"{name} should trigger"
-    assert sig["side"] == "BUY"
-    assert sig["entry"] == pytest.approx(ENTRY)
-    assert sig["trigger_time"] == str(T0 + pd.Timedelta(minutes=145))
-    assert sig["atr"] > 0
-    if sweep:
-        assert sig["htf_low"] == pytest.approx(HTF_LOW)
-        expected = max(sig["atr"], (ENTRY - HTF_LOW) + 0.0005 * ENTRY)   # plan 6.4: max(1 x ATR, HTF stop + 0.05 %)
-        assert sig["sizing_stop"] == pytest.approx(expected)
-    else:
-        assert sig["htf_low"] is None and sig["sizing_stop"] is None   # no stop reference: no order (fail closed)
-
-
-def test_atr_on_the_touch_bar_is_the_one_used(monkeypatch):
-    hm_passes(monkeypatch)
-    sig = strat("seq_engulfing").signal_frames(frames("egpattern_open"))
-    closed = ltf_frame()
-    assert sig["atr"] == pytest.approx(float(atr(closed, 14).iloc[29]))
+    assert strat(name).signal_frames(frames(kind, sweep)) is None
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -162,7 +146,8 @@ def ladder_case(kind):
 
 def ladder_strat(kind_name, buffer_room=0.01):
     s = strat(kind_name)
-    s.ladder = LadderContext(equity=1_000_000, spec=SPEC, allocation_pct=2.5, buffer_room=buffer_room)
+    s.ladder = LadderContext(equity=1_000_000, spec=SPEC, allocation_pct=2.5, atr_multiplier=1.0,
+                              buffer_room=buffer_room)
     return s
 
 

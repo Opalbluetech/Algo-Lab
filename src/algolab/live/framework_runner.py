@@ -323,7 +323,8 @@ def personal_entry_check(ad, tracked: dict, groups: dict, account_ccy: str, equi
 
 
 def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, account_ccy: str,
-                    allocation_pct: float, buffer_room: float, max_lots: float | None = None) -> LadderContext | None:
+                    allocation_pct: float, buffer_room: float, max_lots: float | None = None, *,
+                    atr_multiplier: float) -> LadderContext | None:
     """The ladder inputs for one symbol, from the broker spec and the personal settings. None when the
     conversion rate is unknown: the strategy is then not run for that symbol (fail closed)."""
     rate = quote_to_account_rate(ad, symbol, account_ccy)
@@ -339,7 +340,7 @@ def _ladder_context(ad, symbol: str, personal: PersonalRules, equity: float, acc
     cap = float(info["volume_max"]) if max_lots is None else min(float(info["volume_max"]), float(max_lots))
     spec = LotSpec(contract_size=float(info["contract_size"]), lot_step=float(info.get("volume_step") or 0.01),
                    min_lot=float(info["volume_min"]), max_lots=cap, rate=rate)
-    return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct,
+    return LadderContext(equity=equity, spec=spec, allocation_pct=allocation_pct, atr_multiplier=atr_multiplier,
                          aggressive_share=personal.aggressive_share_pct / 100.0,
                          loss_ceiling=personal.per_cycle_loss_ceiling_pct / 100.0,
                          per_order_cap=personal.per_order_max_loss_pct / 100.0, buffer_room=buffer_room)
@@ -357,7 +358,7 @@ def make_group_factory(cfg: dict, personal: PersonalRules | None, groups: dict):
         return PositionGroup(group_id=gid, symbol=sym, htf_low=float(rec["htf_low"]),
                              protection=Protection.from_dict(cfg.get("protect", {})),
                              target_rr=personal.target_rr if personal is not None else None,
-                             pip=ForexSymbol(sym).pip, ltf=rec["ltf"])
+                             pip=ForexSymbol(sym).pip, ltf=rec["ltf"], atr_period=int(rec["atr_period"]))
     return factory
 
 
@@ -545,7 +546,8 @@ def build_bot(ad, p: dict, symbols: list[str], equity: float, cfg: dict, account
                     continue
                 ctx = _ladder_context(ad, s, personal, equity, account_ccy,
                                       symbol_allocation_pct(len(symbols)), buffer_room,
-                                      max_lots=cfg.get("max_lots"))
+                                      max_lots=cfg.get("max_lots"),
+                                      atr_multiplier=float(cfg["protect"]["atr_multiplier"]))
                 if ctx is None:
                     continue
                 obj.ladder = ctx
