@@ -86,6 +86,9 @@ def mtf_conservative(mtf: pd.DataFrame, kind: str, end: int) -> Optional[float]:
         return float(min(mo[end - 1], mc[end - 1], mo[end], mc[end]))
     if kind == "ocl_top":
         return float(mo[end - 1])
+    if kind == "ocl_key":
+        ocl = P.ocl_rrg(mtf, end)                 # same definition as the HTF and LTF OCL: lowest body bottom
+        return None if ocl is None else float(ocl["conservative"])
     return None
 
 
