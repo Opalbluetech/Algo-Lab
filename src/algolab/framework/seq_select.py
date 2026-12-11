@@ -44,11 +44,11 @@ def settings(root: Path) -> dict:
     lo, hi = s["window"]
     if not (0.0 <= lo < hi <= 0.9):
         raise SelectError("seq_select.window must be 0 <= start < end <= 0.9 (the last 10 % is sealed)")
-    for htf, mtf, ltf in s["combos"]:
-        # seq layers are roles (the existing M5/M15/M1 set has htf below mtf), so only ltf, the bar identity,
-        # is fixed: it must be the lowest timeframe of the three.
-        if not (TimeFrame(ltf).seconds < TimeFrame(htf).seconds and TimeFrame(ltf).seconds < TimeFrame(mtf).seconds):
-            raise SelectError(f"combo {htf}/{mtf}/{ltf}: ltf must be the lowest timeframe")
+    for first, second, third in s["combos"]:
+        # Owner rule: MTF > HTF > LTF by bar length. Each combo is listed highest first, so the three
+        # timeframes must strictly descend left to right.
+        if not (TimeFrame(first).seconds > TimeFrame(second).seconds > TimeFrame(third).seconds):
+            raise SelectError(f"combo {first}/{second}/{third}: must be listed highest first (mtf > htf > ltf)")
     return s
 
 
@@ -65,7 +65,7 @@ def symbols_with_all_data(data_dir: Path, combos) -> list[str]:
 
 def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict) -> dict:
     """One candidate: a single seq_* entry on one symbol and one combo, replayed on the validation window."""
-    htf, mtf, ltf = combo
+    mtf, htf, ltf = combo          # listed highest first: MTF > HTF > LTF (owner rule)
     data_dir = Path(root) / "data"
     tfs = tuple(sorted({htf, mtf, ltf}, key=lambda t: TimeFrame(t).seconds))     # finest first
     entry = {"type": kind, "enabled": True, "params": {"htf": htf, "mtf": mtf, "ltf": ltf, "atr_period": 14}}
@@ -113,7 +113,7 @@ def entries_for(chosen: dict, st: dict) -> list[dict]:
     out = []
     for kind, rows in chosen.items():
         for r in rows:
-            htf, mtf, ltf = r["combo"]
+            mtf, htf, ltf = r["combo"]     # listed highest first: MTF > HTF > LTF (owner rule)
             res = r["res"]
             out.append({"type": kind, "enabled": False, "symbol": r["symbol"],
                         "reason": (f"seq_select on the validation slice {st['window'][0]:.2f}-{st['window'][1]:.2f}: "

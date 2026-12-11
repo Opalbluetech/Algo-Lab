@@ -21,7 +21,7 @@ def write_autotune(root, block):
     (root / "config" / "autotune.json").write_text(json.dumps({"seq_select": block}))
 
 
-GOOD_BLOCK = {"window": [0.54, 0.72], "combos": [["H4", "H1", "M15"], ["M5", "M15", "M1"]],
+GOOD_BLOCK = {"window": [0.54, 0.72], "combos": [["H4", "H1", "M15"], ["M15", "M5", "M1"]],
               "top_symbols": 5, "min_trades": 30, "min_profit_factor": 1.2, "seed": 7}
 
 
@@ -40,16 +40,17 @@ def test_the_window_cannot_reach_the_sealed_tail(tmp_path):
         S.settings(tmp_path)
 
 
-def test_ltf_must_be_the_lowest_timeframe(tmp_path):
+def test_combo_must_strictly_descend(tmp_path):
     write_autotune(tmp_path, {**GOOD_BLOCK, "combos": [["H4", "H1", "H1"]]})
-    with pytest.raises(S.SelectError, match="lowest"):
+    with pytest.raises(S.SelectError, match="highest first"):
         S.settings(tmp_path)
 
 
-def test_the_existing_seq_layout_is_accepted(tmp_path):
-    """The live seq strategies use htf M5, mtf M15, ltf M1. Their layers are roles, so this must pass."""
+def test_an_out_of_order_combo_is_refused(tmp_path):
+    """M5/M15/M1 listed as M5 first is not mtf > htf > ltf (M15 is higher than M5). It must fail closed."""
     write_autotune(tmp_path, {**GOOD_BLOCK, "combos": [["M5", "M15", "M1"]]})
-    assert S.settings(tmp_path)["combos"] == [("M5", "M15", "M1")]
+    with pytest.raises(S.SelectError):
+        S.settings(tmp_path)
 
 
 def test_missing_block_is_refused(tmp_path):
@@ -110,7 +111,10 @@ def test_entries_are_disabled_keyed_and_carry_their_layers():
     chosen = {kind: [{"symbol": "EURUSD", "combo": ("H1", "M15", "M5"), "res": res(pf=1.6)}]}
     (e,) = S.entries_for(chosen, ST)
     assert e["type"] == kind and e["symbol"] == "EURUSD" and e["enabled"] is False
-    assert e["params"] == {"htf": "H1", "mtf": "M15", "ltf": "M5", "atr_period": 14}
+    # combo ("H1", "M15", "M5") is listed highest first: mtf H1 > htf M15 > ltf M5
+    assert e["params"] == {"htf": "M15", "mtf": "H1", "ltf": "M5", "atr_period": 14}
+    p = e["params"]
+    assert S.TimeFrame(p["mtf"]).seconds > S.TimeFrame(p["htf"]).seconds > S.TimeFrame(p["ltf"]).seconds
     assert "validation slice" in e["reason"]
 
 

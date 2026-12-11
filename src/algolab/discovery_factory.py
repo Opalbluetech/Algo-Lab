@@ -1800,7 +1800,7 @@ def run_gates(eng: Engine, finalists, args, rng):
 # ======================================================================================
 DEFAULT_CFG = dict(
     symbols=["EURUSD", "GBPUSD", "USDJPY", "XAUUSD"],
-    timeframes=["M5", "M15", "H1", "H4", "D1"],
+    timeframes=["M5", "M15", "M30", "H1", "H4", "D1"],
     data_dir="data",
     pop=1000, gens=25, finalists=150, top=10, max_per_family=3,
     risk=1.0, spread_mult=1.8,
