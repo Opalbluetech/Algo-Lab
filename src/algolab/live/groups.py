@@ -113,6 +113,12 @@ async def _manage_one_group(ad, groups: dict, gid: str, g, tracked: dict, live: 
         return events
     a = atr_series(closed, g.atr_period).iloc[-1]
     atr = float(a) if a is not None and math.isfinite(float(a)) and float(a) > 0 else None
+    if atr is None and g.be_armed:
+        # Exits never refuse on missing data: the soft stop and the broker disaster stop still apply. The trail
+        # just cannot move this bar, so say so (the last trail value stays in force).
+        alerts.send(f"{g.symbol} group {gid}: ATR unavailable, trail not advanced this cycle "
+                    f"(soft stop and disaster stop still active)", "WARNING",
+                    key=f"group-atr-{gid}", cooldown_min=30)
     if dry_run:
         # DRY_RUN (audit H1): evaluate the exit on a copy. Nothing is closed and the group is unchanged.
         probe = copy.deepcopy(g)
