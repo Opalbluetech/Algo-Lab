@@ -80,7 +80,7 @@ class SeqStrategy(MultiTimeframeStrategy):
         got = mtf_touch(self.kind, mtf)
         if got is None:
             return []
-        if not self.hm_confirms("BUY", htf, mtf):     # Hilega-Milega gate: no ladder orders without it
+        if not self.hm_confirms("BUY", mtf):          # Hilega-Milega gate (MTF only): no ladder orders without it
             return []
         touch_time = got[0]
         atr_by_time = self._atr_map(ltf)
@@ -98,17 +98,14 @@ class SeqStrategy(MultiTimeframeStrategy):
                  "order_key": f"{o.ocl_id}|{o.price:.6f}", "group_id": group_id, "ltf": self.ltf}
                 for o in orders]
 
-    def hm_confirms(self, side: str, htf: pd.DataFrame, mtf: pd.DataFrame) -> bool:
-        """Hilega-Milega directional confirmation on the HTF and the MTF closed bars: bullish (RSI above its EMA)
-        for a BUY, bearish for a SELL. Both layers must agree. Empty or undefined HM = no confirmation."""
+    def hm_confirms(self, side: str, mtf: pd.DataFrame) -> bool:
+        """Hilega-Milega directional confirmation on the MTF closed bars only: bullish (RSI above its EMA) for a
+        BUY, bearish for a SELL. Empty or undefined HM = no confirmation (fail closed). No HTF or LTF check."""
         want = 1 if side == "BUY" else -1
-        for frame in (htf, mtf):
-            if len(frame) == 0:
-                return False
-            direction = hm_direction_cached(frame["close"].to_numpy(), self.hm_rsi_period, self.hm_ema_period)
-            if int(direction[-1]) != want:
-                return False
-        return True
+        if len(mtf) == 0:
+            return False
+        direction = hm_direction_cached(mtf["close"].to_numpy(), self.hm_rsi_period, self.hm_ema_period)
+        return int(direction[-1]) == want
 
     def _atr_map(self, ltf: pd.DataFrame) -> dict:
         """ATR by LTF bar time, from self.atr_cache. The ATR at a bar uses only that bar and the ones before it, so

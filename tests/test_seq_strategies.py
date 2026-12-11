@@ -73,7 +73,7 @@ def hm_passes(monkeypatch):
     """The sequence tests check the trigger and stops. The Hilega-Milega gate has its own tests below, so here it
     is set to pass on the synthetic frames."""
     from algolab.framework.strategies.seq.strategies import SeqStrategy
-    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: True)
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, mtf: True)
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -207,27 +207,26 @@ def _hm_series(drift: float) -> pd.DataFrame:
 UP, DOWN = _hm_series(0.2), _hm_series(-0.2)
 
 
-def test_hm_gate_passes_a_buy_when_htf_and_mtf_are_both_bullish():
-    assert strat("seq_engulfing").hm_confirms("BUY", UP, UP)
-
-
-def test_hm_gate_blocks_a_buy_when_either_layer_is_bearish():
+def test_hm_gate_passes_a_buy_when_the_mtf_is_bullish_and_ignores_htf_and_ltf():
     s = strat("seq_engulfing")
-    assert not s.hm_confirms("BUY", UP, DOWN)            # mtf bearish
-    assert not s.hm_confirms("BUY", DOWN, UP)            # htf bearish
-    assert not s.hm_confirms("BUY", DOWN, DOWN)
+    assert s.hm_confirms("BUY", UP)
+    assert s.hm_confirms("BUY", UP)          # HTF/LTF are not an input any more (plan item 1)
 
 
-def test_hm_gate_for_a_sell_needs_bearish_and_fails_closed_on_empty_data():
+def test_hm_gate_blocks_a_buy_when_the_mtf_is_bearish():
     s = strat("seq_engulfing")
-    assert s.hm_confirms("SELL", DOWN, DOWN)
-    assert not s.hm_confirms("SELL", UP, DOWN)
-    assert not s.hm_confirms("BUY", UP.iloc[:0], UP)     # no data: no confirmation
+    assert not s.hm_confirms("BUY", DOWN)
 
+
+def test_hm_gate_for_a_sell_needs_bearish_mtf_and_fails_closed_on_empty_data():
+    s = strat("seq_engulfing")
+    assert s.hm_confirms("SELL", DOWN)
+    assert not s.hm_confirms("SELL", UP)
+    assert not s.hm_confirms("BUY", UP.iloc[:0])          # no data: no confirmation
 
 def test_signal_is_blocked_when_hm_disagrees(monkeypatch):
     from algolab.framework.strategies.seq.strategies import SeqStrategy
-    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: False)
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, mtf: False)
     assert strat("seq_engulfing").signal_frames(frames("egpattern_open")) is None
 
 
@@ -236,5 +235,5 @@ def test_ladder_places_nothing_when_hm_disagrees(monkeypatch):
     frames_, _ = ladder_case("egpattern_open")
     if frames_ is None:
         pytest.skip("no seeded touch")
-    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, htf, mtf: False)
+    monkeypatch.setattr(SeqStrategy, "hm_confirms", lambda self, side, mtf: False)
     assert ladder_strat("seq_engulfing").signal_frames(frames_) == []
