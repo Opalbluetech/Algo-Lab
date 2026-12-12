@@ -93,6 +93,28 @@ def test_substage_implications_hold_on_every_seed():
         assert (window > 0) <= sweep, seed           # the window is only scanned once a cycle exists
 
 
+def _bottom_fail_frame(confirm):
+    # C1, C2 red and C3 green breaking C2 open (1.085); bodies over 50 %. C4 is the confirm candle.
+    rows = [(1.100, 1.101, 1.079, 1.080), (1.085, 1.086, 1.069, 1.070), (1.069, 1.091, 1.068, 1.090), confirm]
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close"],
+                        index=pd.date_range("2026-01-01", periods=4, freq="5min"))
+
+
+def test_sell_fail_bottom_is_an_ltf_candidate_once_confirmed():
+    from algolab.framework.strategies.seq import patterns as P
+    # A green confirm closing above the pattern high (1.101): the bottom fail is a candidate, keyed at its level.
+    got = [o for o in P.ltf_patterns(_bottom_fail_frame((1.090, 1.106, 1.089, 1.105)), 2) if o.get("level") == 1.069]
+    assert len(got) == 1
+    assert got[0]["key_level"] == 1.069 and got[0]["touch_from"] == 4     # touchable from the bar after confirm
+
+
+def test_sell_fail_bottom_voided_by_a_red_confirm_is_not_a_candidate():
+    from algolab.framework.strategies.seq import patterns as P
+    # A red close above the pattern high voids the fail: no bottom candidate.
+    got = [o for o in P.ltf_patterns(_bottom_fail_frame((1.108, 1.110, 1.104, 1.105)), 2) if o.get("level") == 1.069]
+    assert got == []
+
+
 def test_flat_data_is_blocked_at_the_htf_sweep():
     flat = pd.DataFrame({"open": 1.1, "high": 1.1, "low": 1.1, "close": 1.1},
                         index=pd.date_range("2026-01-01", periods=50, freq="15min"))

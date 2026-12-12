@@ -229,9 +229,9 @@ def fail_touch_from(df: pd.DataFrame, end: int, start: int) -> Optional[int]:
 
 
 def ltf_patterns(df: pd.DataFrame, last: int) -> list:
-    """Every LTF entry candidate that completes on bar `last`: OCL (3/4/5-candle), engulfing and sell-fail top.
-    Each carries touch_from, the first bar whose range may touch its key level. A sell-fail top voided by its
-    confirm rule is left out; one still pending gets a touch_from beyond the data."""
+    """Every LTF entry candidate that completes on bar `last`: OCL (3/4/5-candle), engulfing, sell-fail top and
+    sell-fail bottom. Each carries touch_from, the first bar whose range may touch its key level. A sell-fail
+    pattern voided by its confirm rule is left out; one still pending gets a touch_from beyond the data."""
     out = []
     ocl = ocl_rrg(df, last, ltf=True)
     if ocl is not None:
@@ -239,11 +239,12 @@ def ltf_patterns(df: pd.DataFrame, last: int) -> list:
     eng = engulf_ltf(df, last)
     if eng is not None:
         out.append({**eng, "touch_from": last + 1})
-    top = ocl_fail_top(df, last)
-    if top is not None:
-        touch_from = fail_touch_from(df, end=last, start=top["start"])
+    for fail in (ocl_fail_top(df, last), ocl_fail_bottom_level(df, last)):
+        if fail is None:
+            continue
+        touch_from = fail_touch_from(df, end=last, start=fail["start"])
         if touch_from is not None:
-            out.append({**top, "key_level": top["level"], "touch_from": touch_from})
+            out.append({**fail, "key_level": fail["level"], "touch_from": touch_from})
     return out
 
 
