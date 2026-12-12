@@ -21,9 +21,9 @@ GATES = ("bars_evaluated", "mtf_setup_ok", "mtf_hm_ok", "htf_sweep_ok", "ltf_tri
 #   MTF / HTF: the conservative MTF touch, and the conservative touch that also has the HTF sweep.
 #   LTF: the pattern formed on the newest bar, the aggressive trigger, any level touch on the newest bar.
 #   Exits: how each group closed (aggressive target, conservative trail in profit, HTF stop-out).
-SUBSTAGES = ("mtf_conservative_touch", "mtf_conservative_touch_htf_ocl", "ltf_pattern_found",
-             "ltf_aggressive_trigger", "ltf_level_touched", "aggressive_target_hit",
-             "conservative_trailed_target_hit", "stopout_htf_ocl")
+SUBSTAGES = ("htf_swing_found", "mtf_conservative_touch", "mtf_conservative_touch_htf_ocl", "ltf_window_checked",
+             "ltf_pattern_found", "ltf_duplicate_or_cooldown_blocked", "ltf_aggressive_trigger", "ltf_level_touched",
+             "aggressive_target_hit", "conservative_trailed_target_hit", "stopout_htf_ocl")
 
 _ACTIVE: Optional["Funnel"] = None
 

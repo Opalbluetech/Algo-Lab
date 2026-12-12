@@ -79,6 +79,20 @@ def test_group_exit_outside_a_collector_changes_nothing():
     assert g._close_all("TP") == "TP" and g.closed and g.closed_lots == 0.1
 
 
+def test_substage_implications_hold_on_every_seed():
+    # Per bar (one newest_orders call): a sweep needs an HTF swing; the LTF window is only checked after a sweep.
+    for seed in range(60):
+        m, h, l = frames(seed)
+        with F.collect() as f:
+            LF.newest_orders("egpattern_open", m, h, l, equity=10_000, spec=SPEC, allocation_pct=2.5,
+                             buffer_room=0.01, atr_by_time=atr_for(l))
+        d = f.as_dict()
+        sweep, swing, window = d["gates"]["htf_sweep_ok"], d["substages"]["htf_swing_found"], \
+            d["substages"]["ltf_window_checked"]
+        assert sweep <= swing, seed                  # one swing check per call at most
+        assert (window > 0) <= sweep, seed           # the window is only scanned once a cycle exists
+
+
 def test_flat_data_is_blocked_at_the_htf_sweep():
     flat = pd.DataFrame({"open": 1.1, "high": 1.1, "low": 1.1, "close": 1.1},
                         index=pd.date_range("2026-01-01", periods=50, freq="15min"))

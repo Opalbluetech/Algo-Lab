@@ -20,6 +20,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from algolab.framework.strategies.seq import funnel as F
 from algolab.framework.strategies.seq import patterns as P
 from algolab.framework.strategies.seq import sequence as Q
 from algolab.framework.strategies.seq.patterns import _C1_OFFSET, _arrays
@@ -101,6 +102,13 @@ def _first_sweep_after_raw(htf: pd.DataFrame, touch_time) -> Optional[tuple]:
         if hit.size:
             best = (i, first + int(hit[0]))
     return best
+
+
+def htf_swing_seen(htf: pd.DataFrame, touch_time) -> bool:
+    """A swing low formed before the MTF touch (the level a sweep would break), swept or not. Same bar range as
+    _first_sweep_after_raw, so a sweep always implies a swing here. Only called while a funnel collects."""
+    pos = int(htf.index.searchsorted(touch_time, side="left"))
+    return any(P.swing_pattern(htf, i) is not None for i in range(1, min(pos, len(htf) - 1)))
 
 
 def _htf_stage_raw(htf: pd.DataFrame, start_time, floor: Optional[float]):
@@ -187,6 +195,8 @@ def ltf_loop(ltf: pd.DataFrame, after_time, htf_low: float, htf_inval_time, mtf_
             status = "htf_invalidated"
             end_time = htf_inval_time
             break
+        if k == n_l:
+            F.hit("ltf_window_checked")           # the loop reached the newest bar without an invalidation
         if cur is not None and k > cur["end"]:
             if lc[k] < cur["low"]:
                 prev_low = cur["low"]
@@ -210,8 +220,10 @@ def ltf_loop(ltf: pd.DataFrame, after_time, htf_low: float, htf_inval_time, mtf_
                 events.append(("aggressive", cur["id"], cur["agg"], t))
                 tree.append(("ltf_agg_touch", cur["id"], t))
                 continue
-            formed = [o for o in P.ltf_patterns(ltf, k)
-                      if prev_low is None or o["key_level"] < prev_low]
+            found = P.ltf_patterns(ltf, k)
+            formed = [o for o in found if prev_low is None or o["key_level"] < prev_low]
+            if k == n_l and len(formed) < len(found):
+                F.hit("ltf_duplicate_or_cooldown_blocked")   # newest bar: a pattern cut by the cooldown below prev_low
             for o in formed:
                 s = o["start"]
                 cand = {"id": f"{ltf.index[k]}|{o['break']}", "end": k, "agg": o["key_level"],
@@ -294,6 +306,8 @@ def run(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataFrame) -> O
         start = touch_time
     else:
         sweep = first_sweep_after(htf, touch_time)
+        if F.active() and htf_swing_seen(htf, touch_time):
+            F.hit("htf_swing_found")
         if sweep is None:
             return None
         start = htf.index[sweep[1]]
