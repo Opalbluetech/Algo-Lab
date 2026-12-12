@@ -16,6 +16,15 @@ from typing import Iterator, Optional
 GATES = ("bars_evaluated", "mtf_setup_ok", "mtf_hm_ok", "htf_sweep_ok", "ltf_trigger_ok", "risk_rr_ok",
          "orders_emitted")
 
+# Sub-stage counters: each counts the bars (or closed group exits) where that condition held. They are not a
+# chain, so they are reported on their own and never feed the "dropped" arithmetic of GATES.
+#   MTF / HTF: the conservative MTF touch, and the conservative touch that also has the HTF sweep.
+#   LTF: the pattern formed on the newest bar, the aggressive trigger, any level touch on the newest bar.
+#   Exits: how each group closed (aggressive target, conservative trail in profit, HTF stop-out).
+SUBSTAGES = ("mtf_conservative_touch", "mtf_conservative_touch_htf_ocl", "ltf_pattern_found",
+             "ltf_aggressive_trigger", "ltf_level_touched", "aggressive_target_hit",
+             "conservative_trailed_target_hit", "stopout_htf_ocl")
+
 _ACTIVE: Optional["Funnel"] = None
 
 
@@ -25,8 +34,15 @@ class Funnel:
         self.blocks: Counter = Counter()
 
     def as_dict(self) -> dict:
-        """Plain ints, so the result can be saved as JSON. Every gate is present, zero when never reached."""
-        return {"gates": {g: int(self.gates.get(g, 0)) for g in GATES}, "blocks": dict(sorted(self.blocks.items()))}
+        """Plain ints, so the result can be saved as JSON. Every gate and sub-stage is present, zero when never reached."""
+        return {"gates": {g: int(self.gates.get(g, 0)) for g in GATES},
+                "substages": {s: int(self.gates.get(s, 0)) for s in SUBSTAGES},
+                "blocks": dict(sorted(self.blocks.items()))}
+
+
+def active() -> bool:
+    """True inside collect(). Lets a caller skip building a count's inputs when nothing is collecting."""
+    return _ACTIVE is not None
 
 
 def hit(gate: str, n: int = 1) -> None:

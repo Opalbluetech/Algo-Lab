@@ -18,7 +18,7 @@ from algolab.framework.strategies.indicators.hm import hm_direction_cached
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.ladder.book import LotSpec
 from algolab.framework.strategies.seq import funnel as F
-from algolab.framework.strategies.seq.cycle import mtf_touch
+from algolab.framework.strategies.seq.cycle import mtf_cons_touch_time, mtf_touch
 from algolab.framework.strategies.seq.ladder_feed import newest_orders
 from algolab.framework.strategies.seq.stops import broker_stop
 
@@ -87,6 +87,9 @@ class SeqStrategy(MultiTimeframeStrategy):
             F.block("no_mtf_setup")
             return []
         F.hit("mtf_setup_ok")
+        cons_t = mtf_cons_touch_time(self.kind, mtf, got[0], got[1]) if F.active() else None
+        if cons_t is not None and cons_t <= ltf.index[-1]:
+            F.hit("mtf_conservative_touch")           # the MTF conservative level touched (before HTF/HM gates)
         if not self.hm_confirms("BUY", mtf):          # Hilega-Milega gate (MTF only): no ladder orders without it
             F.block("hm_not_confirmed")
             return []

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from algolab.framework.protect import Protection
+from algolab.framework.strategies.seq import funnel as F
 
 _PRICE_EPS = 1e-9   # float noise at the trigger price; far below any tick
 
@@ -28,6 +29,21 @@ EXIT_FIXED_RR = "fixed_rr"
 EXIT_TRAIL = "trail"
 EXIT_LEGACY = "legacy"
 EXIT_MODES = (EXIT_FIXED_RR, EXIT_TRAIL, EXIT_LEGACY)
+
+
+def _count_exit(g, reason: str) -> None:
+    """Gate-funnel exit counts (no-op outside a collector). TP on a fixed-RR group is an aggressive target hit;
+    TRAIL with the trail above the average entry is a conservative trail exit in profit; SL is the HTF stop-out."""
+    if not F.active():
+        return
+    if reason == "TP" and g.exit_mode == EXIT_FIXED_RR:
+        F.hit("aggressive_target_hit")
+    elif reason == "TRAIL" and g.exit_mode != EXIT_FIXED_RR:
+        avg = g.average_entry
+        if avg is not None and g.trail is not None and g.trail > avg:
+            F.hit("conservative_trailed_target_hit")
+    elif reason == "SL":
+        F.hit("stopout_htf_ocl")
 
 
 @dataclass
@@ -151,6 +167,7 @@ class PositionGroup:
     # ---- exits ----
 
     def _close_all(self, reason: str) -> str:
+        _count_exit(self, reason)                 # before the lots change: average_entry reads the open children
         self.closed_lots = self.open_lots
         self.cancelled_lots = self.pending_lots
         self.pending_lots = 0.0

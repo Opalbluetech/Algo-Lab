@@ -29,9 +29,54 @@ def test_collect_counts_and_nests():
             F.block("no_ltf_trigger")
         F.block("no_equity")
     assert outer.as_dict() == {"gates": {**{g: 0 for g in F.GATES}, "bars_evaluated": 2},
+                               "substages": {s: 0 for s in F.SUBSTAGES},
                                "blocks": {"no_equity": 1}}
     assert inner.as_dict()["gates"]["bars_evaluated"] == 1
     assert inner.as_dict()["blocks"] == {"no_ltf_trigger": 1}
+
+
+def test_substages_are_zero_filled_and_counted_only_inside_a_collector():
+    F.hit("ltf_pattern_found")                    # outside a collector: dropped
+    assert not F.active()
+    with F.collect() as f:
+        assert F.active()
+        F.hit("mtf_conservative_touch")
+        F.hit("stopout_htf_ocl", 2)
+    d = f.as_dict()
+    assert set(d["substages"]) == set(F.SUBSTAGES)
+    assert d["substages"]["mtf_conservative_touch"] == 1
+    assert d["substages"]["stopout_htf_ocl"] == 2
+    assert d["substages"]["ltf_pattern_found"] == 0
+    assert "stopout_htf_ocl" not in d["gates"]    # sub-stages never feed the gate chain
+
+
+def test_group_exits_are_classified_by_how_the_group_closed():
+    from algolab.framework.protect import Protection
+    from algolab.framework.strategies.ladder.group import Child, EXIT_FIXED_RR, EXIT_TRAIL, PositionGroup
+
+    def make(mode, trail=None):
+        g = PositionGroup(group_id="g", symbol="EURUSD", htf_low=1.0, protection=Protection(), target_rr=2.0,
+                          exit_mode=mode, children=[Child(ticket=1, lots=0.1, price=1.1)])
+        g.trail = trail
+        return g
+
+    with F.collect() as f:
+        assert make(EXIT_FIXED_RR)._close_all("TP") == "TP"           # aggressive target
+        assert make(EXIT_TRAIL, trail=1.2)._close_all("TRAIL") == "TRAIL"   # trail above average: in profit
+        assert make(EXIT_TRAIL, trail=1.05)._close_all("TRAIL") == "TRAIL"  # trail below average: not counted
+        assert make(EXIT_TRAIL)._close_all("SL") == "SL"              # HTF stop-out
+    s = f.as_dict()["substages"]
+    assert s["aggressive_target_hit"] == 1
+    assert s["conservative_trailed_target_hit"] == 1
+    assert s["stopout_htf_ocl"] == 1
+
+
+def test_group_exit_outside_a_collector_changes_nothing():
+    from algolab.framework.protect import Protection
+    from algolab.framework.strategies.ladder.group import Child, EXIT_FIXED_RR, PositionGroup
+    g = PositionGroup(group_id="g", symbol="EURUSD", htf_low=1.0, protection=Protection(), target_rr=2.0,
+                      exit_mode=EXIT_FIXED_RR, children=[Child(ticket=1, lots=0.1, price=1.1)])
+    assert g._close_all("TP") == "TP" and g.closed and g.closed_lots == 0.1
 
 
 def test_flat_data_is_blocked_at_the_htf_sweep():

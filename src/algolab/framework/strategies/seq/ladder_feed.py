@@ -24,6 +24,27 @@ TOUCH_EVENT = {"aggressive": "ltf_agg_touch", "conservative": "ltf_cons_touch"}
 TIERS = ("aggressive", "conservative")
 
 
+def _count_substages(tree_events: list, newest) -> None:
+    """Sub-stage counts for the newest closed LTF bar, read from the cycle's timed tree events (no extra scans).
+    Only called while a funnel collects. An event counts when its time is the newest bar (LTF patterns and
+    touches), or when it has happened by then (the MTF conservative touch, which holds for the whole setup)."""
+    cons_touched = False
+    for e in tree_events:
+        name, t = e[0], e[-1]
+        if name == "mtf_cons_touch":
+            cons_touched = cons_touched or t <= newest
+        elif t == newest:
+            if name == "ltf_ocl":
+                F.hit("ltf_pattern_found")
+            elif name == "ltf_agg_touch":
+                F.hit("ltf_aggressive_trigger")
+                F.hit("ltf_level_touched")
+            elif name == "ltf_cons_touch":
+                F.hit("ltf_level_touched")
+    if cons_touched:
+        F.hit("mtf_conservative_touch_htf_ocl")       # reached here, so the HTF sweep is confirmed too
+
+
 def _mtf_tier(d) -> Optional[str]:
     """The MTF entry tier of an LTF touch: the stage of the MTF OCL it belongs to (tree context[0][0])."""
     ctx = d.context[0] if d.context else None
@@ -102,6 +123,8 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
             book.record_fill(order, order.lots)     # full fill assumed for the replay
             if t == newest:
                 fresh.append(order)
+    if F.active():
+        _count_substages(ev.tree_events, newest)
     if trigger:
         F.hit("ltf_trigger_ok")
     else:
