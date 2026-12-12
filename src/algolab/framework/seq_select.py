@@ -13,10 +13,12 @@ as DISABLED keyed entries in config/framework.json.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
 import shutil
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,7 +26,7 @@ from algolab.framework import e2e
 from algolab.framework.timeframe import TimeFrame
 
 SEQ_TYPES = ("seq_engulfing", "seq_engulfing_fail", "seq_ocl", "seq_ocl_sell_fail_top", "seq_ocl_sell_fail_bottom")
-TF_NAMES = ("M1", "M5", "M15", "H1", "H4")
+TF_NAMES = ("M1", "M5", "M15", "M30", "H1", "H4")
 RESULTS_FILE = "seq_select_results.json"
 
 
@@ -84,15 +86,31 @@ def symbols_with_all_data(data_dir: Path, combos) -> list[str]:
     return sorted(s for s, tfs in found.items() if tfs >= needed)
 
 
-def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict) -> dict:
-    """One candidate: a single seq_* entry on one symbol and one combo, replayed on the validation window."""
+def _tfs(combo: tuple) -> tuple:
+    return tuple(sorted(set(combo), key=lambda t: TimeFrame(t).seconds))     # finest first
+
+
+def _window(data_dir: Path, symbol: str, tfs: tuple, st: dict, windows: dict | None):
+    """The validation window for (symbol, tfs). With a cache dict, the CSVs are parsed once per key and every replay
+    gets its own deep copy, so nothing one replay does can reach the next. Without a cache it is built fresh."""
+    if windows is None:
+        return e2e.build_window([symbol], 6000, st["seed"], data_dir, 1.0, tfs, window=st["window"])
+    key = (str(data_dir), symbol, tfs, st["seed"], tuple(st["window"]))
+    if key not in windows:
+        windows[key] = e2e.build_window([symbol], 6000, st["seed"], data_dir, 1.0, tfs, window=st["window"])
+    return copy.deepcopy(windows[key])
+
+
+def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict, windows: dict | None = None) -> dict:
+    """One candidate: a single seq_* entry on one symbol and one combo, replayed on the validation window.
+    `windows` is an optional per-run cache of built windows; the result is the same with or without it."""
     htf, mtf, ltf = combo
     data_dir = Path(root) / "data"
-    tfs = tuple(sorted({htf, mtf, ltf}, key=lambda t: TimeFrame(t).seconds))     # finest first
+    tfs = _tfs(combo)
     entry = {"type": kind, "enabled": True, "params": {"htf": htf, "mtf": mtf, "ltf": ltf, "atr_period": 14}}
     cfg = {**base, "enabled": True, "strategies": [entry], "timeframe": ltf}
     try:
-        window = e2e.build_window([symbol], 6000, st["seed"], data_dir, 1.0, tfs, window=st["window"])
+        window = _window(data_dir, symbol, tfs, st, windows)
         rep = e2e.run_e2e([symbol], seed=st["seed"], data_dir=data_dir, prop_enabled=False,
                           framework_cfg=cfg, strategy_types=(kind,), prebuilt=window)
     except Exception as e:                    # a candidate that cannot be replayed is not staged
@@ -101,7 +119,22 @@ def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict
     gains, losses = sum(x for x in pnls if x > 0), -sum(x for x in pnls if x <= 0)
     pf = round(gains / losses, 3) if losses > 0 else (math.inf if gains > 0 else None)
     checks_ok = all(c["ok"] for c in rep["checks"])
-    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "checks_ok": checks_ok}
+    win_pct = round(100.0 * sum(1 for x in pnls if x > 0) / len(pnls), 1) if pnls else None
+    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "win_pct": win_pct, "checks_ok": checks_ok}
+
+
+_WORKER_WINDOWS: dict = {}
+
+
+def _init_worker() -> None:
+    """Each pool worker starts with an empty window cache. The pool lives for one run, so no data outlives it."""
+    global _WORKER_WINDOWS
+    _WORKER_WINDOWS = {}
+
+
+def _score_in_worker(args: tuple) -> dict:
+    root, base, kind, symbol, combo, st = args
+    return score(root, base, kind, symbol, combo, st, windows=_WORKER_WINDOWS)
 
 
 def why_not(res: dict, st: dict) -> str | None:
@@ -262,7 +295,7 @@ def save_results(root: Path, out: dict) -> Path:
 
 
 def run(root: Path, stage_entries: bool = False, symbols=None, strategies=None, combos=None,
-        save: bool = False) -> dict:
+        save: bool = False, workers: int | None = None) -> dict:
     root = Path(root)
     st = settings(root)
     if combos is not None:
@@ -281,11 +314,19 @@ def run(root: Path, stage_entries: bool = False, symbols=None, strategies=None, 
         if missing:
             raise SelectError(f"no CSV data for every timeframe of: {', '.join(missing)}")
         syms = want
-    results = {}
-    for kind in kinds:
-        for sym in syms:
-            for combo in st["combos"]:
-                results[(kind, sym, combo)] = score(root, base, kind, sym, combo, st)
+    keys = [(kind, sym, combo) for kind in kinds for sym in syms for combo in st["combos"]]
+    # Replays are independent. Run them in a process pool, grouped by (symbol, timeframes) so a worker reuses the
+    # window it has already parsed. Results are stored back in the original key order.
+    order = sorted(keys, key=lambda k: (k[1], _tfs(k[2])))
+    n = max(1, min(workers or os.cpu_count() or 1, len(order)))
+    if n == 1:
+        windows: dict = {}
+        scored = {k: score(root, base, *k, st, windows=windows) for k in order}
+    else:
+        jobs = [(root, base, kind, sym, combo, st) for kind, sym, combo in order]
+        with ProcessPoolExecutor(max_workers=n, initializer=_init_worker) as pool:
+            scored = dict(zip(order, pool.map(_score_in_worker, jobs, chunksize=1)))
+    results = {k: scored[k] for k in keys}
     chosen = {k: v for k, v in select(results, st).items() if k in kinds}
     entries = entries_for(chosen, st)
     added = stage(root, entries) if stage_entries else []
@@ -322,11 +363,13 @@ def main(argv=None) -> int:
     ap.add_argument("--symbols", default=None, help="comma list, e.g. EURUSD,GBPUSD (default: all with data)")
     ap.add_argument("--strategies", default=None, help="comma list of seq_* types (default: all)")
     ap.add_argument("--combos", default=None, help="comma list of HTF/MTF/LTF, e.g. H4/H1/M15,H1/M15/M5")
+    ap.add_argument("--workers", type=int, default=None, help="replay processes (default: os.cpu_count())")
     a = ap.parse_args(argv)
     root = Path(a.root) if a.root else Path(__file__).resolve().parents[3]
     try:
         r = run(root, stage_entries=a.stage, symbols=_parse_list(a.symbols),
-                strategies=_parse_list(a.strategies), combos=_parse_combos(a.combos), save=a.save)
+                strategies=_parse_list(a.strategies), combos=_parse_combos(a.combos), save=a.save,
+                workers=a.workers)
     except SelectError as e:
         print(f"refused: {e}")
         return 2
