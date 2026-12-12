@@ -45,6 +45,29 @@ def _count_substages(tree_events: list, newest) -> None:
         F.hit("mtf_conservative_touch_htf_ocl")       # reached here, so the HTF sweep is confirmed too
 
 
+def _count_ocl_ordinals(plan: list, newest) -> None:
+    """Ordinal of each accepted LTF OCL draw within its HTF OCL level, as the ladder tree numbers them: aggressive
+    1..AGGRESSIVE_COUNT, then conservative 1..CONSERVATIVE_COUNT. A new htf_ocl starts a fresh level. Counted only
+    for draws on the newest closed LTF bar. The HTF OCL's own draw is not an LTF OCL, so it is not counted."""
+    agg = cons = 0
+    for d in plan:
+        if d.event[0] == "htf_ocl":
+            agg = cons = 0
+            continue
+        if d.event[0] != "ltf_ocl" or d.refused is not None or d.fraction <= 0:
+            continue
+        if d.stage == T.AGGRESSIVE:
+            agg += 1
+            name = f"mtf_aggressive_ocl_{agg}" if agg <= T.AGGRESSIVE_COUNT else None
+        elif d.stage == T.CONSERVATIVE:
+            cons += 1
+            name = f"mtf_conservative_ocl_{cons}" if cons <= T.CONSERVATIVE_COUNT else None
+        else:
+            continue
+        if name is not None and d.event[-1] == newest:
+            F.hit(name)
+
+
 def _mtf_tier(d) -> Optional[str]:
     """The MTF entry tier of an LTF touch: the stage of the MTF OCL it belongs to (tree context[0][0])."""
     ctx = d.context[0] if d.context else None
@@ -79,8 +102,8 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
     if equity is None or equity <= 0:
         F.block("no_equity")
         return []
-    decisions = {(d.event[0], d.event[1], d.event[-1]): d for d in T.plan(ev.tree_events, allocation_pct,
-                                                                          aggressive_share)}
+    plan = T.plan(ev.tree_events, allocation_pct, aggressive_share)
+    decisions = {(d.event[0], d.event[1], d.event[-1]): d for d in plan}
     newest = ltf.index[-1]
     book = LadderBook(equity=float(equity), htf_low=ev.cycles[0].htf_low, loss_ceiling=loss_ceiling,
                       per_order_cap=per_order_cap)
@@ -125,6 +148,7 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
                 fresh.append(order)
     if F.active():
         _count_substages(ev.tree_events, newest)
+        _count_ocl_ordinals(plan, newest)
     if trigger:
         F.hit("ltf_trigger_ok")
     else:

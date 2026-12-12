@@ -23,6 +23,8 @@ GATES = ("bars_evaluated", "mtf_setup_ok", "mtf_hm_ok", "htf_sweep_ok", "ltf_tri
 #   Exits: how each group closed (aggressive target, conservative trail in profit, HTF stop-out).
 SUBSTAGES = ("htf_swing_found", "mtf_conservative_touch", "mtf_conservative_touch_htf_ocl", "ltf_window_checked",
              "ltf_pattern_found", "ltf_duplicate_or_cooldown_blocked", "ltf_aggressive_trigger", "ltf_level_touched",
+             "mtf_aggressive_ocl_1", "mtf_aggressive_ocl_2", "mtf_aggressive_ocl_3",
+             "mtf_conservative_ocl_1", "mtf_conservative_ocl_2",
              "aggressive_target_hit", "conservative_trailed_target_hit", "stopout_htf_ocl")
 
 _ACTIVE: Optional["Funnel"] = None
