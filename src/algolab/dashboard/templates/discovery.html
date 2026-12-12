@@ -30,6 +30,25 @@ body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-mon
 .bank button{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}
 .bank button:disabled{color:var(--dim);cursor:default}
 .side{display:flex;flex-direction:column;gap:8px;min-width:0}
+[hidden]{display:none!important}
+.tabs{display:inline-flex;gap:6px;margin-left:auto}
+.tab{background:transparent;color:var(--dim);border:1px solid var(--ln);border-radius:3px;padding:2px 12px;font:inherit;cursor:pointer}
+.tab.on{color:var(--gr);border-color:var(--gr)}
+.seqwrap{display:flex;flex-direction:column;gap:8px;padding:8px}
+.ddrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.dd{position:relative}
+.ddbtn,.btn,#seq-addsym{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:3px 10px;font:inherit;cursor:pointer}
+.btn:disabled,.ddbtn:disabled{color:var(--dim);cursor:default}
+#seq-addsym{color:var(--tx);cursor:text;width:220px}
+.ddpanel{position:absolute;z-index:30;top:100%;left:0;margin-top:2px;background:var(--pn);border:1px solid var(--ln);padding:6px;max-height:320px;overflow:auto;min-width:240px}
+.ddpanel label{display:block;padding:2px 4px;white-space:nowrap;cursor:pointer}
+table.t{width:100%;border-collapse:collapse}
+table.t th{text-align:left;color:var(--dim);font-weight:400;padding:4px 8px;white-space:nowrap}
+table.t td{padding:5px 8px;border-top:1px solid #0d1d2d;white-space:nowrap}
+table.t td.why{white-space:normal;color:var(--am)}
+table.t button{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:1px 8px;font:inherit;cursor:pointer;margin-right:4px}
+table.t button:disabled{color:var(--dim);cursor:default}
+.ok{color:var(--gr)}.no{color:var(--rd)}
 @media(max-width:1000px){.grid{grid-template-columns:1fr}.cv{min-height:400px}}
 </style></head><body>
 <div class="top">
@@ -37,7 +56,9 @@ body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-mon
  <span class="chip on">REPORT ONLY</span><span class="chip on">SEALED 10% NEVER READ</span><span class="chip warn">SIMULATED NUMBERS</span>
  <span class="chip">21 families · 8 filters</span>
  <span class="chip">animation is a mock; real results are in the bank below</span>
+ <span class="tabs"><button class="tab on" data-tab="disc">Discovery</button><button class="tab" data-tab="seq">Seq select</button></span>
 </div>
+<div id="tab-disc">
 <div class="grid">
  <div class="side">
  <section class="pn"><h3>Family weights <span id="fw-src">loop feedback</span></h3><div class="bd" id="fw"></div></section>
@@ -260,4 +281,215 @@ draw();
  setInterval(loadScope,15000);
  setInterval(loadBank,15000);setInterval(loadWeights,15000);
 })();
-</script></body></html>
+</script>
+</div>
+<div id="tab-seq" hidden>
+ <div class="seqwrap">
+  <section class="pn">
+   <h3>Seq select <span>one run tests strategy × symbol × triple on the validation slice · sealed 10% never read · saves results only</span></h3>
+   <div class="bd">
+    <div class="ddrow">
+     <div class="dd" id="dd-sym"></div>
+     <div class="dd" id="dd-kind"></div>
+     <div class="dd" id="dd-tf"></div>
+     <div class="dd" id="dd-triple"></div>
+    </div>
+    <div class="ddrow">
+     <button class="btn" id="seq-run">Run selection</button>
+     <span class="note" id="seq-run-msg"></span>
+    </div>
+    <div class="ddrow">
+     <input id="seq-addsym" maxlength="6" placeholder="symbol to add to bot, e.g. USDJPY" autocomplete="off">
+     <button class="btn" id="seq-addbtn">Add to bot (disabled)</button>
+     <span class="note" id="seq-addmsg"></span>
+    </div>
+   </div>
+  </section>
+  <section class="pn"><h3>Best candidates <span id="seq-best-src">no run yet</span></h3><div class="bd" id="seq-best"></div></section>
+  <section class="pn"><h3>All results <span id="seq-all-src"></span></h3><div class="bd" id="seq-all"></div></section>
+ </div>
+</div>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const SEC={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};
+let opt=null, symDD, kindDD, tfDD, tripleDD, pollT=null;
+
+function el(tag,props,text){const e=document.createElement(tag);if(props)Object.assign(e,props);if(text!=null)e.textContent=text;return e}
+function msg(id,text,cls){const m=$(id);m.textContent=text||'';m.className='note'+(cls?' '+cls:'')}
+function parseBody(t){try{return t?JSON.parse(t):{}}catch(e){return {detail:String(t).slice(0,200)}}}
+async function getJSON(url){const r=await fetch(url,{cache:'no-store'});const j=parseBody(await r.text());if(!r.ok)throw new Error(j.detail||r.status);return j}
+async function postJSON(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=parseBody(await r.text());return {ok:r.ok,status:r.status,j}}
+
+/* checkbox dropdown: items [{value,label,checked,disabled,note}] */
+function dropdown(host,label,items,onChange){
+  host.innerHTML='';
+  const btn=el('button',{type:'button',className:'ddbtn'});
+  const panel=el('div',{className:'ddpanel'});panel.hidden=true;
+  host.append(btn,panel);
+  const api={items:items||[],refresh(){
+    const n=api.items.filter(i=>i.checked).length;
+    btn.textContent=label+': '+n+'/'+api.items.length+' ▾';
+    panel.innerHTML='';
+    api.items.forEach(it=>{
+      const cb=el('input',{type:'checkbox',checked:!!it.checked,disabled:!!it.disabled});
+      cb.onchange=()=>{it.checked=cb.checked;api.refresh();if(onChange)onChange()};
+      const lab=el('label');lab.append(cb,' '+it.label);
+      if(it.note)lab.append(el('small',{className:'d'},'  '+it.note));
+      panel.append(lab);
+    });
+  },set(list){api.items=list;api.refresh()}};
+  btn.onclick=()=>{panel.hidden=!panel.hidden};
+  document.addEventListener('click',e=>{if(!host.contains(e.target))panel.hidden=true});
+  api.refresh();return api;
+}
+
+function triplesFor(tfs){
+  const out=[];
+  tfs.forEach(l=>tfs.forEach(h=>tfs.forEach(m=>{
+    if(h===m||h===l||m===l)return;
+    if(SEC[l]>=SEC[h]||SEC[l]>=SEC[m])return;   // the ltf must be the lowest of the three
+    out.push(h+'/'+m+'/'+l);
+  })));
+  return out.sort();
+}
+
+function rebuildTriples(){
+  const tfs=tfDD.items.filter(i=>i.checked).map(i=>i.value);
+  const prev=new Map(tripleDD.items.map(i=>[i.value,i.checked]));
+  const configured=new Set(opt.combos);
+  tripleDD.set(triplesFor(tfs).map(v=>({value:v,label:v,checked:prev.has(v)?prev.get(v):configured.has(v)})));
+}
+
+async function loadOptions(){
+  if(opt)return;
+  const j=await getJSON('api/seq/options');
+  opt=j;
+  const used=new Set(j.combos.flatMap(c=>c.split('/')));
+  symDD=dropdown($('dd-sym'),'Symbols',j.symbols.map(s=>({value:s.symbol,label:s.symbol,
+    checked:s.has_data&&s.in_bot,disabled:!s.has_data,
+    note:s.has_data?(s.in_bot?'in bot':''):'no CSV for every timeframe'})),null);
+  kindDD=dropdown($('dd-kind'),'Strategies',j.strategies.map(k=>({value:k,label:k,checked:true})),null);
+  tfDD=dropdown($('dd-tf'),'Timeframes',j.timeframes.map(t=>({value:t,label:t,checked:used.has(t)})),rebuildTriples);
+  tripleDD=dropdown($('dd-triple'),'Triples',[],null);
+  rebuildTriples();
+}
+
+function table(headers,rows){
+  const t=el('table',{className:'t'});
+  const tr=el('tr');headers.forEach(h=>tr.append(el('th',{},h)));
+  t.append(el('thead'));t.tBodies[0]?0:0;t.querySelector('thead').append(tr);
+  const body=el('tbody');rows.forEach(r=>{const row=el('tr');r.forEach(c=>{const td=el('td');if(c instanceof Node)td.append(c);else td.textContent=c==null?'':String(c);row.append(td)});body.append(row)});
+  t.append(body);return t;
+}
+const trip=r=>r.htf+' / '+r.mtf+' / '+r.ltf;
+const pf=r=>r.pf_inf?'∞':(r.pf==null?'–':r.pf.toFixed(2));
+const net=v=>v==null?'–':(v>=0?'+':'')+Number(v).toFixed(2);
+
+function actionButtons(r){
+  const wrap=el('span');
+  const v=el('button',{type:'button'},'Validate');v.onclick=()=>validate(r);
+  const l=el('button',{type:'button'},'Live');l.disabled=!r.can_enable;
+  l.title=r.can_enable?'Enable this entry (asks first)':'Needs a passing validation and an enabled symbol';
+  l.onclick=()=>enable(r);
+  wrap.append(v,l);return wrap;
+}
+
+function render(j){
+  const rows=j.rows||[];
+  const best=rows.filter(r=>r.chosen);
+  $('seq-best-src').textContent=j.generated_at?'run '+new Date(j.generated_at).toLocaleString()+' · '+best.length+' best':'no run yet';
+  $('seq-all-src').textContent=rows.length?rows.length+' rows · '+rows.filter(r=>r.passed).length+' passed':'';
+  const bestBox=$('seq-best');bestBox.innerHTML='';
+  if(!rows.length){bestBox.append(el('div',{className:'d'},'No saved run yet. Choose the symbols, strategies and triples above and press Run selection.'))}
+  else if(!best.length){bestBox.append(el('div',{className:'d'},'No candidate passed every check. The full table below gives the reason for each row.'))}
+  else bestBox.append(table(['Strategy','Symbol','HTF / MTF / LTF','PF','Trades','Net','Framework','Validation','Live trades · net','Actions'],
+    best.map(r=>[r.strategy,r.symbol,trip(r),pf(r),r.trades,net(r.net),r.framework,
+      el('span',{className:r.validation==='passed'?'ok':''},r.validation),
+      r.live_trades+' · '+net(r.live_net),actionButtons(r)])));
+  const allBox=$('seq-all');allBox.innerHTML='';
+  if(rows.length)allBox.append(table(['Strategy','Symbol','HTF / MTF / LTF','Trades','PF','Net','Result','Best'],
+    rows.map(r=>[r.strategy,r.symbol,trip(r),r.trades,pf(r),net(r.net),
+      r.passed?el('span',{className:'ok'},'passed'):el('span',{className:'no'},r.reason||'failed'),r.chosen?'yes':''])));
+}
+
+async function loadResults(){
+  try{render(await getJSON('api/seq/results'))}
+  catch(e){msg('seq-run-msg','Could not load results: '+e.message,'r')}
+}
+
+function watchRun(){
+  clearTimeout(pollT);
+  pollT=setTimeout(async()=>{
+    try{
+      const j=await getJSON('api/seq/job');
+      if(j.state==='running'){msg('seq-run-msg','Running since '+new Date(j.started).toLocaleTimeString()+'. This can take a while.','a');watchRun();return}
+      if(j.state==='done'){msg('seq-run-msg','Done. Results saved; nothing was written to framework.json.','g');await loadResults();return}
+      if(j.state==='idle'){return}
+      msg('seq-run-msg',(j.state==='refused'?'Refused: ':'Run failed: ')+((j.tail||'').trim().split('\n').pop()||j.state),'r');
+    }catch(e){msg('seq-run-msg','Job status: '+e.message,'r')}
+  },1500);
+}
+
+async function runSelection(){
+  const symbols=symDD.items.filter(i=>i.checked).map(i=>i.value);
+  const strategies=kindDD.items.filter(i=>i.checked).map(i=>i.value);
+  const combos=tripleDD.items.filter(i=>i.checked).map(i=>i.value);
+  if(!symbols.length||!strategies.length||!combos.length){msg('seq-run-msg','Choose at least one symbol, strategy and triple','r');return}
+  const res=await postJSON('api/seq/run',{symbols,strategies,combos});
+  if(!res.ok){msg('seq-run-msg',res.j.detail||('HTTP '+res.status),'r');return}
+  msg('seq-run-msg',symbols.length+' symbols × '+strategies.length+' strategies × '+combos.length+' triples started','a');
+  watchRun();
+}
+
+async function validate(r){
+  const res=await postJSON('api/seq/validate',{strategy:r.strategy,symbol:r.symbol,htf:r.htf,mtf:r.mtf,ltf:r.ltf});
+  if(!res.ok){msg('seq-run-msg','Validate refused: '+(res.j.detail||res.status),'r');return}
+  msg('seq-run-msg','Validating '+r.strategy+' on '+r.symbol+' '+trip(r)+' in the background. This can take minutes.','a');
+  watchScope();
+}
+
+async function watchScope(){
+  try{
+    const j=await getJSON('api/scope/job');
+    if(j.state==='running'){msg('seq-run-msg','Validating '+j.kind+' '+j.item+'… this can take minutes.','a');setTimeout(watchScope,4000);return}
+    if(j.state==='idle')return;
+    const why=(j.result&&j.result.reasons)?j.result.reasons.join('; '):(j.tail||'');
+    msg('seq-run-msg','Validation '+j.state+' for '+j.kind+' '+j.item+(why?': '+why:''),j.state==='passed'?'g':'r');
+    await loadResults();
+  }catch(e){msg('seq-run-msg','Job status: '+e.message,'r')}
+}
+
+async function enable(r){
+  const text='Enable '+r.strategy+' on '+r.symbol+' '+trip(r)+'?\n\n'+
+    'Once enabled, this entry can place orders on the next cycle. Orders are only sent when DRY_RUN is false; '+
+    'check the Cycle panel on the Live page.';
+  if(!confirm(text))return;
+  const res=await postJSON('api/seq/enable',{strategy:r.strategy,symbol:r.symbol,htf:r.htf,mtf:r.mtf,ltf:r.ltf});
+  if(!res.ok){msg('seq-run-msg','Live refused: '+(res.j.detail||res.status),'r');return}
+  msg('seq-run-msg','Enabled '+r.strategy+' on '+r.symbol+'.','g');
+  await loadResults();
+}
+
+async function addSymbol(){
+  const s=$('seq-addsym').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!/^[A-Z0-9]{3,6}$/.test(s)){msg('seq-addmsg','Use 3 to 6 letters or digits, e.g. USDJPY','r');return}
+  const res=await postJSON('api/scope/symbol/'+encodeURIComponent(s)+'/add');
+  if(!res.ok){msg('seq-addmsg',res.j.detail||('HTTP '+res.status),'r');return}
+  $('seq-addsym').value='';
+  msg('seq-addmsg',s+' added to bot, disabled. It trades only after its own validation passes and it is enabled.','g');
+  opt=null;await loadOptions();
+}
+
+$('seq-run').addEventListener('click',()=>runSelection().catch(e=>msg('seq-run-msg',e.message,'r')));
+$('seq-addbtn').addEventListener('click',()=>addSymbol().catch(e=>msg('seq-addmsg',e.message,'r')));
+$('seq-addsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSymbol()}});
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{
+  const t=b.dataset.tab;
+  $('tab-disc').hidden=t!=='disc';$('tab-seq').hidden=t!=='seq';
+  document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));
+  if(t==='seq'){loadOptions().catch(e=>msg('seq-run-msg','Options: '+e.message,'r'));loadResults();}
+}));
+})();
+</script>
+</body></html>

@@ -37,7 +37,7 @@
   "seq_select": {
     "_note": "Symbol and 3-layer timeframe ranking for seq_* (framework/seq_select.py). Replays use the VALIDATION slice only: the first 90 % of each file is the work part (last 10 % sealed), and the window below is its 60-80 % band, the same split discovery uses. Thresholds match the replay gates in backtest/validate.py.",
     "window": [0.54, 0.72],
-    "combos": [["H4", "H1", "M15"], ["H1", "M15", "M5"], ["M15", "M5", "M1"], ["M30", "M15", "M5"]],
+    "combos": [["H4", "H1", "M15"], ["H1", "M15", "M5"], ["M15", "M5", "M1"], ["M5", "M15", "M1"]],
     "top_symbols": 5,
     "min_trades": 30,
     "min_profit_factor": 1.2,

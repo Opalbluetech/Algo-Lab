@@ -487,7 +487,7 @@ def settings_forex_factory(body: dict = Body(...)):
 
 @app.get("/api/setup")
 def setup_get():
-    """Trade setup: HTF, LTF, risk per trade and symbols, read from config/."""
+    """Trade setup: HTF, MTF, LTF and risk per trade, read from config/. Symbols are on the Discovery page."""
     try:
         return ts.read_setup(ROOT)
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -496,12 +496,117 @@ def setup_get():
 
 @app.put("/api/setup")
 def setup_put(body: dict = Body(...)):
-    """Validate and save HTF, LTF, risk and symbols. An invalid value returns 409 and writes nothing."""
+    """Validate and save HTF, MTF, LTF and risk. An invalid value returns 409 and writes nothing."""
     _require_writes()
     try:
         return ts.save_setup(body, ROOT, allow_writes=True)
     except ts.SetupError as e:
         raise HTTPException(status_code=409, detail=str(e))
+
+
+# ---------- Discovery: symbols and Seq select (plan: discovery-seq-select-ui) ----------
+
+@app.post("/api/scope/symbol/{symbol}/add")
+def scope_add_symbol(symbol: str):
+    """Add a symbol to framework.json DISABLED. It trades only after its own validation passes and it is enabled."""
+    from algolab.dashboard import seq_jobs
+    from algolab.framework import scope
+    sym = "".join(ch for ch in symbol.upper() if ch.isalnum())
+    if not seq_jobs.SYM_RE.match(sym):
+        raise HTTPException(status_code=400, detail="invalid symbol: use 3 to 6 letters or digits")
+    return _scope_action(lambda: scope.promote_symbol(ROOT, sym, _ops_symbols(), source="discovery"))
+
+
+@app.get("/api/seq/options")
+def seq_options():
+    """Choices for the Seq select tab: symbols (with whether each has data), strategies, timeframes, triples."""
+    from algolab.dashboard import seq_view
+    try:
+        return seq_view.options(ROOT, _ops_symbols())
+    except (OSError, ValueError, KeyError) as e:
+        raise HTTPException(status_code=500, detail=f"could not read config: {e}")
+
+
+@app.get("/api/seq/results")
+def seq_results():
+    """The last saved run, every row annotated with its framework state, validation and live numbers, plus the job."""
+    from algolab.dashboard import seq_jobs, seq_view
+    job = seq_jobs.current()
+    try:
+        doc = seq_view.read_results(ROOT)
+        if doc is None:
+            return {"generated_at": None, "settings": None, "symbols": [], "rows": [], "job": job}
+        return {"generated_at": doc["generated_at"], "settings": doc["settings"], "symbols": doc.get("symbols", []),
+                "rows": seq_view.annotate(ROOT, doc, _item_base()), "job": job}
+    except (OSError, ValueError, KeyError) as e:
+        raise HTTPException(status_code=500, detail=f"could not read seq results: {e}")
+
+
+@app.get("/api/seq/job")
+def seq_job():
+    from algolab.dashboard import seq_jobs
+    return seq_jobs.current()
+
+
+@app.post("/api/seq/run")
+def seq_run(body: dict = Body(...)):
+    """Start one selection in the background. Saves results only; never writes framework.json. 409 when busy."""
+    _require_writes()
+    from algolab.dashboard import seq_jobs
+    try:
+        sel = seq_jobs.validate_selection(body)
+    except seq_jobs.SelectionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    try:
+        return seq_jobs.start(ROOT, sel)
+    except seq_jobs.JobBusy as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+def _seq_item(body: dict) -> dict:
+    from algolab.dashboard import seq_jobs
+    try:
+        return seq_jobs.spec_from_body(body)
+    except seq_jobs.SelectionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/seq/validate")
+def seq_validate(body: dict = Body(...)):
+    """Stage (strategy, symbol, triple) DISABLED if it is not in framework.json yet, then start its validation job."""
+    _require_writes()
+    from algolab.backtest import item_validate as IV
+    from algolab.dashboard import item_jobs
+    from algolab.framework import seq_select as S
+    spec = _seq_item(body)
+    try:
+        idx = S.find_or_stage(ROOT, spec["strategy"], spec["symbol"], spec["htf"], spec["mtf"], spec["ltf"])
+        idx = IV.precheck_strategy(idx, False)
+        return item_jobs.start("strategy", idx, False, ROOT)
+    except (S.SelectError, ScopeError, item_jobs.JobBusy) as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/seq/enable")
+def seq_enable(body: dict = Body(...)):
+    """Enable the staged entry. Refused unless its own validation passed and is current, and its symbol is enabled."""
+    _require_writes()
+    from algolab.framework import scope
+    from algolab.framework import seq_select as S
+    spec = _seq_item(body)
+    idx = S.find_entry(ROOT, spec["strategy"], spec["symbol"], spec["htf"], spec["mtf"], spec["ltf"])
+    if idx is None:
+        raise HTTPException(status_code=409, detail="Validate it first: this strategy, symbol and triple is not staged")
+
+    def go() -> dict:
+        fw = scope.read_framework(ROOT)
+        sym_on = any(isinstance(e, dict) and str(e.get("symbol", "")).upper() == spec["symbol"]
+                     and e.get("enabled") is True for e in fw.get("symbols", []))
+        if not sym_on:
+            raise ScopeError(f"Enable {spec['symbol']} first (its own validation must pass). Nothing enabled.")
+        scope.enable_strategy(ROOT, idx, _item_base())
+        return {"ok": True, "index": idx}
+    return _scope_action(go)
 
 
 # ---------- monitor panels (read-only, except the validate job) ----------

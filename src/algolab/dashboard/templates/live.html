@@ -9,7 +9,7 @@ html{scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--tx);font:12px/1.45 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
-.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+.app{display:grid;grid-template-rows:auto auto;align-content:start;min-height:100%}
 .top{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--ln);background:#050b14}
 .logo{font-weight:800;color:var(--cy)}
 .chip{padding:1px 8px;border:1px solid var(--ln);border-radius:3px;color:var(--dim)}
@@ -19,12 +19,12 @@ button{font:inherit;background:transparent;color:var(--rd);border:1px solid var(
 button.res{color:var(--gr);border-color:var(--gr)}
 button:focus-visible{outline:2px solid var(--cy)}
 .nav{color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;text-decoration:none}
-.grid{display:grid;gap:8px;padding:8px;min-height:0;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:minmax(0,40fr) minmax(0,22fr) minmax(0,38fr)}
+.grid{display:grid;gap:8px;padding:8px;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:auto}
 .pn{background:var(--pn);border:1px solid var(--ln);border-radius:4px;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .pn>h3{margin:0;padding:4px 10px;font-size:11px;font-weight:600;color:var(--cy);border-bottom:1px solid var(--ln);display:flex;justify-content:space-between;gap:8px}
 .pn>h3 span{color:var(--dim);font-weight:400}
 .bd{padding:8px 10px;flex:1;min-height:0;overflow:hidden}
-.cv{position:relative;flex:1;min-height:0}
+.cv{position:relative;flex:1;min-height:220px}
 .cv canvas{position:absolute;inset:0;width:100%;height:100%}
 .perf{grid-column:span 9}.guard{grid-column:span 3}.ring{grid-column:span 12}.tape{grid-column:span 5}.risk{grid-column:span 3}.mc{grid-column:span 4}
 .perfbd{display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}.perfbd .big{font-size:26px}.perfbd .kv{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;margin-top:6px}.perfbd .kv b{font-size:13px}.perfbd .kv div span{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topl{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;min-width:0;flex:1 1 auto}.topr{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;flex-shrink:0}#clk{min-width:150px;display:inline-block;text-align:center;white-space:nowrap}.top{flex-wrap:nowrap}.profmenu{position:absolute;right:8px;top:100%;display:flex;flex-direction:column;gap:6px;background:var(--pn);border:1px solid var(--ln);padding:8px;z-index:60}.profmenu[hidden]{display:none}#persmodal>div,#propmodal>div,#acctmodal>div,#connmodal>div{border:0!important;padding:0!important;background:transparent!important;border-radius:0!important}
@@ -54,6 +54,8 @@ th:first-child,td:first-child{text-align:left}
 .risk .bd{display:flex;flex-direction:column}.risk .cv{min-height:50px}
 @media(max-width:1100px){html,body,.app{height:auto}.grid{grid-template-rows:none;grid-auto-rows:auto}.perf,.guard,.tape,.risk,.mc,.ring{grid-column:span 12}.cv{min-height:230px}.ringwrap{grid-template-columns:1fr}.perfbd{grid-template-columns:1fr}.row{flex-wrap:wrap}.ar{display:none}}
 .nav-btn{background:transparent;color:var(--cy);border:1px solid var(--ln);border-radius:3px;padding:2px 10px;font:inherit;cursor:pointer}.nav-btn:disabled{color:var(--dim);cursor:default}
+/* list panels keep a fixed maximum height and scroll inside, so a 5-second refresh cannot resize the grid */
+.tape .bd,.guard .bd,.risk .bd,.mc .bd,.ring .bd{max-height:340px;overflow:auto}
 .note{color:var(--dim);margin:6px 0;font-size:11px}.tip{cursor:help;color:var(--cy);font-weight:700;padding:0 4px}.top{position:sticky;top:0;z-index:40}@media(max-width:1100px){.top,.topr{flex-wrap:wrap}}.top .avatar{margin-left:auto}.nav.off{opacity:.45;cursor:not-allowed}#cycstartbtn,#cycstopbtn,#killresetbtn{font-weight:700}#cycstartbtn{background:var(--gr);color:#031b12;border-color:var(--gr)}#cycstopbtn{background:var(--rd);color:#1d0208;border-color:var(--rd)}#killresetbtn{background:var(--am);color:#1d1402;border-color:var(--am)}#cycstartbtn:hover,#cycstopbtn:hover,#killresetbtn:hover{filter:brightness(1.12)}#cycstartbtn.running{animation:pulseGo 1.6s ease-in-out infinite}#killresetbtn.running{animation:pulseWarn 1.2s ease-in-out infinite}@keyframes pulseGo{0%,100%{box-shadow:0 0 0 0 rgba(46,230,166,.6)}50%{box-shadow:0 0 0 7px rgba(46,230,166,0)}}@keyframes pulseWarn{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.6)}50%{box-shadow:0 0 0 7px rgba(255,179,71,0)}}.setgrid{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:6px 10px;align-items:center;margin-top:8px}.ffsched{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.note.r{color:var(--rd)}.note.g{color:var(--gr)}.note.a{color:var(--am)}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:6px}.kpi.wide{grid-column:span 2}
 .kpi{border:1px solid var(--ln);border-radius:3px;padding:4px 6px;background:#060e18;min-width:0}
@@ -447,9 +449,6 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
    <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Aggressive share (% of allocation)</td><td style="padding:5px 8px"><input id="setupaggr" type="number" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:120px"> <span class="d" id="setupaggrrange"></span></td></tr>
    <tr style="border-top:1px solid #0d1d2d"><td style="padding:5px 8px">Conservative share (% of allocation)</td><td style="padding:5px 8px"><span id="setupcons">–</span> <span class="d">= 100 minus aggressive</span></td></tr>
   </tbody></table>
-  <div class="d" style="margin-top:10px">Symbols</div>
-  <div style="display:flex;gap:8px;margin-top:4px"><input id="setupsym" placeholder="e.g. EURUSD" maxlength="12" autocomplete="off" style="flex:1;background:var(--bg);color:var(--tx);border:1px solid var(--ln);font:inherit;padding:4px"><button class="nav-btn" id="setupadd">Add</button></div>
-  <div id="setupchips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div>
   <div style="display:flex;gap:8px;align-items:center;margin-top:10px"><span class="d">Peg top-up attempts</span><input id="setuppeg" type="number" min="1" step="1" style="background:var(--bg);color:var(--tx);border:1px solid var(--ln);padding:2px;width:80px"><button class="nav-btn" id="setuppegsave">Save top-up</button><span class="tip" title="How many cycles an unfilled entry remainder is re-sent before it is dropped.">*</span></div>
   <div class="note" id="setupmsg"></div>
   <div class="note"><span class="tip" title="Saving MTF, HTF, LTF or risk makes the last validation stale, so trading stays stopped until algolab validate runs again. Saved values are read by the next cycle.">*</span></div>
@@ -460,21 +459,18 @@ setInterval(()=>{$('clk').textContent=new Date().toLocaleTimeString('en-GB')+' L
  const $=id=>document.getElementById(id);
  const TFS=['M1','M5','M15','M30','H1','H4','D1'];
  let aggrLoaded=null;
- let syms=[];
- function msg(t,cls){const m=$('setupmsg');m.textContent=t;m.className='note '+(cls||'')}
+  function msg(t,cls){const m=$('setupmsg');m.textContent=t;m.className='note '+(cls||'')}
  function opts(sel,list,val){sel.innerHTML='';list.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;if(v===val)o.selected=true;sel.appendChild(o)})}
- function chips(){const box=$('setupchips');box.innerHTML='';syms.forEach(s=>{const c=document.createElement('span');c.className='chip on';c.textContent=s+' ';const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label','Remove '+s);x.style.cssText='padding:0 4px;border:0;color:var(--dim)';x.onclick=()=>{syms=syms.filter(v=>v!==s);chips()};c.appendChild(x);box.appendChild(c)})}
  function setCons(){const a=Number($('setupaggr').value);$('setupcons').textContent=Number.isFinite(a)&&$('setupaggr').value!==''?(100-a).toFixed(0)+'%':'–'}
  $('setupaggr').addEventListener('input',setCons);
  async function loadAggr(){const r=await fetch('api/personal');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);const v=j.rules;aggrLoaded=Number(v.aggressive_share_pct);const i=$('setupaggr');i.min=v.aggressive_share_min_pct;i.max=v.aggressive_share_max_pct;i.value=aggrLoaded;$('setupaggrrange').textContent='allowed '+v.aggressive_share_min_pct+'–'+v.aggressive_share_max_pct+'%';setCons()}
-function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('setuphtf'),TFS,j.htf);opts($('setupltf'),TFS,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%';chips()}
+function fill(j){opts($('setupmtf'),TFS,j.mtf);opts($('setuphtf'),TFS,j.htf);opts($('setupltf'),TFS,j.ltf);$('setuprisk').value=j.risk_pct;$('setuprisk').max=j.risk_cap_pct;$('setupcap').textContent='max '+j.risk_cap_pct+'%'}
  async function load(){try{const r=await fetch('api/setup');const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);fill(j);msg('');orderCheck()}catch(e){msg('Could not load trade setup: '+e.message,'r')}try{await loadAggr()}catch(e){msg('Could not load aggressive share: '+e.message,'r')}}
  async function loadPeg(){try{const j=await (await fetch('api/settings')).json();$('setuppeg').value=j.peg_topup_attempts==null?'':j.peg_topup_attempts}catch(e){}}
  function open(){$('setupmodal').style.display='flex';load();loadPeg()}
  function close(){$('setupmodal').style.display='none'}
- function addSym(){const s=$('setupsym').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!/^[A-Z0-9]{3,6}$/.test(s)){msg('Use 3 to 6 letters or digits, e.g. EURUSD','r');return}if(syms.includes(s)){msg(s+' is already added','r');return}if(syms.length>=20){msg('Maximum 20 symbols','r');return}syms.push(s);$('setupsym').value='';msg('');chips()}
  async function save(){
-  const body={htf:$('setuphtf').value,mtf:$('setupmtf').value,ltf:$('setupltf').value,risk_pct:Number($('setuprisk').value),symbols:syms.slice()};
+  const body={htf:$('setuphtf').value,mtf:$('setupmtf').value,ltf:$('setupltf').value,risk_pct:Number($('setuprisk').value)};
   const aggrNow=$('setupaggr').value===''?null:Number($('setupaggr').value);
   $('setupsave').disabled=true;
   try{
@@ -495,8 +491,7 @@ function fill(j){syms=j.symbols.slice();opts($('setupmtf'),TFS,j.mtf);opts($('se
   finally{$('setupsave').disabled=false}
  }
  $('setupbtn').addEventListener('click',open);$('setupcancel').addEventListener('click',close);$('setupsave').addEventListener('click',save);
- $('setupadd').addEventListener('click',addSym);
- $('setuppegsave').addEventListener('click',async()=>{try{const r=await fetch('api/settings/peg-topup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({attempts:Number($('setuppeg').value)})});const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);msg('Peg top-up attempts saved.','g')}catch(e){msg('Peg top-up refused: '+e.message,'r')}});$('setupsym').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addSym()}});
+  $('setuppegsave').addEventListener('click',async()=>{try{const r=await fetch('api/settings/peg-topup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({attempts:Number($('setuppeg').value)})});const j=await r.json();if(!r.ok)throw new Error(j.detail||r.status);msg('Peg top-up attempts saved.','g')}catch(e){msg('Peg top-up refused: '+e.message,'r')}});
  $('setupmodal').addEventListener('click',e=>{if(e.target.id==='setupmodal')close()});
  const TFMIN={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};
  function orderCheck(){const a=TFMIN[$('setupmtf').value],b=TFMIN[$('setuphtf').value],c=TFMIN[$('setupltf').value];
@@ -570,7 +565,7 @@ function setSymbols(names){
   AC.forEach(a=>{a.c=SY.map(()=>0)});
 }
 async function loadNeural(){
-  try{const s=await (await fetch('api/setup')).json();if(Array.isArray(s.symbols))setSymbols(s.symbols)}catch(e){}
+  try{const s=await (await fetch('api/scope')).json();if(Array.isArray(s.symbols))setSymbols(s.symbols.map(x=>x.symbol))}catch(e){}
   await loadAccounts();
 }
 loadNeural();setInterval(loadNeural,30000);document.addEventListener('neural:refresh',loadNeural);

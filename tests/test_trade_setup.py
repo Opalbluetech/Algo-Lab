@@ -1,4 +1,5 @@
-"""Trade setup (HTF, LTF, risk, symbols): validation, the config map, and the write gate. Runs on a temp config tree."""
+"""Trade setup (HTF, MTF, LTF, risk): validation, the config map and the write gate. Runs on a temp config tree.
+Symbols are not part of trade setup: they are chosen on the Discovery page."""
 import json
 
 import pytest
@@ -31,30 +32,9 @@ def root(tmp_path, monkeypatch):
 
 
 def _setup(**over):
-    base = {"htf": "H4", "mtf": "D1", "ltf": "M15", "risk_pct": 0.5, "symbols": ["EURUSD", "GBPUSD"]}
+    base = {"htf": "H4", "mtf": "D1", "ltf": "M15", "risk_pct": 0.5}
     base.update(over)
     return base
-
-
-# ---------- symbols ----------
-
-def test_add_symbol_normalises_and_appends():
-    out, err = ts.add_symbol(["EURUSD"], " usdjpy ")
-    assert err is None and out == ["EURUSD", "USDJPY"]
-
-
-def test_add_symbol_rejects_empty_short_duplicate_and_full():
-    assert ts.add_symbol([], "  ")[1] == "Enter a symbol, e.g. EURUSD"
-    assert ts.add_symbol([], "EU")[1].startswith("Use 3 to 6")
-    assert ts.add_symbol(["EURUSD"], "eurusd")[1] == "EURUSD is already added"
-    full = [f"S{i:03d}" for i in range(ts.MAX_SYMBOLS)]
-    assert ts.add_symbol(full, "EURUSD")[1] == f"Maximum {ts.MAX_SYMBOLS} symbols"
-
-
-def test_add_symbol_error_leaves_list_unchanged():
-    base = ["EURUSD"]
-    out, err = ts.add_symbol(base, "EURUSD")
-    assert err and out == base and out is not base
 
 
 # ---------- validation ----------
@@ -88,18 +68,21 @@ def test_risk_below_minimum_and_non_numeric_are_rejected(root):
     assert ts.validate_setup(_setup(risk_pct=float("nan")), root) == ["Risk must be a number"]
 
 
-def test_symbol_problems_are_reported(root):
-    assert ts.validate_setup(_setup(symbols=[]), root) == ["Add at least one symbol"]
-    assert any("Invalid symbol" in e for e in ts.validate_setup(_setup(symbols=["EUR-USD"]), root))
-    assert ts.validate_setup(_setup(symbols=["EURUSD", "EURUSD"]), root) == ["Duplicate symbols"]
+def test_mtf_choices_are_checked(root):
+    assert "Pick an MTF timeframe" in " ".join(ts.validate_setup(_setup(mtf="H3"), root))
+
+
+def test_symbols_are_not_validated_here(root):
+    """Symbols moved to the Discovery page. A stray symbols key in the request is ignored, not an error."""
+    assert ts.validate_setup({**_setup(), "symbols": []}, root) == []
 
 
 # ---------- read and write ----------
 
 def test_read_setup_maps_config_keys(root):
     s = ts.read_setup(root)
-    assert s == {"htf": "H4", "mtf": "D1", "ltf": "M15", "risk_pct": 0.5,
-                 "symbols": ["EURUSD", "GBPUSD"], "risk_cap_pct": 3.0}
+    assert s == {"htf": "H4", "mtf": "D1", "ltf": "M15", "risk_pct": 0.5, "risk_cap_pct": 3.0}
+    assert "symbols" not in s
 
 
 def test_save_is_refused_without_write_permission_and_touches_nothing(root):
@@ -117,26 +100,27 @@ def test_invalid_setup_writes_nothing(root):
     assert {p: p.read_text() for p in (root / "config").rglob("*.json")} == snapshot
 
 
-def test_save_writes_each_key_and_keeps_the_rest(root):
-    """Phase 8: risk is written now; the timeframe pair is PENDING; symbols change only as disabled entries."""
-    out = ts.save_setup(_setup(htf="H1", ltf="M30", risk_pct=1.0, symbols=["usdjpy", "AUDUSD"]),
+def test_save_writes_risk_and_pending_pair_and_keeps_symbols(root):
+    """Risk is written now; the timeframe pair is PENDING until activated; the symbols list is never touched."""
+    fw_before = json.loads((root / "config" / "framework.json").read_text())
+    out = ts.save_setup(_setup(htf="H1", ltf="M30", risk_pct=1.0, symbols=["USDJPY", "AUDUSD"]),
                         root, allow_writes=True)
     cfg = root / "config"
     fw = json.loads((cfg / "framework.json").read_text())
     eng = next(e for e in fw["strategies"] if e["type"] == "seq_engulfing")
     assert eng["params"] == {"htf": "H4", "mtf": "D1", "ltf": "M15", "fib_pct": 0.886}   # live params untouched
-    assert fw["timeframe"] == "M15"                                       # active set unchanged until activation
+    assert fw["timeframe"] == "M15"                                                     # active set unchanged
     assert fw["timeframe_pending"] == {"ltf": "M30", "mtf": "D1", "htf": "H1"}
     assert fw["risk_per_trade"] == 0.01
     assert next(e for e in fw["strategies"] if e["type"] == "scalp")["params"] == {"rsi_n": 14}
-    syms = {e["symbol"]: e["enabled"] for e in fw["symbols"]}
-    assert syms["USDJPY"] is False and syms["AUDUSD"] is False          # added, disabled until validated
-    assert syms["EURUSD"] is False and syms["GBPUSD"] is False          # removed or not listed: not trading
+    assert fw.get("symbols") == fw_before.get("symbols")                               # no symbol written
     assert json.loads((cfg / "live.json").read_text())["risk_per_trade"] == 0.01
-    assert json.loads((cfg / "ops.json").read_text())["symbols"] == ["EURUSD", "GBPUSD"]   # ops is no longer written
+    assert json.loads((cfg / "ops.json").read_text())["symbols"] == ["EURUSD", "GBPUSD"]
     assert out["needs_validate"] is True
     assert out["timeframe_pending"] == {"ltf": "M30", "mtf": "D1", "htf": "H1"}
-    assert out["symbols_added_disabled"] == ["USDJPY", "AUDUSD"]
+    assert "symbols_added_disabled" not in out
+
+
 def test_save_makes_backups_before_replacing(root):
     cfg = root / "config"
     original = (cfg / "framework.json").read_text()
@@ -145,20 +129,22 @@ def test_save_makes_backups_before_replacing(root):
     assert not (cfg / "framework.json.tmp").exists()
 
 
-def test_needs_validate_is_false_when_only_symbols_are_removed(root):
-    """Removing a symbol disables it. Disabling is always safe, so nothing needs validating."""
-    out = ts.save_setup(_setup(symbols=["EURUSD"]), root, allow_writes=True)
+def test_needs_validate_is_false_when_only_the_pair_is_unchanged(root):
+    out = ts.save_setup(_setup(), root, allow_writes=True)
     assert out["needs_validate"] is False
-    assert out["symbols_disabled"] == ["GBPUSD"]
+    assert out["timeframe_pending"] is None
+
+
 def test_save_round_trips_through_read(root):
-    """The editor shows the ACTIVE timeframe until a pending set is activated; symbols show every listed entry."""
-    ts.save_setup(_setup(htf="H4", mtf="D1", ltf="M5", risk_pct=2.0, symbols=["EURUSD"]), root, allow_writes=True)
+    """The editor shows the ACTIVE timeframe until a pending set is activated."""
+    ts.save_setup(_setup(htf="H4", mtf="D1", ltf="M5", risk_pct=2.0), root, allow_writes=True)
     s = ts.read_setup(root)
     assert (s["risk_pct"], s["ltf"]) == (2.0, "M15")
-    assert "EURUSD" in s["symbols"]
     fw = json.loads((root / "config" / "framework.json").read_text())
     assert fw["timeframe_pending"] == {"ltf": "M5", "mtf": "D1", "htf": "H4"}
-def test_save_fails_cleanly_when_framework_has_no_engulfing_entry(root):
+
+
+def test_save_fails_cleanly_when_framework_has_no_seq_entry(root):
     fw_path = root / "config" / "framework.json"
     fw = json.loads(fw_path.read_text())
     fw["strategies"] = [s for s in fw["strategies"] if not s["type"].startswith("seq_")]
@@ -174,7 +160,3 @@ def test_order_is_mtf_then_htf_then_ltf(root):
         ts.save_setup(_setup(htf="H4", mtf="H1", ltf="M5"), root, allow_writes=True)
     with pytest.raises(ts.SetupError, match="MTF > HTF > LTF"):
         ts.save_setup(_setup(htf="H4", mtf="M15", ltf="M15"), root, allow_writes=True)
-
-
-def test_mtf_choices_are_checked(root):
-    assert "Pick an MTF timeframe" in " ".join(ts.validate_setup(_setup(mtf="H3"), root))

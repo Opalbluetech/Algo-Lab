@@ -183,6 +183,13 @@ def strategy_fingerprint(root: Path, index: int, base: str, tf_set: dict | None 
     e = fw["strategies"][index]
     params = {k: v for k, v in (e.get("params") or {}).items() if k not in ("htf", "mtf", "ltf", "timeframe")}
     payload = {"type": e["type"], "params": params}
+    sym = str(e.get("symbol") or "").strip().upper()
+    if sym:
+        # Keyed (seq_*) entries: the record is per symbol and per triple. Without this, validating seq_ocl on EURUSD
+        # would also pass seq_ocl on GBPUSD, and every triple of one type would share one record.
+        p = e.get("params") or {}
+        payload["symbol"] = sym
+        payload["triple"] = [p.get("htf"), p.get("mtf"), p.get("ltf")]
     return item_key("strategy", payload), item_fingerprint("strategy", payload, fw, base, tf_set)
 
 

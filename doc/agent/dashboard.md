@@ -47,3 +47,12 @@ Two pages: a FastAPI app (`api.py`, the live page, the discovery page, and a JSO
 - `GET /api/bank` always answers JSON: 500 with a `detail` on failure. A bad candidate becomes an `unreadable` row that cannot be promoted.
 - `discovery.html` checks the HTTP status and reads the text before parsing (helper `getJSON`); 401 goes to `/login`; one request per panel at a time.
 - Tests: `tests/test_discovery_dashboard.py`.
+
+## Seq select tab and Trade setup (plan: doc/plans/discovery-seq-select-ui.md)
+- `dashboard/seq_jobs.py`: runs `python -m algolab.framework.seq_select --save` in a child process, one at a time (`seq_select_job.json`). Checks every request first (`validate_selection`, `spec_from_body`). Results only; never writes `framework.json`.
+- `dashboard/seq_view.py`: read-only. Annotates each saved row with its framework state (`not staged`, `staged (disabled)`, `enabled`), its validation result, and live journal P&L per strategy and symbol.
+- Validate (`POST /api/seq/validate`) stages the entry disabled if missing (`seq_select.find_or_stage`, which refuses a second triple on the same symbol), then runs the item validation job.
+- Live (`POST /api/seq/enable`) enables the staged entry only through `scope.enable_strategy`, and only when its symbol is enabled. It never changes `DRY_RUN`.
+- Validation records for keyed `seq_*` entries include the symbol and triple. Entries staged before this change need validating again.
+- Trade setup holds HTF, MTF, LTF and risk only. Symbols are added and enabled on the Discovery page (`POST /api/scope/symbol/{symbol}/add` adds disabled).
+- Tests: `tests/test_seq_select_ui.py`, `tests/test_trade_setup.py`.
