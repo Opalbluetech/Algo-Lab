@@ -148,13 +148,15 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0, symbols=None, only_s
                 "reasons": [f"real {'/'.join(tfs)} data missing for replay: {sorted(set(missing))[:5]}"]}
 
     defaults = {**REPLAY_DEFAULTS, **{k: cfg[k] for k in REPLAY_DEFAULTS if k in cfg}}
+    from algolab.framework.strategies.seq import funnel as F
     try:
-        rep = run_e2e(symbols, bars=int(defaults["framework_replay_bars"]),
-                      seed=int(defaults["framework_replay_seed"]), data_dir=data,
-                      prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
-                      strategy_types=tuple(enabled), keep_fraction=keep_fraction,
-                      framework_cfg=fw,   # always this root's framework file, never the profile's default
-                      strategy_indexes=tuple(selected))
+        with F.collect() as gate_counts:          # seq_* gate funnel for the report; counting changes no decision
+            rep = run_e2e(symbols, bars=int(defaults["framework_replay_bars"]),
+                          seed=int(defaults["framework_replay_seed"]), data_dir=data,
+                          prop_enabled=bool(load_prop_config().get("enabled")),   # the same prop setting live uses (M1)
+                          strategy_types=tuple(enabled), keep_fraction=keep_fraction,
+                          framework_cfg=fw,   # always this root's framework file, never the profile's default
+                          strategy_indexes=tuple(selected))
     except ValueError as e:
         # Audit A9: the replay cannot convert a symbol's P&L to USD from the data it has. Not validatable.
         return {"passed": False, "types": enabled, "trades": 0, "net": 0.0, "profit_factor": None,
@@ -177,7 +179,8 @@ def framework_replay(cfg: dict, keep_fraction: float = 1.0, symbols=None, only_s
     if pf is not None and pf < float(defaults["framework_min_profit_factor"]):
         reasons.append(f"replay profit factor {pf} below {defaults['framework_min_profit_factor']}")
     return {"passed": not reasons, "reasons": reasons or ["replay gates passed"], "types": enabled,
-            "trades": len(pnls), "net": net, "profit_factor": pf, "data": rep["data"]}
+            "trades": len(pnls), "net": net, "profit_factor": pf, "data": rep["data"],
+            "funnel": gate_counts.as_dict()}
 
 def load_profile_symbols() -> list[str]:
     """Symbols the validation replays: the ENABLED framework symbols, fallback ops.json (plan Phase 8).

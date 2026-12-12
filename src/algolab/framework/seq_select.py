@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+from collections import Counter
 import math
 import os
 import shutil
@@ -23,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from algolab.framework import e2e
+from algolab.framework.strategies.seq import funnel as F
 from algolab.framework.timeframe import TimeFrame
 
 SEQ_TYPES = ("seq_engulfing", "seq_engulfing_fail", "seq_ocl", "seq_ocl_sell_fail_top", "seq_ocl_sell_fail_bottom")
@@ -111,8 +113,9 @@ def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict
     cfg = {**base, "enabled": True, "strategies": [entry], "timeframe": ltf}
     try:
         window = _window(data_dir, symbol, tfs, st, windows)
-        rep = e2e.run_e2e([symbol], seed=st["seed"], data_dir=data_dir, prop_enabled=False,
-                          framework_cfg=cfg, strategy_types=(kind,), prebuilt=window)
+        with F.collect() as gate_counts:
+            rep = e2e.run_e2e([symbol], seed=st["seed"], data_dir=data_dir, prop_enabled=False,
+                              framework_cfg=cfg, strategy_types=(kind,), prebuilt=window)
     except Exception as e:                    # a candidate that cannot be replayed is not staged
         return {"error": f"{type(e).__name__}: {e}"}
     pnls = [float(t["pnl"]) for t in rep["trade_log"]]
@@ -120,7 +123,46 @@ def score(root: Path, base: dict, kind: str, symbol: str, combo: tuple, st: dict
     pf = round(gains / losses, 3) if losses > 0 else (math.inf if gains > 0 else None)
     checks_ok = all(c["ok"] for c in rep["checks"])
     win_pct = round(100.0 * sum(1 for x in pnls if x > 0) / len(pnls), 1) if pnls else None
-    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "win_pct": win_pct, "checks_ok": checks_ok}
+    return {"trades": len(pnls), "net": round(sum(pnls), 2), "pf": pf, "win_pct": win_pct, "checks_ok": checks_ok,
+            "funnel": gate_counts.as_dict()}
+
+
+def funnel_totals(results: dict) -> dict:
+    """Per strategy, the gate counts and block reasons summed over every symbol and combo of a run. Each gate's
+    `dropped` is how many bars reached the previous gate and did not pass this one."""
+    sums: dict = {}
+    for (kind, _sym, _combo), res in results.items():
+        f = res.get("funnel") if isinstance(res, dict) else None
+        if not f:
+            continue
+        agg = sums.setdefault(kind, {"gates": Counter(), "blocks": Counter()})
+        agg["gates"].update(f["gates"])
+        agg["blocks"].update(f["blocks"])
+    out = {}
+    for kind in SEQ_TYPES:
+        if kind not in sums:
+            continue
+        gates = {g: int(sums[kind]["gates"].get(g, 0)) for g in F.GATES}
+        prev = None
+        steps = {}
+        for g in F.GATES:
+            steps[g] = {"count": gates[g], "dropped": None if prev is None else max(prev - gates[g], 0)}
+            prev = gates[g]
+        out[kind] = {"gates": steps, "blocks": dict(sums[kind]["blocks"].most_common())}
+    return out
+
+
+def format_funnel(totals: dict) -> list[str]:
+    """Text lines: one block per strategy, each gate's count and drop from the gate before it, then the top blocks."""
+    lines = []
+    for kind, t in totals.items():
+        lines.append(f"{kind}:")
+        for g, s in t["gates"].items():
+            drop = "" if s["dropped"] is None else f"  (-{s['dropped']})"
+            lines.append(f"  {g:18s} {s['count']:>8d}{drop}")
+        top = ", ".join(f"{r} {n}" for r, n in list(t["blocks"].items())[:4]) or "none"
+        lines.append(f"  top blocks: {top}")
+    return lines
 
 
 _WORKER_WINDOWS: dict = {}
@@ -288,7 +330,8 @@ def save_results(root: Path, out: dict) -> Path:
                         "min_profit_factor": st["min_profit_factor"], "top_symbols": st["top_symbols"],
                         "combos": [list(c) for c in st["combos"]]},
            "symbols": out["symbols"], "strategies": out.get("strategies", list(SEQ_TYPES)),
-           "rows": result_rows(out["results"], out["chosen"], st)}
+           "rows": result_rows(out["results"], out["chosen"], st),
+           "funnel": out.get("funnel", {})}
     path = Path(root) / "state" / RESULTS_FILE
     _atomic_json(path, doc)
     return path
@@ -331,7 +374,7 @@ def run(root: Path, stage_entries: bool = False, symbols=None, strategies=None, 
     entries = entries_for(chosen, st)
     added = stage(root, entries) if stage_entries else []
     out = {"symbols": syms, "strategies": kinds, "chosen": chosen, "entries": entries, "staged": added,
-           "results": results, "settings": st}
+           "results": results, "settings": st, "funnel": funnel_totals(results)}
     if save:
         save_results(root, out)
     return out
@@ -378,6 +421,8 @@ def main(argv=None) -> int:
             res = row["res"]
             print(f"{kind:24s} {row['symbol']:8s} {'/'.join(row['combo']):14s} trades {res['trades']:4d} "
                   f"pf {res['pf']} net {res['net']}")
+    for line in format_funnel(r["funnel"]):
+        print(line)
     print(f"staged {len(r['staged'])} of {len(r['entries'])} entries" if a.stage else "dry run: nothing written")
     return 0
 

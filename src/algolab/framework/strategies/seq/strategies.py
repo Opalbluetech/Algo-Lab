@@ -17,6 +17,7 @@ from algolab.backtest.engine import atr as atr_series
 from algolab.framework.strategies.indicators.hm import hm_direction_cached
 from algolab.framework.strategies.multi import MultiTimeframeStrategy, closed
 from algolab.framework.strategies.ladder.book import LotSpec
+from algolab.framework.strategies.seq import funnel as F
 from algolab.framework.strategies.seq.cycle import mtf_touch
 from algolab.framework.strategies.seq.ladder_feed import newest_orders
 from algolab.framework.strategies.seq.stops import broker_stop
@@ -68,10 +69,12 @@ class SeqStrategy(MultiTimeframeStrategy):
         self.atr_cache = AtrCache()                  # the runner may share one across the strategy objects it builds
 
     def signal_frames(self, frames: dict[str, pd.DataFrame]) -> dict | list | None:
+        F.hit("bars_evaluated")
         htf = closed(frames[self.htf])
         mtf = closed(frames[self.mtf])
         ltf = closed(frames[self.ltf])
         if self.ladder is None:                        # no ladder context: no sizing config, no signal (fail closed)
+            F.block("no_ladder")
             return None
         return self._ladder_signals(htf, mtf, ltf)
 
@@ -81,9 +84,13 @@ class SeqStrategy(MultiTimeframeStrategy):
         lc = self.ladder
         got = mtf_touch(self.kind, mtf)
         if got is None:
+            F.block("no_mtf_setup")
             return []
+        F.hit("mtf_setup_ok")
         if not self.hm_confirms("BUY", mtf):          # Hilega-Milega gate (MTF only): no ladder orders without it
+            F.block("hm_not_confirmed")
             return []
+        F.hit("mtf_hm_ok")
         touch_time = got[0]
         atr_by_time = self._atr_map(ltf)
         orders = newest_orders(self.kind, mtf, htf, ltf, equity=lc.equity, spec=lc.spec,
@@ -92,6 +99,7 @@ class SeqStrategy(MultiTimeframeStrategy):
                                buffer_room=lc.buffer_room, atr_by_time=atr_by_time,
                                atr_mult=lc.atr_multiplier, buffer_pct=self.sizing_stop_buffer_pct,
                                target_rr=lc.target_rr, trail_enabled=lc.trail_enabled)
+        F.hit("orders_emitted", len(orders))
         return [{"side": "BUY", "entry": o.price, "lots": o.lots,
                  "sl": broker_stop(o.price, o.htf_low, self.sizing_stop_buffer_pct), "tp": 0.0,
                  "htf_low": o.htf_low, "sizing_stop": o.stop, "atr": atr_by_time.get(ltf.index[-1]),

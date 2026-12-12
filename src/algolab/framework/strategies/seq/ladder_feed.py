@@ -17,6 +17,7 @@ import pandas as pd
 from algolab.framework.strategies.ladder import tree as T
 from algolab.framework.strategies.ladder.book import LadderBook, LotSpec, Order
 from algolab.framework.strategies.seq import cycle as C
+from algolab.framework.strategies.seq import funnel as F
 from algolab.framework.strategies.seq.stops import sizing_stop
 
 TOUCH_EVENT = {"aggressive": "ltf_agg_touch", "conservative": "ltf_cons_touch"}
@@ -47,7 +48,15 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
     Each order carries its MTF entry tier. An aggressive order needs a fixed RR target (target_rr); a conservative
     order needs the trailing stop. An order whose exit rule is not configured is refused before any broker action."""
     ev = C.run(kind, mtf, htf, ltf)
-    if ev is None or not ev.cycles or equity is None or equity <= 0:
+    if ev is None:
+        F.block("no_htf_sweep")
+        return []
+    if not ev.cycles:
+        F.block("no_htf_cycle")
+        return []
+    F.hit("htf_sweep_ok")
+    if equity is None or equity <= 0:
+        F.block("no_equity")
         return []
     decisions = {(d.event[0], d.event[1], d.event[-1]): d for d in T.plan(ev.tree_events, allocation_pct,
                                                                           aggressive_share)}
@@ -55,6 +64,7 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
     book = LadderBook(equity=float(equity), htf_low=ev.cycles[0].htf_low, loss_ceiling=loss_ceiling,
                       per_order_cap=per_order_cap)
     fresh: List[Order] = []
+    trigger = False                                       # a touch on the newest closed LTF bar
     for cycle in ev.cycles:
         book.htf_low = float(cycle.htf_low)
         book.new_htf_cycle()
@@ -64,19 +74,38 @@ def newest_orders(kind: str, mtf: pd.DataFrame, htf: pd.DataFrame, ltf: pd.DataF
                 continue
             if name not in TOUCH_EVENT:
                 continue
+            # Counters look only at the newest bar; the book still sees every touch, as before.
+            on_newest = t == newest
+            trigger = trigger or on_newest
             d = decisions.get((TOUCH_EVENT[name], ocl_id, t))
             if d is None or d.refused is not None or d.fraction <= 0:
+                if on_newest:
+                    F.block("no_plan" if d is None else "plan_refused" if d.refused is not None else "no_fraction")
                 continue
             tier = _mtf_tier(d)
-            if tier is None or not _exit_rule_configured(tier, target_rr, trail_enabled):
-                continue                                  # fail closed: no tier, or its exit rule is off
+            if tier is None:
+                if on_newest:
+                    F.block("no_tier")
+                continue
+            if not _exit_rule_configured(tier, target_rr, trail_enabled):
+                if on_newest:                             # fail closed: the tier's exit rule is off
+                    F.block("no_target_rr" if target_rr is None else "exit_rule_off")
+                continue
             atr = atr_by_time.get(t) if atr_by_time is not None else None
             stop = sizing_stop(float(price), float(cycle.htf_low), atr, atr_mult, buffer_pct)
-            order, _why = book.place(ocl_id, float(price), d.fraction, stop, spec, buffer_room=buffer_room,
-                                     tier=tier)
+            order, why = book.place(ocl_id, float(price), d.fraction, stop, spec, buffer_room=buffer_room,
+                                    tier=tier)
             if order is None:
+                if on_newest:
+                    F.block("min_lot_skip" if why == "below_min_lot" else why)
                 continue
             book.record_fill(order, order.lots)     # full fill assumed for the replay
             if t == newest:
                 fresh.append(order)
+    if trigger:
+        F.hit("ltf_trigger_ok")
+    else:
+        F.block("no_ltf_trigger")
+    if fresh:
+        F.hit("risk_rr_ok")
     return fresh
